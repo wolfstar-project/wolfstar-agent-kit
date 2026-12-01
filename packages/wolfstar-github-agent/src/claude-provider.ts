@@ -60,7 +60,10 @@ function tokenCount(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 }
 
-/** Reads the complete Claude query usage, including work delegated to subagents. */
+/**
+ * Reads the complete Claude query usage, including work delegated to subagents.
+ * `input` holds every input token, cache reads and writes included, like the other providers.
+ */
 export function claudeAgentUsage(message: SDKMessage): Extract<AgentTokenUsage, { _tag: 'Available' }> | undefined {
   if (message.type !== 'result') return undefined
   const modelUsage = Object.values(message.modelUsage ?? {})
@@ -68,7 +71,11 @@ export function claudeAgentUsage(message: SDKMessage): Extract<AgentTokenUsage, 
     return modelUsage.reduce<Extract<AgentTokenUsage, { _tag: 'Available' }>>(
       (total, usage) => ({
         _tag: 'Available',
-        input: total.input + tokenCount(usage.inputTokens),
+        input:
+          total.input +
+          tokenCount(usage.inputTokens) +
+          tokenCount(usage.cacheReadInputTokens) +
+          tokenCount(usage.cacheCreationInputTokens),
         cachedInput: total.cachedInput + tokenCount(usage.cacheReadInputTokens),
         cacheWrite: total.cacheWrite + tokenCount(usage.cacheCreationInputTokens),
         output: total.output + tokenCount(usage.outputTokens),
@@ -80,7 +87,10 @@ export function claudeAgentUsage(message: SDKMessage): Extract<AgentTokenUsage, 
   const usage = message.usage as Record<string, unknown>
   return {
     _tag: 'Available',
-    input: tokenCount(usage.input_tokens),
+    input:
+      tokenCount(usage.input_tokens) +
+      tokenCount(usage.cache_read_input_tokens) +
+      tokenCount(usage.cache_creation_input_tokens),
     cachedInput: tokenCount(usage.cache_read_input_tokens),
     cacheWrite: tokenCount(usage.cache_creation_input_tokens),
     output: tokenCount(usage.output_tokens),

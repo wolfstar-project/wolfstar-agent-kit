@@ -195,3 +195,12 @@ describe('listPaybackRoutineRuns', () => {
     ])
   })
 })
+
+describe('recordAgentTurn', () => {
+  it('stores a Claude turn', () => {
+    const store = openJournalStore(':memory:')
+    stores.push(store)
+    store.recordAgentTurn({ ...turn('routine-run-claude', 'routine_scan'), provider: 'claude' })
+    expect(store.listAgentTurns(range).map((recorded) => recorded.provider)).toEqual(['claude'])
+  })
+})

@@ -296,6 +296,8 @@ describe.skipIf(!available || !hasBash)('PowerShell hooks match their bash twins
     const env = { TMPDIR: tmpdir() }
     roots.push(join(tmpdir(), `claude-cmd-notfound-${input.session_id}`))
     const bash = answer(await bashHook('command-not-found', input, cwd, env))
+    // Both hooks keep their once-per-session marker in the same file.
+    rmSync(join(tmpdir(), `claude-cmd-notfound-${input.session_id}`), { force: true })
     const powerShell = answer(await powerShellHook('command-not-found', input, cwd, env))
     expect(powerShell).toEqual({
       hookSpecificOutput: {
