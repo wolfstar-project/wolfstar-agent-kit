@@ -6,6 +6,7 @@ import type { GitHubRateLimitHold } from './github-rate-limit.ts'
 import type { AgentSlotLimits, HostCapacity } from './host-capacity.ts'
 import type { MergeRisk, MergeRiskPolicy } from './merge-risk.ts'
 import type { PackageReleaseConfig, PackageReleaseDefaults } from './package-release.ts'
+import type { PaybackPricing } from './payback.ts'
 import type { RepairRecoveryCandidate } from './repair-recovery.ts'
 import type { PriorAutomatedReview } from './review-comment.ts'
 import type { RoutineName } from './routines/index.ts'
@@ -29,14 +30,14 @@ export type RepositoryAuthentication = 'app' | 'user'
  * Which pull requests Auto merge may take in one repository.
  *
  * `Labelled` is the default: only a pull request carrying the
- * `wolfstar-agent-auto-merge` label, at or above the service-wide minimum
- * confidence. `Every` takes every trusted-author pull request at or above the
+ * `wolfstar-agent-auto-merge` label, at or above the repository's own minimum
+ * confidence, or the service-wide one when the repository names none. `Every` takes every trusted-author pull request at or above the
  * repository's own minimum confidence. It suits a repository where a wrong
  * merge costs little, such as a demo site, and never a repository Wolfstar would
  * want to read first.
  */
 export type RepositoryAutoMergeScope =
-  | { _tag: 'Labelled' }
+  | { _tag: 'Labelled'; minimumConfidence: number | null }
   | { _tag: 'Every'; minimumConfidence: number }
   /**
    * Auto merge covers a pull request the Merge risk calls Contained.
@@ -107,7 +108,17 @@ export type ClassificationConfig =
       model: string
       /** The confidence an Issue triage route needs before it bypasses the Agent turn. Null never bypasses. */
       issueTriageBand: number | null
+      issueDiscussion: IssueDiscussionRoute
     }
+
+/**
+ * The Discussion route trial, independent of the Issue triage band.
+ *
+ * `Shadow` asks the classification for every issue state and records what it
+ * answered, while Agent triage still runs. `Live` also skips Agent triage for
+ * a discussion at or above the band that needs no code read.
+ */
+export type IssueDiscussionRoute = { _tag: 'Off' } | { _tag: 'Shadow'; band: number } | { _tag: 'Live'; band: number }
 
 /**
  * What may start work on this machine.
@@ -206,10 +217,17 @@ export interface AgentConfig {
   trustedCheckoutRoots: string[]
   mutationsEnabled: boolean
   autoMerge: AutoMergePolicy
+  /** Dated model rates and Wolfstar's hourly value, for Payback. */
+  payback: PaybackPricing
   /** New issue work stops when open pull requests reach this limit. */
   maxOpenPullRequests: number
   /** Whether Ready Routine-filed issues are planned as Batches before Issue work starts. */
   issueBatches: boolean
+  /**
+   * Records each prose-only pull request head that Review still runs on, so a
+   * trial can count what the path rule alone would skip. Review is unchanged.
+   */
+  pathRuleShadow: boolean
   /** When the service installs an available update by itself. Absent waits for a person. */
   serviceUpdate?: ServiceUpdateSchedule
   pollIntervalSeconds: number
@@ -820,6 +838,14 @@ export type { RoutineName } from './routines/index.ts'
  */
 export type RoutineMode = 'report' | 'propose'
 
+/**
+ * When a scheduled run spends an Agent turn. Absent means every due instant.
+ *
+ * `changed` runs only when the default branch head SHA moved, or a required
+ * deploy workflow ran, since the last Completed run.
+ */
+export type RoutineWhen = 'changed'
+
 /** One Routine entry exactly as a repository spec declares it. */
 export interface RoutineSpecEntry {
   name: RoutineName
@@ -828,6 +854,7 @@ export interface RoutineSpecEntry {
   timeZone: string
   mode: RoutineMode
   enabled: boolean
+  when?: RoutineWhen
 }
 
 /** One repository's whole Routine spec, parsed at the boundary. */
@@ -977,6 +1004,7 @@ export interface Routine {
   timeZone: string
   mode: RoutineMode
   enabled: boolean
+  when?: RoutineWhen
   /** The default branch commit the spec was read from. */
   specSha: string
   lastRunAt: string | null
@@ -1161,6 +1189,33 @@ export interface WorkflowEvent {
   durationMilliseconds: number | null
   usage: AgentTokenUsage | null
   occurredAt: string
+}
+
+/** Workflow events in one window, counted by stream, event, and resulting state. */
+export interface WorkflowEventSummary {
+  stream: WorkflowEventStream
+  event: string
+  to: string
+  count: number
+  /** Events that carry a failure or decision reason. */
+  failed: number
+  /** Events past their first attempt. */
+  retried: number
+}
+
+/** Failed or retried workflow events in one window that share a stream, event, state, and reason prefix. */
+export interface WorkflowFailureGroup {
+  stream: WorkflowEventStream
+  event: string
+  to: string
+  /** First 80 characters of the stored reason. Null for a retry without a reason. */
+  reason: string | null
+  count: number
+  /** Events past their first attempt. */
+  retried: number
+  newestOccurredAt: string
+  /** Up to three of the newest events, newest first. */
+  examples: Array<Pick<WorkflowEvent, 'id' | 'entityId' | 'repository' | 'itemNumber' | 'occurredAt'>>
 }
 
 export type ProviderFailureClass =
@@ -1648,6 +1703,12 @@ export type IncidentKind =
    * wording live in `ci-gate-pending.ts`.
    */
   | 'ci_gate_pending'
+  /**
+   * A Baseline repair ended ActionRequired: the Agent could not repair the
+   * red default branch. Reviews waiting on it run against the red base, so
+   * this Incident is the one place the red base reads as work for a person.
+   */
+  | 'baseline_repair_action_required'
   | 'unknown'
 
 /** What the controller will do about an Incident without being asked. */

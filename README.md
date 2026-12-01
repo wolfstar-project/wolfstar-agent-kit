@@ -51,52 +51,16 @@ Install a local checkout instead when you are changing the plugin:
 
 ### Codex
 
-Codex installs the nested plugin directory, [`wolfstar-agent-kit/`](./wolfstar-agent-kit).
+Codex installs the nested plugin directory, [`wolfstar-agent-kit/`](./wolfstar-agent-kit), from this checkout's marketplace.
 
 ```bash
-mkdir -p ~/.agents/plugins ~/plugins
-ln -sfnT "$PWD/wolfstar-agent-kit" ~/plugins/wolfstar-agent-kit
-codex plugin add wolfstar-agent-kit@personal
+codex plugin marketplace add "$PWD"
+codex plugin add wolfstar-agent-kit@wolfstar-agent-kit
 ```
 
-<details>
-<summary><b>Personal marketplace config</b></summary>
-
-Create `~/.agents/plugins/marketplace.json` if it does not exist:
-
-```json
-{
-  "name": "personal",
-  "interface": {
-    "displayName": "Personal"
-  },
-  "plugins": [
-    {
-      "name": "wolfstar-agent-kit",
-      "source": {
-        "source": "local",
-        "path": "./plugins/wolfstar-agent-kit"
-      },
-      "policy": {
-        "installation": "AVAILABLE",
-        "authentication": "ON_INSTALL"
-      },
-      "category": "Productivity"
-    }
-  ]
-}
-```
-
-Validate before you reinstall:
-
-```bash
-claude plugin validate ~/plugins/wolfstar-agent-kit
-jq empty ~/plugins/wolfstar-agent-kit/hooks/codex.json
-codex plugin add wolfstar-agent-kit@personal
-```
-
-Start a new Codex thread after a reinstall, otherwise the new Skills stay unloaded.
-</details>
+The plugin carries the Skills. Codex copies it into its cache, and `pnpm sync:context` refreshes that copy.
+The guards run as user hooks from `~/.codex/hooks.json`, which `pnpm sync:context` writes. Trust them once in `/hooks`, or in **Settings > Hooks** in the desktop app.
+Codex trusts a plugin hook against the whole plugin, so a plugin hook would need review after every kit change. A user hook keeps its trust until its definition changes.
 
 ## Skills
 
@@ -177,20 +141,23 @@ The personal kit does not bundle this Skill in its marketplace package. Run `pnp
 Claude Code reads the hooks from [`.claude-plugin/plugin.json`](./wolfstar-agent-kit/.claude-plugin/plugin.json).
 That manifest is the only place a hook is registered. The install script, the drift
 check, and the opencode plugin all derive their lists from it.
-Codex reads [`hooks/codex.json`](./wolfstar-agent-kit/hooks/codex.json) through
-[`.codex-plugin/plugin.json`](./wolfstar-agent-kit/.codex-plugin/plugin.json).
+Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
+[`hooks/codex.json`](./wolfstar-agent-kit/hooks/codex.json).
+`pnpm test:codex-hooks` fails when its Bash guards differ from the Claude manifest.
 
-| Event                     | Hook                                                                          | Description                                                 |
-| ------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| SessionStart              | [`session-start.sh`](./wolfstar-agent-kit/hooks/session-start.sh)             | Detect the project type, print the Git state                |
-| PreToolUse (Bash)         | [`pnpm-only.sh`](./wolfstar-agent-kit/hooks/pnpm-only.sh)                     | Block [npm](https://npmjs.com), yarn, and npx               |
-| PreToolUse (Bash)         | [`wt-only.sh`](./wolfstar-agent-kit/hooks/wt-only.sh)                         | Keep every worktree owned by `wt`                           |
-| PreToolUse (Bash)         | [`himalaya-read-only.sh`](./wolfstar-agent-kit/hooks/himalaya-read-only.sh)   | Keep every agent's email access read only                   |
-| PreToolUse (Bash)         | [`pr-skill-only.sh`](./wolfstar-agent-kit/hooks/pr-skill-only.sh)             | Require the `pr` Skill to open a PR or edit its description |
-| PreToolUse (Bash)         | [`merged-branch-guard.sh`](./wolfstar-agent-kit/hooks/merged-branch-guard.sh) | Block commits on an already merged branch                   |
-| PreToolUse (Bash)         | [`pre-commit-push.sh`](./wolfstar-agent-kit/hooks/pre-commit-push.sh)         | Run `check` before a commit, push, or PR                    |
-| PostToolUse (Write, Edit) | [`oxlint.sh`](./wolfstar-agent-kit/hooks/oxlint.sh)                           | Autofix lint and format the file that changed               |
-| PostToolUse (Bash)        | [`command-not-found.sh`](./wolfstar-agent-kit/hooks/command-not-found.sh)     | Recover from a missing shell command                        |
+| Event                     | Hook                                                                          | Description                                                    |
+| ------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| SessionStart              | [`session-start.sh`](./wolfstar-agent-kit/hooks/session-start.sh)             | Detect the project type, print the Git state                   |
+| PreToolUse (Bash)         | [`pnpm-only.sh`](./wolfstar-agent-kit/hooks/pnpm-only.sh)                     | Block [npm](https://npmjs.com), yarn, and npx                  |
+| PreToolUse (Bash)         | [`wt-only.sh`](./wolfstar-agent-kit/hooks/wt-only.sh)                         | Keep every worktree owned by `wt`                              |
+| WorktreeCreate            | [`wt-worktree-create.sh`](./wolfstar-agent-kit/hooks/wt-worktree-create.sh)   | Create Claude Code worktrees with `wt`, from the caller's HEAD |
+| WorktreeRemove            | [`wt-worktree-remove.sh`](./wolfstar-agent-kit/hooks/wt-worktree-remove.sh)   | Remove them with `wt`, never with force                        |
+| PreToolUse (Bash)         | [`himalaya-read-only.sh`](./wolfstar-agent-kit/hooks/himalaya-read-only.sh)   | Keep every agent's email access read only                      |
+| PreToolUse (Bash)         | [`pr-skill-only.sh`](./wolfstar-agent-kit/hooks/pr-skill-only.sh)             | Require the `pr` Skill to open a PR or edit its description    |
+| PreToolUse (Bash)         | [`merged-branch-guard.sh`](./wolfstar-agent-kit/hooks/merged-branch-guard.sh) | Block commits on an already merged branch                      |
+| PreToolUse (Bash)         | [`pre-commit-push.sh`](./wolfstar-agent-kit/hooks/pre-commit-push.sh)         | Run `check` before a commit, push, or PR                       |
+| PostToolUse (Write, Edit) | [`oxlint.sh`](./wolfstar-agent-kit/hooks/oxlint.sh)                           | Autofix lint and format the file that changed                  |
+| PostToolUse (Bash)        | [`command-not-found.sh`](./wolfstar-agent-kit/hooks/command-not-found.sh)     | Recover from a missing shell command                           |
 
 Two more scripts run outside the hook events:
 [`check.sh`](./wolfstar-agent-kit/hooks/check.sh) runs the configured project

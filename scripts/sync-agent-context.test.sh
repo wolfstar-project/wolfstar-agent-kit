@@ -84,6 +84,28 @@ for hook_file in "${opencode_hooks[@]}"; do
   fi
 done
 cmp "$repo_root/wolfstar-agent-kit/plugins/opencode/wolfstar-hooks.ts" "$test_home/.config/opencode/plugins/wolfstar-hooks.ts"
+# Codex runs the guards as user hooks, so each command must be an installed, executable script.
+codex_hooks="$test_home/.codex/hooks.json"
+mapfile -t codex_commands < <(jq -r '.hooks[][].hooks[].command' "$codex_hooks")
+if [ "${#codex_commands[@]}" -lt 7 ]; then
+  printf '%s\n' 'The Codex hook file lists fewer than 7 guards.' >&2
+  exit 1
+fi
+for command in "${codex_commands[@]}"; do
+  if [[ "$command" != "$test_home/.local/share/wolfstar-agent-kit/hooks/"* || ! -x "$command" ]]; then
+    printf '%s\n' "The Codex hook is not an installed script: $command" >&2
+    exit 1
+  fi
+done
+# A Codex hook file someone else wrote stays untouched, and the sync stops.
+foreign_home="$test_root/foreign-home"
+mkdir -p "$foreign_home/.codex"
+printf '%s\n' '{"hooks":{}}' > "$foreign_home/.codex/hooks.json"
+if WOLFSTAR_AGENT_CONTEXT_HOME="$foreign_home" WOLFSTAR_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null 2>&1; then
+  printf '%s\n' 'The sync replaced a Codex hook file it does not own.' >&2
+  exit 1
+fi
+test "$(cat "$foreign_home/.codex/hooks.json")" = '{"hooks":{}}'
 # The opencode plugin reads its hook list from the installed manifest.
 cmp "$repo_root/wolfstar-agent-kit/.claude-plugin/plugin.json" \
   "$test_home/.local/share/wolfstar-agent-kit/.claude-plugin/plugin.json"
@@ -102,6 +124,7 @@ printf '%s %s\n' plugin.json \
 printf '%s %s\n' gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-tools.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-tools.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
+printf '%s %s\n' agent-plugins.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-plugins.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-check.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-check.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' check "$(/usr/bin/sha256sum "$repo_root/bin/check" | cut -d' ' -f1)" >> "$opencode_hashes"
 for name in wolfstar-github-agent hw; do
@@ -120,6 +143,9 @@ export WOLFSTAR_AGENT_CONTEXT_TEST_CALLS="$calls"
 export WOLFSTAR_AGENT_CONTEXT_TEST_CLAUDE_HASH="$claude_hash"
 export WOLFSTAR_AGENT_CONTEXT_TEST_CODEX_HASH="$codex_hash"
 export WOLFSTAR_AGENT_CONTEXT_TEST_HOOK_HASH="$hook_hash"
+# Hogwild gets the Codex hook file rendered for its own home.
+agent_context_render_codex_hooks "$repo_root/wolfstar-agent-kit/hooks/codex.json" /home/wolfstar/.local/share/wolfstar-agent-kit/hooks "$test_root/hogwild-hooks.json"
+export WOLFSTAR_AGENT_CONTEXT_TEST_CODEX_HOOKS_HASH="$(/usr/bin/sha256sum "$test_root/hogwild-hooks.json" | cut -d' ' -f1)"
 export WOLFSTAR_AGENT_CONTEXT_TEST_SITES_HASH="$(/usr/bin/sha256sum "$sites_fixture" | cut -d' ' -f1)"
 
 cat > "$test_root/bin/ssh" <<'FAKE_SSH'
@@ -133,6 +159,7 @@ if [[ "$1" != '-n' && ( "$*" == *"tar -C"* || "$*" == *"/memory'"* ) ]]; then ca
 if [[ "$*" == *CLAUDE.md.next*sha256sum* || "$*" == *sha256sum*CLAUDE.md.next* ]]; then printf '%s  CLAUDE.md.next\n' "$WOLFSTAR_AGENT_CONTEXT_TEST_CLAUDE_HASH"; fi
 if [[ "$*" == *AGENTS.md.next*sha256sum* || "$*" == *sha256sum*AGENTS.md.next* ]]; then printf '%s  AGENTS.md.next\n' "$WOLFSTAR_AGENT_CONTEXT_TEST_CODEX_HASH"; fi
 if [[ "$*" == *commit-msg.next*sha256sum* || "$*" == *sha256sum*commit-msg.next* ]]; then printf '%s  commit-msg.next\n' "$WOLFSTAR_AGENT_CONTEXT_TEST_HOOK_HASH"; fi
+if [[ "$*" == *sha256sum*hooks.json.next* ]]; then printf '%s  hooks.json.next\n' "${WOLFSTAR_AGENT_CONTEXT_TEST_CODEX_HOOKS_HASH:-different}"; fi
 if [[ "$*" == *sha256sum*SITES.md.next* ]]; then printf '%s  SITES.md.next\n' "${WOLFSTAR_AGENT_CONTEXT_TEST_SITES_HASH:-different}"; fi
 # The opencode files are verified in one batched sha256sum, so answer per path.
 if [[ "$*" == *"sha256sum "* && "$*" == *wolfstar-hooks.ts.next* ]]; then
@@ -173,11 +200,15 @@ grep -E 'hogwild:/home/wolfstar/sites/SITES.md.next\.[0-9.]+' "$calls" >/dev/nul
 grep -E "mv '/home/wolfstar/sites/SITES.md.next\.[0-9.]+' '/home/wolfstar/sites/SITES.md'" "$calls" >/dev/null
 grep -E "mv '/home/wolfstar/.config/git/hooks/commit-msg.next\.[0-9.]+' '/home/wolfstar/.config/git/hooks/commit-msg'" "$calls" >/dev/null
 grep -F "core.hooksPath '/home/wolfstar/.config/git/hooks'" "$calls" >/dev/null
+grep -E 'hogwild:/home/wolfstar/.codex/hooks.json.next\.[0-9.]+' "$calls" >/dev/null
+grep -E "mv '/home/wolfstar/.codex/hooks.json.next\.[0-9.]+' '/home/wolfstar/.codex/hooks.json'" "$calls" >/dev/null
 for hook_file in "${opencode_hooks[@]}"; do
   grep -F "hogwild:/home/wolfstar/.local/share/wolfstar-agent-kit/hooks/$hook_file.next" "$calls" >/dev/null
   grep -E "mv '/home/wolfstar/.local/share/wolfstar-agent-kit/hooks/$hook_file.next\.[0-9.]+' '/home/wolfstar/.local/share/wolfstar-agent-kit/hooks/$hook_file'" "$calls" >/dev/null
 done
 grep -E 'hogwild:/home/wolfstar/.config/opencode/plugins/wolfstar-hooks.ts.next\.[0-9.]+' "$calls" >/dev/null
+# Hogwild Claude Code reads its own checkout in place, so the plugin sync must target it.
+grep -F "agent-plugins.ts' --checkout '/home/wolfstar/pkg/wolfstar-agent-kit' --update-checkout" "$calls" >/dev/null
 
 # Memory reaches Hogwild for the primary checkout only, over the tar fallback
 # because the fake ssh reports no remote rsync.
@@ -220,12 +251,12 @@ mkdir -p "$fixture/scripts" "$fixture/wolfstar-agent-kit/hooks" \
   "$fixture/wolfstar-agent-kit/.claude-plugin" "$fixture/wolfstar-agent-kit/plugins/opencode"
 mkdir -p "$fixture/bin"
 cp "$repo_root/bin/check" "$fixture/bin/check"
-cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$fixture/scripts/"
+cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$repo_root/scripts/agent-plugins.ts" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-cli.ts" "$repo_root/scripts/agent-cli-plan.ts" "$fixture/scripts/"
 mkdir -p "$fixture/wolfstar-agent-kit/skills/hogwild/scripts"
 cp "$repo_root/wolfstar-agent-kit/skills/hogwild/scripts/"*.ts "$fixture/wolfstar-agent-kit/skills/hogwild/scripts/"
 cp -r "$repo_root/agent-context" "$fixture/agent-context"
-cp "$repo_root/wolfstar-agent-kit/hooks/"*.sh "$fixture/wolfstar-agent-kit/hooks/"
+cp "$repo_root/wolfstar-agent-kit/hooks/"*.sh "$repo_root/wolfstar-agent-kit/hooks/codex.json" "$fixture/wolfstar-agent-kit/hooks/"
 cp "$repo_root/wolfstar-agent-kit/plugins/opencode/wolfstar-hooks.ts" "$fixture/wolfstar-agent-kit/plugins/opencode/"
 printf '%s\n' '#!/usr/bin/env bash' 'source "$(dirname "$0")/check-config.sh"' 'exit 0' \
   > "$fixture/wolfstar-agent-kit/hooks/proof-hook.sh"
@@ -265,6 +296,7 @@ printf '%s %s\n' wolfstar-hooks.ts \
 printf '%s %s\n' gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-tools.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-tools.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
+printf '%s %s\n' agent-plugins.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-plugins.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-check.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-check.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' check "$(/usr/bin/sha256sum "$repo_root/bin/check" | cut -d' ' -f1)" >> "$fixture_hashes"
 for name in wolfstar-github-agent hw; do

@@ -18,6 +18,7 @@ import type { IssueTriageCommentController } from './issue-triage-comment-contro
 import type { IssueTriageResult } from './issue-triage.ts'
 import type { MergeRisk, PullRequestFile } from './merge-risk.ts'
 import type { RepairRoundPlan } from './repair-rounds.ts'
+import type { PullRequestCommand } from './repository-policy.ts'
 import type { Result } from './result.ts'
 import type { ReviewReasoningEffort, ReviewReasoningEffortPolicy } from './review-effort.ts'
 import type { ReviewStatusController } from './review-status-controller.ts'
@@ -52,11 +53,12 @@ import { mediaEvidenceLines, snapshotMedia } from './github-media.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
 import { combineMergeRisk, describeMergeRisk, mergeRiskFloor } from './merge-risk.ts'
 import { repairRoundLabel } from './repair-rounds.ts'
-import { canRepairBaseline, canRepairPullRequestHead } from './repository-policy.ts'
+import { acceptedPullRequestCommands, canRepairBaseline, canRepairPullRequestHead } from './repository-policy.ts'
 import { err, ok } from './result.ts'
 import {
   AUTOMATED_REVIEW_MARKER,
   automatedDisclosure,
+  pullRequestCommandFooter,
   reviewFindingCodeLink,
   reviewFindingFollowUp,
 } from './review-comment.ts'
@@ -123,7 +125,13 @@ export interface ItemAgentOptions {
   runtime: AgentRuntimeSource
   store: Pick<
     JournalStore,
-    'getWorkerSession' | 'recordReviewRun' | 'recordReviewPublication' | 'saveWorkerSession' | 'updateAgentProgress'
+    | 'getWorkerSession'
+    | 'recordReviewRun'
+    | 'recordReviewPublication'
+    | 'saveWorkerSession'
+    | 'recordAgentTurn'
+    | 'agentSessionTotal'
+    | 'updateAgentProgress'
   >
   status: Pick<ReviewStatusController, 'publish' | 'stageTerminal'>
   triageStatus: IssueTriageCommentController
@@ -131,6 +139,8 @@ export interface ItemAgentOptions {
 }
 
 export interface ReviewWorkerOptions extends Omit<ItemAgentOptions, 'workspaces'> {
+  /** Logins whose pull request comments count as commands: `github.allowed_owners`. Absent offers no command. */
+  allowedAuthors?: readonly string[]
   preflightRepair: (repository: string, signal: AbortSignal) => Promise<Result<void, string>>
   store: Pick<
     JournalStore,
@@ -145,6 +155,8 @@ export interface ReviewWorkerOptions extends Omit<ItemAgentOptions, 'workspaces'
     | 'recordReviewRun'
     | 'recordReviewPublication'
     | 'saveWorkerSession'
+    | 'recordAgentTurn'
+    | 'agentSessionTotal'
     | 'queueBaselineRepairForReview'
     | 'retireBaselineRepairForReview'
     | 'storedReviewForHead'
@@ -1243,6 +1255,14 @@ function gateSummary(name: 'Merge' | 'Review' | 'CI', gate: ReviewGateState, fin
   return `- **${name} gate:** ${outcome}. ${cleanLine(gate.reason)}`
 }
 
+/**
+ * The canonical comment for a finished Review.
+ *
+ * `commands` comes from `acceptedPullRequestCommands`. The store refuses every
+ * command while the pull request has merge conflicts, so the command line reads
+ * the settled merge gate. A raw mergeable state of `unknown` would rewrite the
+ * comment on every base branch push.
+ */
 export function terminalComment(
   headSha: string,
   baseSha: string,
@@ -1252,6 +1272,7 @@ export function terminalComment(
   reportedChecks: string[],
   mergeRisk?: MergeRisk,
   repository?: string,
+  commands: readonly PullRequestCommand[] = [],
 ): string {
   const result = reviewOutcome(gates)
   const heading = result === 'READY' && confidence !== undefined ? `${result} · ${confidence}/100` : result
@@ -1293,6 +1314,7 @@ export function terminalComment(
   })
   const checkLines = reportedChecks.map((line) => `- **Reported:** ${cleanLine(line)}`)
   const next = result === 'PENDING' ? ['', 'Next: The controller updates this comment when a Review gate changes.'] : []
+  const commandLine = gates.merge._tag === 'Passed' ? pullRequestCommandFooter(commands) : undefined
   return [
     AUTOMATED_REVIEW_MARKER,
     `<!-- reviewed-sha: ${headSha} -->`,
@@ -1304,6 +1326,7 @@ export function terminalComment(
     ...gateLines,
     ...[...findingLines, ...checkLines].flatMap((line) => ['', line]),
     ...next,
+    ...(commandLine === undefined ? [] : ['', commandLine]),
   ].join('\n')
 }
 
@@ -1635,6 +1658,11 @@ async function projectReviewRun(
 
   const outcome = reviewOutcome(gates)
   const confidence = outcome === 'READY' ? run.outcome.confidence : undefined
+  const commands = acceptedPullRequestCommands(
+    task.repositoryMapping,
+    snapshot.pullRequest,
+    options.allowedAuthors ?? [],
+  )
   const body = terminalComment(
     task.pullRequest.headSha,
     task.pullRequest.baseSha,
@@ -1644,6 +1672,7 @@ async function projectReviewRun(
     refreshed.reportedChecks,
     run.mergeRisk?.combined,
     task.repository,
+    commands,
   )
   const durablePublication = options.status.stageTerminal !== undefined
   const staged = !durablePublication
@@ -1667,6 +1696,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         task.repositoryMapping,
         task.pullRequestNumber,
         signal,
+        'rendered',
       )
       if (snapshot._tag === 'Err') return snapshot
       if (
@@ -1756,9 +1786,10 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
               })
             : { _tag: 'NotAuthorized' as const }
         if (baseline._tag === 'Rejected') return err(baseline.reason)
-        // A repository Wolfstar only watches cannot get a Baseline repair. The
-        // review still runs, and its CI gate reports the red default branch.
-        if (baseline._tag !== 'NotAuthorized') {
+        // A repository Wolfstar only watches cannot get a Baseline repair, and a
+        // repair that ended ActionRequired carries its own Incident. In both
+        // cases the review still runs, and its CI gate reports the red base.
+        if (baseline._tag === 'Queued' || baseline._tag === 'Existing') {
           const waitingBody = baselineWaitingComment(
             task.pullRequest.headSha,
             snapshot.value.pullRequest.baseSha,

@@ -15,7 +15,6 @@ import { createReviewRuntime, REVIEW_CODEX_FEATURES } from './review-runtime.ts'
 import {
   createVitalsEvidenceDirectory,
   inspectVitalsComparison,
-  vitalsComparisonScript,
   vitalsEvidenceInstructions,
 } from './vitals-comparison-runtime.ts'
 import { workspaceEnvironment } from './workspace-environment.ts'
@@ -101,7 +100,7 @@ async function* providerEvents(
 ): AsyncGenerator<AgentEvent> {
   for await (const event of events) {
     const usage = codexAgentUsage(event)
-    if (usage !== undefined) yield { _tag: 'Usage', usage }
+    if (usage !== undefined) yield { _tag: 'Usage', usage, scope: 'Session' }
     const mapped = codexAgentEvent(event)
     if (mapped !== undefined)
       yield mapped._tag === 'Failed' && (await memoryExceeded?.())
@@ -178,12 +177,7 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
               environment: process.env,
               provider: 'codex',
               ...(options.memoryPerAgentGiB === undefined ? {} : { memoryPerAgentGiB: options.memoryPerAgentGiB }),
-              readOnlyPaths: [
-                ...media.paths,
-                ...(request.instructionPaths ?? []),
-                ...(review?.readOnlyPaths ?? []),
-                ...(request.vitalsComparison === undefined ? [] : [vitalsComparisonScript()]),
-              ],
+              readOnlyPaths: [...media.paths, ...(request.instructionPaths ?? []), ...(review?.readOnlyPaths ?? [])],
               ...(vitalsEvidenceDirectory === undefined ? {} : { vitalsEvidenceDirectory }),
               ...(review === undefined ? {} : { reviewHome: review.home, readOnly: true }),
               ...(request.taskId === undefined ? {} : { taskId: request.taskId }),

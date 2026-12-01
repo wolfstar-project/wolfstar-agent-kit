@@ -66,7 +66,8 @@ describe('claudeAgentEvents', () => {
       { _tag: 'Message', text: '{"outcome":"resolved"}' },
       {
         _tag: 'Usage',
-        usage: { _tag: 'Available', input: 10, cachedInput: 20, cacheWrite: 3, output: 4, reasoning: 0 },
+        usage: { _tag: 'Available', input: 33, cachedInput: 20, cacheWrite: 3, output: 4, reasoning: 0 },
+        scope: 'Turn',
       },
       { _tag: 'TurnCompleted' },
     ])
@@ -111,7 +112,7 @@ describe('claudeAgentEvents', () => {
   it('sums usage from every Claude model call', () => {
     expect(claudeAgentUsage(result)).toEqual({
       _tag: 'Available',
-      input: 10,
+      input: 33,
       cachedInput: 20,
       cacheWrite: 3,
       output: 4,

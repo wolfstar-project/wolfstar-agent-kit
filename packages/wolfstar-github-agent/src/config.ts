@@ -1,5 +1,6 @@
 import type { AgentProviderName } from './agent-provider.ts'
 import type { AutoMergePolicy } from './auto-merge.ts'
+import type { PaybackPricing, PaybackRate } from './payback.ts'
 import type { ReviewerPolicy } from './reviewer-policy.ts'
 import type { Result } from './result.ts'
 import type {
@@ -10,6 +11,7 @@ import type {
   CodexReasoningEffort,
   ExternalRepositoryWatch,
   GitHubAccount,
+  IssueDiscussionRoute,
   RepositoryAutoMergeScope,
   RepositoryMapping,
   RepositoryOwnership,
@@ -168,6 +170,57 @@ function autoMergePolicy(source: UnknownRecord, issues: ConfigIssue[]): AutoMerg
     : { _tag: 'Disabled' }
 }
 
+function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+/** Payback prices Agent turns from dated rates. Absent leaves every cost unpriced. */
+function paybackPricing(source: UnknownRecord, issues: ConfigIssue[]): PaybackPricing | undefined {
+  const value = source.payback
+  if (value === undefined) return { rates: {}, ratesCheckedOn: null, hourlyValue: null }
+  if (!isRecord(value)) {
+    issues.push({ path: '$.payback', message: 'Expected an object.' })
+    return undefined
+  }
+  const before = issues.length
+  const hourlyValue = value.hourly_value === undefined ? null : (nonNegativeNumber(value.hourly_value) ?? undefined)
+  if (hourlyValue === undefined)
+    issues.push({ path: '$.payback.hourly_value', message: 'Expected a number of US dollars, zero or more.' })
+  const checked = value.rates_checked_on
+  const ratesCheckedOn =
+    checked === undefined
+      ? null
+      : typeof checked === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(checked)
+        ? checked
+        : undefined
+  if (ratesCheckedOn === undefined)
+    issues.push({ path: '$.payback.rates_checked_on', message: 'Expected a date such as 2026-11-17.' })
+  const rateSource = value.rates ?? {}
+  const rates: Record<string, PaybackRate> = {}
+  if (!isRecord(rateSource)) {
+    issues.push({ path: '$.payback.rates', message: 'Expected an object of models.' })
+  } else {
+    for (const [model, rate] of Object.entries(rateSource)) {
+      const path = `$.payback.rates.${model}`
+      const input = isRecord(rate) ? nonNegativeNumber(rate.input) : undefined
+      const cachedInput = isRecord(rate) ? nonNegativeNumber(rate.cached_input) : undefined
+      const cacheWrite = isRecord(rate) ? nonNegativeNumber(rate.cache_write ?? rate.input) : undefined
+      const output = isRecord(rate) ? nonNegativeNumber(rate.output) : undefined
+      if (input === undefined || cachedInput === undefined || cacheWrite === undefined || output === undefined)
+        issues.push({
+          path,
+          message:
+            'Expected input, cached_input, and output in US dollars per million tokens. cache_write is optional.',
+        })
+      else rates[model] = { input, cachedInput, cacheWrite, output }
+    }
+    if (Object.keys(rateSource).length > 0 && ratesCheckedOn === null)
+      issues.push({ path: '$.payback.rates_checked_on', message: 'Rates need the date someone checked them.' })
+  }
+  if (issues.length > before || hourlyValue === undefined || ratesCheckedOn === undefined) return undefined
+  return { rates, ratesCheckedOn, hourlyValue }
+}
+
 const TIME_ZONES = new Set(Intl.supportedValuesOf('timeZone'))
 
 /** A daily update time. Absent leaves every update to a person; undefined reports an issue. */
@@ -302,7 +355,7 @@ function repositoryAutoMergeScope(
   issues: ConfigIssue[],
 ): RepositoryAutoMergeScope | undefined {
   const value = source.auto_merge
-  if (value === undefined) return { _tag: 'Labelled' }
+  if (value === undefined) return { _tag: 'Labelled', minimumConfidence: null }
   const scopePath = `${path}.auto_merge`
   if (!isRecord(value)) {
     issues.push({ path: scopePath, message: 'Expected an object.' })
@@ -312,11 +365,16 @@ function repositoryAutoMergeScope(
   const pullRequests = requiredString(value, 'pull_requests', scopePath, issues)
   if (pullRequests === undefined) return undefined
   if (pullRequests === 'labelled') {
-    if (value.minimum_confidence === undefined) return { _tag: 'Labelled' }
-    issues.push({
-      path: `${scopePath}.minimum_confidence`,
-      message: 'Labelled pull requests use $.auto_merge.minimum_confidence.',
-    })
+    const labelledValue = value.minimum_confidence
+    if (labelledValue === undefined) return { _tag: 'Labelled', minimumConfidence: null }
+    if (
+      typeof labelledValue === 'number' &&
+      Number.isInteger(labelledValue) &&
+      labelledValue >= 0 &&
+      labelledValue <= 100
+    )
+      return { _tag: 'Labelled', minimumConfidence: labelledValue }
+    issues.push({ path: `${scopePath}.minimum_confidence`, message: 'Expected an integer from 0 to 100.' })
     return undefined
   }
   if (pullRequests === 'contained')
@@ -679,24 +737,52 @@ function classificationConfig(source: UnknownRecord, issues: ConfigIssue[]): Cla
     issues.push({ path: '$.classification.token_path', message: 'Expected an absolute path.' })
   const gatewayId = optionalString(value, 'gateway_id', '$.classification', issues)
   const model = requiredString(value, 'model', '$.classification', issues)
-  const bandValue = value.issue_triage_band
-  const issueTriageBand =
-    bandValue === undefined
-      ? null
-      : typeof bandValue === 'number' && bandValue >= 0.5 && bandValue <= 0.99
-        ? bandValue
-        : undefined
-  if (issueTriageBand === undefined)
-    issues.push({ path: '$.classification.issue_triage_band', message: 'Expected a number from 0.5 to 0.99.' })
+  const issueTriageBand = classificationBand(value, 'issue_triage_band', issues)
+  const issueDiscussion = issueDiscussionRoute(value, issues)
   if (
     accountId === undefined ||
     tokenPath === undefined ||
     model === undefined ||
     gatewayId === undefined ||
-    issueTriageBand === undefined
+    issueTriageBand === undefined ||
+    issueDiscussion === undefined
   )
     return undefined
-  return { _tag: 'Enabled', accountId, tokenPath, ...(gatewayId === null ? {} : { gatewayId }), model, issueTriageBand }
+  return {
+    _tag: 'Enabled',
+    accountId,
+    tokenPath,
+    ...(gatewayId === null ? {} : { gatewayId }),
+    model,
+    issueTriageBand,
+    issueDiscussion,
+  }
+}
+
+/** A confidence band from 0.5 to 0.99. Absent is null; anything else is an issue. */
+function classificationBand(value: UnknownRecord, key: string, issues: ConfigIssue[]): number | null | undefined {
+  const band = value[key]
+  if (band === undefined) return null
+  if (typeof band === 'number' && band >= 0.5 && band <= 0.99) return band
+  issues.push({ path: `$.classification.${key}`, message: 'Expected a number from 0.5 to 0.99.' })
+  return undefined
+}
+
+/** A band turns the Discussion route on in shadow mode; only an explicit `live` skips Agent triage. */
+function issueDiscussionRoute(value: UnknownRecord, issues: ConfigIssue[]): IssueDiscussionRoute | undefined {
+  const band = classificationBand(value, 'issue_discussion_band', issues)
+  const mode = value.issue_discussion_mode
+  if (mode !== undefined && mode !== 'shadow' && mode !== 'live') {
+    issues.push({ path: '$.classification.issue_discussion_mode', message: 'Expected shadow or live.' })
+    return undefined
+  }
+  if (band === null && mode !== undefined) {
+    issues.push({ path: '$.classification.issue_discussion_mode', message: 'Set issue_discussion_band before a mode.' })
+    return undefined
+  }
+  if (band === undefined) return undefined
+  if (band === null) return { _tag: 'Off' }
+  return mode === 'live' ? { _tag: 'Live', band } : { _tag: 'Shadow', band }
 }
 
 /**
@@ -1088,6 +1174,7 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     typeof document.value.mutations_enabled === 'boolean' ? document.value.mutations_enabled : undefined
   if (mutationsEnabled === undefined) issues.push({ path: '$.mutations_enabled', message: 'Expected a boolean.' })
   const autoMerge = autoMergePolicy(document.value, issues)
+  const payback = paybackPricing(document.value, issues)
   const openPullRequestsValue = document.value.max_open_pull_requests ?? 8
   const maxOpenPullRequests =
     typeof openPullRequestsValue === 'number' &&
@@ -1102,6 +1189,9 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
   const issueBatchesValue = document.value.issue_batches ?? true
   const issueBatches = typeof issueBatchesValue === 'boolean' ? issueBatchesValue : undefined
   if (issueBatches === undefined) issues.push({ path: '$.issue_batches', message: 'Expected a boolean.' })
+  const pathRuleShadowValue = document.value.path_rule_shadow ?? false
+  const pathRuleShadow = typeof pathRuleShadowValue === 'boolean' ? pathRuleShadowValue : undefined
+  if (pathRuleShadow === undefined) issues.push({ path: '$.path_rule_shadow', message: 'Expected a boolean.' })
   const serviceUpdate = serviceUpdateSchedule(document.value, issues)
 
   const externalRepositoriesValue = document.value.external_repositories
@@ -1319,9 +1409,11 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     pollIntervalSeconds === undefined ||
     mutationsEnabled === undefined ||
     autoMerge === undefined ||
+    payback === undefined ||
     maxOpenPullRequests === undefined ||
     issueCutoff === undefined ||
     issueBatches === undefined ||
+    pathRuleShadow === undefined ||
     serviceUpdate === undefined ||
     externalRepositories === undefined ||
     repositories === undefined
@@ -1353,8 +1445,10 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     trustedCheckoutRoots,
     mutationsEnabled,
     autoMerge,
+    payback,
     maxOpenPullRequests,
     issueBatches,
+    pathRuleShadow,
     ...(serviceUpdate === null ? {} : { serviceUpdate }),
     pollIntervalSeconds,
     issueCutoff,

@@ -11,6 +11,7 @@ import {
 import { err, ok } from '../src/result.ts'
 import {
   agentRuntime,
+  agentTurnLedger,
   githubOwnershipEvidence,
   issueItem,
   pullRequestItem,
@@ -198,6 +199,7 @@ describe('subject Workers', () => {
         },
         retireBaselineRepairForReview: () => 0,
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
         recordReviewRun: (input) => {
           attempt = input
@@ -345,6 +347,7 @@ describe('subject Workers', () => {
           },
           retireBaselineRepairForReview: () => 0,
           saveWorkerSession: () => undefined,
+          ...agentTurnLedger,
           updateAgentProgress: () => true,
           recordReviewRun: () => {
             throw new Error('A second review must not be recorded.')
@@ -514,6 +517,7 @@ describe('subject Workers', () => {
           throw new Error('A repaired head must not publish the old terminal review.')
         },
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
       },
       status: {
@@ -700,6 +704,7 @@ describe('subject Workers', () => {
           throw new Error('A repaired head must not publish the old terminal review.')
         },
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
       },
       status: {
@@ -842,6 +847,7 @@ describe('subject Workers', () => {
         },
         recordReviewPublication: (input) => ({ _tag: 'Inserted', publicationId: input.id }),
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
       },
       status: {
@@ -1024,6 +1030,7 @@ describe('subject Workers', () => {
         },
         recordReviewPublication: (input) => ({ _tag: 'Inserted', publicationId: input.id }),
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
       },
       status: {
@@ -1161,6 +1168,7 @@ describe('subject Workers', () => {
           throw new Error('Review must not record a Publication.')
         },
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
       },
       status: {
@@ -1208,7 +1216,13 @@ describe('subject Workers', () => {
     expect(published).toContain(pullRequest.baseSha)
   })
 
-  it('reviews the pull request anyway when policy does not authorize Baseline repair', async () => {
+  it.each([
+    {
+      _tag: 'NotAuthorized' as const,
+      reason: 'Repository policy does not authorize Baseline repair for this base commit.',
+    },
+    { _tag: 'ActionRequired' as const, taskId: 'baseline-task', reason: 'Cause unknown. Repair confidence: 0/100.' },
+  ])('reviews the pull request against the red base when Baseline repair answers $_tag', async (baseline) => {
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const capture: ProviderCapture = { requests: [] }
     let published = ''
@@ -1298,14 +1312,12 @@ describe('subject Workers', () => {
         recordIncident: () => {
           throw new Error('Unexpected Incident.')
         },
-        queueBaselineRepairForReview: () => ({
-          _tag: 'NotAuthorized',
-          reason: 'Repository policy does not authorize Baseline repair for this base commit.',
-        }),
+        queueBaselineRepairForReview: () => baseline,
         retireBaselineRepairForReview: () => 0,
         recordReviewRun: () => ({ _tag: 'Inserted', reviewRunId: 'attempt-1' }),
         recordReviewPublication: () => ({ _tag: 'Inserted', publicationId: 'publication-1' }),
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
       },
       status: {
@@ -1447,6 +1459,7 @@ describe('subject Workers', () => {
         recordReviewRun: () => ({ _tag: 'Inserted', reviewRunId: 'attempt-1' }),
         recordReviewPublication: () => ({ _tag: 'Inserted', publicationId: 'publication-1' }),
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
       },
       status: {
@@ -1587,6 +1600,7 @@ describe('subject Workers', () => {
         recordReviewRun: () => ({ _tag: 'Inserted', reviewRunId: 'attempt-1' }),
         recordReviewPublication: () => ({ _tag: 'Inserted', publicationId: 'publication-1' }),
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
       },
       status: {
@@ -1731,6 +1745,7 @@ describe('subject Workers', () => {
       store: {
         getWorkerSession: () => 'poisoned-session',
         saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
         updateAgentProgress: () => true,
         recordReviewRun: () => {
           throw new Error('Unexpected review Attempt.')

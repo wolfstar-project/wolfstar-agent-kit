@@ -5,7 +5,14 @@ import { describe, expect, it } from 'vitest'
 import { CODEX_AGENT_PROFILE, resolveAgentProfile } from '../src/agent-profile.ts'
 import { createReviewWorker } from '../src/item-agent.ts'
 import { ok } from '../src/result.ts'
-import { agentRuntime, pullRequestItem, repositoryMapping, stubProvider, turnEvents } from './fixtures.ts'
+import {
+  agentRuntime,
+  agentTurnLedger,
+  pullRequestItem,
+  repositoryMapping,
+  stubProvider,
+  turnEvents,
+} from './fixtures.ts'
 
 const passingCheck = {
   id: 1,
@@ -96,6 +103,7 @@ async function reviewWith(files: PullRequestFile[], profile: AgentProfile = CODE
       },
       retireBaselineRepairForReview: () => 0,
       saveWorkerSession: () => undefined,
+      ...agentTurnLedger,
       updateAgentProgress: () => true,
       recordReviewRun: (input) => {
         recorded.push(input.reasoningEffort)

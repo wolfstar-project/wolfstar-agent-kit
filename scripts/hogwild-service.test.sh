@@ -43,6 +43,7 @@ export WOLFSTAR_AGENT_CONTEXT_SITES_FILE="$test_root/SITES.md"
 # the deploy. Point all three at fixtures, or the tests update the real client.
 export WOLFSTAR_GITHUB_AGENT_DESKTOP_UNIT=wolfstar-desktop-agent-fixture
 export WOLFSTAR_GITHUB_AGENT_SERVICE_SCRIPT="$test_root/bin/service-fixture.sh"
+export WOLFSTAR_GITHUB_AGENT_CHECKOUT="$test_home/sites/example"
 export XDG_CONFIG_HOME="$test_home/.config"
 export XDG_STATE_HOME="$test_home/.local/state"
 export HOGWILD_SERVICE_TEST_DESKTOP_RESTARTED="$test_root/desktop-restarted"
@@ -68,9 +69,14 @@ expected_env_manifest_hash=$(/usr/bin/sha256sum "$WOLFSTAR_REPOSITORY_ENV_MANIFE
 expected_sites_hash=$(/usr/bin/sha256sum "$WOLFSTAR_AGENT_CONTEXT_SITES_FILE" | cut -d' ' -f1)
 export HOGWILD_SERVICE_TEST_CLAUDE_HASH="$expected_claude_hash"
 export HOGWILD_SERVICE_TEST_CODEX_HASH="$expected_codex_hash"
+# Hogwild gets the Codex hook file rendered for its own home.
+source "$script_dir/agent-context-hooks.sh"
+agent_context_render_codex_hooks "$script_dir/../wolfstar-agent-kit/hooks/codex.json" /home/wolfstar/.local/share/wolfstar-agent-kit/hooks "$test_root/hogwild-hooks.json"
+export HOGWILD_SERVICE_TEST_CODEX_HOOKS_HASH="$(/usr/bin/sha256sum "$test_root/hogwild-hooks.json" | cut -d' ' -f1)"
 export HOGWILD_SERVICE_TEST_OVERRIDE_HASH="$expected_override_hash"
 export HOGWILD_SERVICE_TEST_WORKTRUNK_HASH="$expected_worktrunk_hash"
 export HOGWILD_SERVICE_TEST_ENV_TOOL_HASH="$expected_env_tool_hash"
+export HOGWILD_SERVICE_TEST_INSTALL_TOOL_HASH=$(/usr/bin/sha256sum "$script_dir/worktrunk-install.ts" | cut -d' ' -f1)
 export HOGWILD_SERVICE_TEST_ENV_MANIFEST_HASH="$expected_env_manifest_hash"
 export HOGWILD_SERVICE_TEST_SITES_HASH="$expected_sites_hash"
 printf '%s\n' '0' > "$HOGWILD_SERVICE_TEST_STATE_POLLS"
@@ -80,9 +86,13 @@ printf '%s\n' \
   '#!/usr/bin/env bash' \
   'printf '\''ssh %s\n'\'' "$*" >> "$HOGWILD_SERVICE_TEST_CALLS"' \
   'if [[ "$*" == *mktemp*-d* ]]; then printf '\''%s\n'\'' "$HOGWILD_SERVICE_TEST_ENV_STAGE"; exit; fi' \
-  'if [[ "$*" == *sha256sum*hogwild.conf.next* ]]; then printf '\''%s  hogwild.conf.next\n'\'' "$HOGWILD_SERVICE_TEST_OVERRIDE_HASH"; elif [[ "$*" == *sha256sum*wolfstar-repository-env.next* ]]; then printf '\''%s  wolfstar-repository-env.next\n'\'' "$HOGWILD_SERVICE_TEST_ENV_TOOL_HASH"; elif [[ "$*" == *sha256sum*repository-env-files.next* ]]; then printf '\''%s  repository-env-files.next\n'\'' "$HOGWILD_SERVICE_TEST_ENV_MANIFEST_HASH"; elif [[ "$*" == *sha256sum*worktrunk/config.toml.next* ]]; then printf '\''%s  config.toml.next\n'\'' "$HOGWILD_SERVICE_TEST_WORKTRUNK_HASH"; elif [[ "$*" == *sha256sum*CLAUDE.md.next* ]]; then printf '\''%s  CLAUDE.md.next\n'\'' "$HOGWILD_SERVICE_TEST_CLAUDE_HASH"; elif [[ "$*" == *sha256sum*AGENTS.md.next* ]]; then printf '\''%s  AGENTS.md.next\n'\'' "$HOGWILD_SERVICE_TEST_CODEX_HASH"; elif [[ "$*" == *sha256sum*SITES.md.next* ]]; then printf '\''%s  SITES.md.next\n'\'' "$HOGWILD_SERVICE_TEST_SITES_HASH"; fi' \
+  'if [[ "$*" == *sha256sum*hogwild.conf.next* ]]; then printf '\''%s  hogwild.conf.next\n'\'' "$HOGWILD_SERVICE_TEST_OVERRIDE_HASH"; elif [[ "$*" == *sha256sum*wolfstar-repository-env.next* ]]; then printf '\''%s  wolfstar-repository-env.next\n'\'' "$HOGWILD_SERVICE_TEST_ENV_TOOL_HASH"; elif [[ "$*" == *sha256sum*repository-env-files.next* ]]; then printf '\''%s  repository-env-files.next\n'\'' "$HOGWILD_SERVICE_TEST_ENV_MANIFEST_HASH"; elif [[ "$*" == *sha256sum*worktrunk/config.toml.next* ]]; then printf '\''%s  config.toml.next\n'\'' "$HOGWILD_SERVICE_TEST_WORKTRUNK_HASH"; elif [[ "$*" == *sha256sum*CLAUDE.md.next* ]]; then printf '\''%s  CLAUDE.md.next\n'\'' "$HOGWILD_SERVICE_TEST_CLAUDE_HASH"; elif [[ "$*" == *sha256sum*AGENTS.md.next* ]]; then printf '\''%s  AGENTS.md.next\n'\'' "$HOGWILD_SERVICE_TEST_CODEX_HASH"; elif [[ "$*" == *sha256sum*SITES.md.next* ]]; then printf '\''%s  SITES.md.next\n'\'' "$HOGWILD_SERVICE_TEST_SITES_HASH"; elif [[ "$*" == *sha256sum*hooks.json.next* ]]; then printf '\''%s  hooks.json.next\n'\'' "$HOGWILD_SERVICE_TEST_CODEX_HOOKS_HASH"; fi' \
   > "$test_root/bin/ssh"
 cat >> "$test_root/bin/ssh" <<'FAKE_SSH'
+if [[ "$*" == *sha256sum*wolfstar-worktrunk-install.ts.next* ]]; then
+  printf '%s  wolfstar-worktrunk-install.ts\n' "$HOGWILD_SERVICE_TEST_INSTALL_TOOL_HASH"
+  exit
+fi
 # Hogwild reports the commit it landed on, so the desktop can be pinned to it.
 if [[ "$*" == *"-- 'revision'"* || "$*" == *"-- 'resolve-update'"* ]]; then
   printf '%s\n' "$HOGWILD_SERVICE_TEST_DEPLOYED_SHA"
@@ -195,7 +205,8 @@ FAKE_SERVICE
 chmod +x "$test_root/bin/systemctl" "$test_root/bin/service-fixture.sh"
 chmod +x "$test_root/bin/ssh" "$test_root/bin/scp" "$test_root/bin/rsync" "$test_root/bin/curl" "$test_root/bin/sleep"
 
-PATH="$test_root/bin:/usr/bin:/bin" bash "$script_dir/hogwild-service.sh" update >/dev/null
+PATH="$test_root/bin:/usr/bin:/bin" bash "$script_dir/hogwild-service.sh" update > "$test_root/update.log"
+grep -Fx "Desktop client: $(git -C "$test_home/sites/example" log --oneline -1)" "$test_root/update.log" >/dev/null
 
 claude_copy_line=$(grep -n '^scp .*CLAUDE.md hogwild:/home/wolfstar/.claude/CLAUDE.md.next\.[0-9.]*$' "$HOGWILD_SERVICE_TEST_CALLS" | cut -d: -f1)
 codex_copy_line=$(grep -n '^scp .*AGENTS.md hogwild:/home/wolfstar/.codex/AGENTS.md.next\.[0-9.]*$' "$HOGWILD_SERVICE_TEST_CALLS" | cut -d: -f1)

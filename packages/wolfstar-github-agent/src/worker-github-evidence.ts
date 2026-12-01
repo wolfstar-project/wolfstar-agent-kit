@@ -71,6 +71,7 @@ type Read = (path: string) => Promise<Result<unknown, string>>
 const workflowRunFields = [
   'id',
   'name',
+  'path',
   'head_sha',
   'head_branch',
   'status',

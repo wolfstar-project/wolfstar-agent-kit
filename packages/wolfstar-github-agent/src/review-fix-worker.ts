@@ -73,6 +73,8 @@ export interface ReviewFixWorkerOptions {
     | 'recordRepairReport'
     | 'requestReviewRerun'
     | 'saveWorkerSession'
+    | 'recordAgentTurn'
+    | 'agentSessionTotal'
     | 'updateAgentProgress'
   >
   validateMapping: (mapping: RepositoryMapping) => Promise<Result<RepositoryMapping, string>>
@@ -243,6 +245,7 @@ export function createReviewFixWorker(options: ReviewFixWorkerOptions): ReviewFi
         validated.value,
         task.pullRequestNumber,
         signal,
+        'rendered',
       )
       if (snapshot._tag === 'Err') return snapshot
       const current = snapshot.value.pullRequest

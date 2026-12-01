@@ -30,7 +30,7 @@ export function repositoryMapping(overrides: Partial<RepositoryMapping> = {}): R
     pullRequestReview: true,
     conflictResolution: true,
     takeOwnership: { _tag: 'Disabled' },
-    autoMerge: { _tag: 'Labelled' },
+    autoMerge: { _tag: 'Labelled', minimumConfidence: null },
     ...overrides,
   }
 }
@@ -178,4 +178,10 @@ export function turnEvents(response: unknown, command = 'pnpm test'): AgentEvent
     { _tag: 'Message', text: JSON.stringify(response) },
     { _tag: 'TurnCompleted' },
   ]
+}
+
+/** A turn ledger that keeps nothing, for tests about other behavior. */
+export const agentTurnLedger = {
+  recordAgentTurn: () => undefined,
+  agentSessionTotal: () => null,
 }
