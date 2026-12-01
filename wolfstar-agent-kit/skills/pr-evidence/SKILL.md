@@ -1,6 +1,6 @@
 ---
 name: pr-evidence
-description: 'Show a pull request change instead of describing it: before and after screenshots for UI work captured in a clean environment, the one snippet that is the change otherwise, and optional testing instructions when a reviewer must reproduce something by hand. Use with the pr Skill when a change is visible, at the start of UI work so the before baseline comes from the base branch, or when a reviewer needs manual steps CI cannot run.'
+description: 'Show a pull request change instead of describing it: before and after screenshots for UI work captured in a clean environment, the one snippet that is the change otherwise, and the 🧪 Testing instructions section. Load it automatically every time a pull request is created or updated, together with the pr Skill, so the Testing instructions section is filled; also at the start of UI work so the before baseline comes from the base branch, and when a reviewer needs manual steps CI cannot run.'
 license: MIT
 ---
 
@@ -8,7 +8,7 @@ license: MIT
 
 A reviewer should grasp what moved without reading the diff.
 
-This Skill decides what evidence a pull request carries. [`pr`](../pr/SKILL.md) still owns the branch, the template, the AI disclosure, publication, CI, and Review. Never run `gh pr create` or edit a body outside it.
+This Skill decides what evidence a pull request carries. It activates on its own: [`pr`](../pr/SKILL.md) loads it every time it creates or updates a pull request, before the description is written. `pr` still owns the branch, the template, the AI disclosure, publication, CI, and Review. Never run `gh pr create` or edit a body outside it.
 
 ## What to show
 
@@ -51,28 +51,31 @@ Lay pairs out as a two-column `Before` and `After` table.
 
 - **Screenshots and hand checks:** the self-identified Agent comment from `pr` Step 5. Never in the description.
 - **Snippet:** the description's 📚 Description section, after the why, only when the diff alone hides the point.
-- **Testing instructions:** optional. See below.
+- **Testing instructions:** the description's `### 🧪 Testing instructions` section. See below.
 
-## Optional testing instructions
+## Testing instructions
 
-Omit this section by default. CI owns lint, typecheck, build, and test evidence.
+Decide this section on every pull request you create or update. CI owns lint, typecheck, build, and test evidence.
 
-Add `### 🧪 Testing instructions` to the description only when a reviewer must reproduce the change by hand and CI cannot:
+The section carries steps only when a reviewer must reproduce the change by hand and CI cannot:
 
 - a migration against restored data,
 - a browser flow behind a login or feature flag,
 - an authorization boundary,
 - a device, environment, or third-party integration CI does not run.
 
-When added:
+When the repository template has a `### 🧪 Testing instructions` section, always keep it: fill it with those steps, or write `N/A` when nothing applies. Never delete it.
+When the template has no such section, add `### 🧪 Testing instructions` only when one of the cases above applies.
 
-- Place it after 📚 Description and before Breaking Changes, Migration, and the AI disclosure.
+When it carries steps:
+
+- Place it after 📚 Description and before Breaking Changes, Migration, and the AI disclosure, unless the template places it elsewhere.
 - Write numbered steps a reviewer can follow cold: setup, action, expected result.
 - Put commands and URLs on their own line in backticks.
 - Never list `check`, `pnpm test`, lint, or typecheck as steps.
 - Keep it under eight steps. Longer setup belongs in a linked doc.
 
-A repository template that already has a testing section wins. Fill it with the same rules, or `N/A` when nothing applies.
+On an update, re-read the section against the new head: rewrite steps the new commits changed, and leave `N/A` only if it still holds.
 
 Steps you already ran by hand also go in the Agent comment as results. The section tells the reviewer how; the comment tells them it was done.
 

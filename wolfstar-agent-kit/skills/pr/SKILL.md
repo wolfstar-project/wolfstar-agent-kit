@@ -19,7 +19,7 @@ Invoke on intent, not on phrasing. If the next command you are about to run is `
 None of these are reasons to skip it:
 
 - **The user never said "PR".** Once a fix is written and verified, "fix", "ship it", "land this", or a bare "yes" all mean land it. The trigger list in the description is examples, not a required wording.
-- **The change is small.** A one-line fix or a docs edit still needs the repo's template, the AI disclosure, a body with no verification section unless [pr-evidence](../pr-evidence/SKILL.md) calls for testing instructions, and green CI. Size changes none of that.
+- **The change is small.** A one-line fix or a docs edit still needs the repo's template, the AI disclosure, a body with no verification section except the Testing instructions that [pr-evidence](../pr-evidence/SKILL.md) fills, and green CI. Size changes none of that.
 - **Invoking costs a turn.** Rewriting a hand-made PR body costs more, and a PR pushed without Step 4 can fail CI in front of a reviewer.
 - **You already ran the git commands.** Then a PR exists and is probably wrong. Re-enter here anyway -- Step 1 detects the existing PR and Step 5 syncs it in place.
 
@@ -135,6 +135,8 @@ Add `### ⚠️ Breaking Changes` and `### 📝 Migration` only when the change 
 
 ### Description gate
 
+Load [pr-evidence](../pr-evidence/SKILL.md) every time you create or update a pull request, before writing or revising the body. Do not wait for a visible change or for the user to ask: it fills the `### 🧪 Testing instructions` section and decides what evidence the pull request carries.
+
 Load the installed Brundlefly `pull-request-summary` Skill before writing or revising the body.
 Use `~/.agents/skills/pull-request-summary/SKILL.md` in Codex.
 Use the configured Claude Skills directory or OpenCode's configured Skill paths in those providers.
@@ -147,7 +149,7 @@ Add these local description requirements:
 - Use the effective template and preserve its required comments and sections.
 - Omit verification, testing, and QA sections or mentions. CI owns that evidence.
   Evidence CI cannot produce belongs in the self-identified Agent comment from Step 5.
-  One exception: add the optional `### 🧪 Testing instructions` section only when [pr-evidence](../pr-evidence/SKILL.md#optional-testing-instructions) requires it.
+  One exception: the `### 🧪 Testing instructions` section, which [pr-evidence](../pr-evidence/SKILL.md#testing-instructions) decides. Keep it whenever the template has it, with steps or `N/A`.
 - Add Breaking Changes and Migration sections only when the operator needs them.
 - Include relevant measured benchmarks. Never invent or estimate a figure.
 - Append the exact AI disclosure from Step 3. Preserve it on every rewrite.
