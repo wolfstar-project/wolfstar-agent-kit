@@ -8,7 +8,6 @@
   },
   "keywords": ["nuxt", "vue", "typescript", "workflow"],
   "skills": "./skills/",
-  "hooks": "./hooks/codex.json",
   "interface": {
     "displayName": "Wolfstar Agent Kit",
     "shortDescription": "Nuxt, Vue, TypeScript, release, PR, and writing workflow skills.",

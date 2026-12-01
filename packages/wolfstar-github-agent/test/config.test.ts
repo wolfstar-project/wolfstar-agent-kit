@@ -263,6 +263,52 @@ describe('configuration boundary', () => {
     expect(parsed._tag === 'Ok' && parsed.value.server.allowedOrigin).toBe('https://wolfstar-github-agent.localhost')
   })
 
+  it('keeps the path rule shadow off unless the file turns it on', () => {
+    const off = parseConfigText(configText)
+    const on = parseConfigText(`${configText}path_rule_shadow: true\n`)
+    const invalid = parseConfigText(`${configText}path_rule_shadow: shadow\n`)
+
+    expect(off._tag === 'Ok' && off.value.pathRuleShadow).toBe(false)
+    expect(on._tag === 'Ok' && on.value.pathRuleShadow).toBe(true)
+    expect(invalid._tag === 'Err' && invalid.error.map((issue) => issue.path)).toContain('$.path_rule_shadow')
+  })
+
+  it('reads the Discussion route band and mode independently of the triage band', () => {
+    const classified = (lines: string) =>
+      parseConfigText(`${configText}classification:
+  account_id: account
+  token_path: /keys/classification
+  model: typesafe/jev
+${lines}`)
+    const discussion = (lines: string) => {
+      const parsed = classified(lines)
+      return parsed._tag === 'Ok' && parsed.value.classification._tag === 'Enabled'
+        ? parsed.value.classification
+        : parsed
+    }
+
+    expect(discussion('')).toMatchObject({ issueTriageBand: null, issueDiscussion: { _tag: 'Off' } })
+    expect(discussion('  issue_discussion_band: 0.9\n')).toMatchObject({
+      issueTriageBand: null,
+      issueDiscussion: { _tag: 'Shadow', band: 0.9 },
+    })
+    expect(discussion('  issue_discussion_band: 0.95\n  issue_discussion_mode: live\n')).toMatchObject({
+      issueDiscussion: { _tag: 'Live', band: 0.95 },
+    })
+    expect(
+      discussion('  issue_triage_band: 0.8\n  issue_discussion_band: 0.9\n  issue_discussion_mode: shadow\n'),
+    ).toMatchObject({ issueTriageBand: 0.8, issueDiscussion: { _tag: 'Shadow', band: 0.9 } })
+    for (const [lines, path] of [
+      ['  issue_discussion_mode: live\n', '$.classification.issue_discussion_mode'],
+      ['  issue_discussion_band: 0.9\n  issue_discussion_mode: on\n', '$.classification.issue_discussion_mode'],
+      ['  issue_discussion_band: 1\n', '$.classification.issue_discussion_band'],
+      ['  issue_discussion_band: "0.9"\n', '$.classification.issue_discussion_band'],
+    ] as const) {
+      const parsed = classified(lines)
+      expect(parsed._tag === 'Err' && parsed.error.map((issue) => issue.path)).toContain(path)
+    }
+  })
+
   it('keeps the Agent provider default when the file names no agent count', () => {
     const parsed = parseConfigText(configText)
 
@@ -464,7 +510,10 @@ agent:
 
   it('scopes auto merge to labelled pull requests unless a repository widens it', () => {
     const labelled = parseConfigText(configText)
-    expect(labelled._tag === 'Ok' && labelled.value.repositories[0]?.autoMerge).toEqual({ _tag: 'Labelled' })
+    expect(labelled._tag === 'Ok' && labelled.value.repositories[0]?.autoMerge).toEqual({
+      _tag: 'Labelled',
+      minimumConfidence: null,
+    })
 
     const every = parseConfigText(
       configText.replace(
@@ -475,6 +524,28 @@ agent:
     expect(every._tag === 'Ok' && every.value.repositories[0]?.autoMerge).toEqual({
       _tag: 'Every',
       minimumConfidence: 80,
+    })
+
+    const strict = parseConfigText(
+      configText.replace(
+        'issue_work: true',
+        'issue_work: true\n    auto_merge:\n      pull_requests: labelled\n      minimum_confidence: 100',
+      ),
+    )
+    expect(strict._tag === 'Ok' && strict.value.repositories[0]?.autoMerge).toEqual({
+      _tag: 'Labelled',
+      minimumConfidence: 100,
+    })
+
+    const invalid = parseConfigText(
+      configText.replace(
+        'issue_work: true',
+        'issue_work: true\n    auto_merge:\n      pull_requests: labelled\n      minimum_confidence: 101',
+      ),
+    )
+    expect(invalid._tag === 'Err' && invalid.error).toContainEqual({
+      path: '$.repositories[0].auto_merge.minimum_confidence',
+      message: 'Expected an integer from 0 to 100.',
     })
   })
 
@@ -617,16 +688,6 @@ agent:
       path: '$.repositories[0].auto_merge.pull_requests',
       message: 'Auto merge for every pull request requires pull request review.',
     })
-
-    const labelledWithMinimum = parseConfigText(
-      configText.replace(
-        'issue_work: true',
-        'issue_work: true\n    auto_merge:\n      pull_requests: labelled\n      minimum_confidence: 80',
-      ),
-    )
-    expect(labelledWithMinimum._tag === 'Err' && labelledWithMinimum.error.map((issue) => issue.path)).toContain(
-      '$.repositories[0].auto_merge.minimum_confidence',
-    )
   })
 
   it('parses an enabled auto merge policy with its defaults', () => {
@@ -867,5 +928,42 @@ agent:
     ['ssh://git@github.com/wolfstar-project/example.git'],
   ])('normalizes GitHub remote %s', (remote) => {
     expect(normalizeGitHubRemote(remote)).toBe('wolfstar-project/example')
+  })
+})
+
+describe('payback pricing', () => {
+  it('leaves every cost unpriced when the configuration names no rates', () => {
+    const parsed = parseConfigText(configText)
+
+    expect(parsed._tag === 'Ok' && parsed.value.payback).toEqual({ rates: {}, ratesCheckedOn: null, hourlyValue: null })
+  })
+
+  it('reads dated rates per model and prices cache writes at the input rate unless named', () => {
+    const parsed = parseConfigText(`${configText}
+payback:
+  rates_checked_on: "2026-11-17"
+  hourly_value: 150
+  rates:
+    gpt-6.1-sol: { input: 2, cached_input: 0.1, output: 10 }
+`)
+
+    expect(parsed._tag === 'Ok' && parsed.value.payback).toEqual({
+      rates: { 'gpt-6.1-sol': { input: 2, cachedInput: 0.1, cacheWrite: 2, output: 10 } },
+      ratesCheckedOn: '2026-11-17',
+      hourlyValue: 150,
+    })
+  })
+
+  it('refuses rates that nobody dated', () => {
+    const parsed = parseConfigText(`${configText}
+payback:
+  rates:
+    gpt-6.1-sol: { input: 2, cached_input: 0.1, output: 10 }
+`)
+
+    expect(parsed).toEqual({
+      _tag: 'Err',
+      error: [{ path: '$.payback.rates_checked_on', message: 'Rates need the date someone checked them.' }],
+    })
   })
 })

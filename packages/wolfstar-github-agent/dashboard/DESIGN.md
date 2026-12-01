@@ -67,16 +67,16 @@ Repository health, provider limits, Routines, and host metrics are reference mat
 
 ## Screens
 
-| Route       | Answers                                   | Shape                                                                                                                         |
-| ----------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `/` Board   | Questions 1 to 3, and the last eight of 4 | A full-width **Needs you** list, then three fixed columns: **Up next** (with a **Waiting** disclosure), **Running**, **Done** |
-| `/sessions` | What to work on in a desktop project      | Projects and sessions at left, terminal at center, optional diff dock                                                         |
-| `/history`  | What happened, on what evidence           | GitHub style list rows. Evidence opens in a slideover                                                                         |
-| `/watching` | What is being polled                      | Repository table that flags exceptions only, open items, Dismissed group                                                      |
-| `/routines` | What is coming on the clock               | Schedule table, soonest first, then the last runs                                                                             |
-| `/stats`    | What the work produced over a range       | A stats strip, one bar chart, one table. No score, no money                                                                   |
-| `/flow`     | How work moves through the service        | Static explainer. Reached from the overflow menu, never a tab                                                                 |
-| `/kit`      | The design system, rendered               | Dev only                                                                                                                      |
+| Route       | Answers                                               | Shape                                                                                                                          |
+| ----------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `/` Board   | Questions 1 to 3, and the last eight of 4             | A full-width **Needs you** list, then three fixed columns: **Up next** (with a **Waiting** disclosure), **Running**, **Done**  |
+| `/sessions` | What to work on in a desktop project                  | Projects and sessions at left, terminal at center, optional diff dock                                                          |
+| `/history`  | What happened, on what evidence                       | GitHub style list rows. Evidence opens in a slideover                                                                          |
+| `/watching` | What is being polled                                  | Repository table that flags exceptions only, open items, Dismissed group                                                       |
+| `/routines` | What is coming on the clock                           | Schedule table, soonest first, then the last runs                                                                              |
+| `/stats`    | What the work produced over a range, and what it cost | A stats strip, one bar chart, the repository and work tables, then Payback. Payback is the only place money or a verdict shows |
+| `/flow`     | How work moves through the service                    | Static explainer. Reached from the overflow menu, never a tab                                                                  |
+| `/kit`      | The design system, rendered                           | Dev only                                                                                                                       |
 
 ### Chrome
 

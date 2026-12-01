@@ -47,7 +47,15 @@ function manifestWithoutScripts(): string {
 /** A directory with no git repository, so merged-branch-guard.sh exits early. */
 const workingDirectory = mkdtempSync(join(tmpdir(), 'wolfstar-hooks-'))
 
-afterAll(() => rmSync(workingDirectory, { recursive: true, force: true }))
+/** Hook decisions append to the hit log. Test runs write here, never to the real one. */
+const stateDirectory = mkdtempSync(join(tmpdir(), 'wolfstar-hooks-state-'))
+process.env.XDG_STATE_HOME = stateDirectory
+const hitLog = join(stateDirectory, 'wolfstar-agent-kit', 'hook-hits.jsonl')
+
+afterAll(() => {
+  rmSync(workingDirectory, { recursive: true, force: true })
+  rmSync(stateDirectory, { recursive: true, force: true })
+})
 
 interface Hooks {
   'tool.execute.before': (input: { tool: string; sessionID?: string }, output: { args: any }) => Promise<void>
@@ -191,6 +199,32 @@ describe('tool.execute.before', () => {
     await expect(runShellHook('himalaya message delete 12')).rejects.toThrow(/read only/)
   })
 
+  // opencode inherits the variables of the shell that started it, so it names itself.
+  it('logs a deny under the opencode surface, even inside a Claude Code hook environment', async () => {
+    rmSync(hitLog, { force: true })
+    vi.stubEnv('CLAUDECODE', '1')
+    vi.stubEnv('CLAUDE_PROJECT_DIR', workingDirectory)
+    await expect(runShellHook('git worktree add ../copy feature')).rejects.toThrow(/Use wt/)
+    vi.unstubAllEnvs()
+    const lines = readFileSync(hitLog, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    expect(lines).toEqual([expect.objectContaining({ hook: 'wt-only.sh', decision: 'deny', surface: 'opencode' })])
+  })
+
+  it('logs a rewrite once and logs nothing for an allowed command', async () => {
+    rmSync(hitLog, { force: true })
+    await expect(runShellHook('ls')).resolves.toBe('ls')
+    expect(() => readFileSync(hitLog, 'utf8')).toThrow()
+    await expect(runShellHook('npm install')).resolves.toBe('pnpm install')
+    const lines = readFileSync(hitLog, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    expect(lines).toEqual([expect.objectContaining({ hook: 'pnpm-only.sh', decision: 'rewrite', surface: 'opencode' })])
+  })
+
   it('runs every PreToolUse Bash hook the manifest registers', async () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
     const plugin = await loadPlugin(workingDirectory, manifestWithoutScripts())
@@ -200,6 +234,39 @@ describe('tool.execute.before', () => {
     expect(args.command).toBe('npm install')
     expect(stderr.mock.calls).toHaveLength(manifestCommandHooks().length)
     stderr.mockRestore()
+  })
+
+  // Claude Code reads a hook timeout in seconds. Read as milliseconds, this hook would time out and allow the call.
+  it('reads a manifest timeout in seconds, as Claude Code does', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'wolfstar-hooks-timeout-'))
+    mkdirSync(join(root, 'hooks'))
+    mkdirSync(join(root, '.claude-plugin'))
+    const hook = join(root, 'hooks', 'slow-deny.sh')
+    writeFileSync(
+      hook,
+      `#!/usr/bin/env bash\nsleep 1\nprintf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"slow guard"}}'\n`,
+    )
+    chmodSync(hook, 0o755)
+
+    writeFileSync(
+      join(root, '.claude-plugin', 'plugin.json'),
+      JSON.stringify({
+        // eslint-disable-next-line no-template-curly-in-string -- the manifest stores this placeholder literally
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: 'Bash',
+              hooks: [{ type: 'command', command: '${CLAUDE_PLUGIN_ROOT}/hooks/slow-deny.sh', timeout: 5 }],
+            },
+          ],
+        },
+      }),
+    )
+    const plugin = await loadPlugin(workingDirectory, join(root, 'hooks'))
+    await expect(plugin['tool.execute.before']({ tool: 'bash' }, { args: { command: 'ls' } })).rejects.toThrow(
+      /slow guard/,
+    )
+    rmSync(root, { recursive: true, force: true })
   })
 
   it('allows the command and reports when the manifest is missing', async () => {

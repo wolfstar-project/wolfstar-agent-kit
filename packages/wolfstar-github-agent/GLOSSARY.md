@@ -50,6 +50,7 @@ did not cover it.
 | Issue triage         | `worker_tasks.kind`                                                                                                                     | Scheduler                    | One Task for one issue Revision                                     | issue triage                                                     |
 | Issue triage comment | `issue_triage_comment_commands`                                                                                                         | Controller                   | One canonical comment per issue                                     | automated triage                                                 |
 | Issue triage label   | `wolfstar-agent-ready-to-implement`, `wolfstar-agent-ready-to-spec`, `wolfstar-agent-needs-info`, or `wolfstar-agent-wait-to-implement` | GitHub                       | One per triaged issue Revision                                      | triage route                                                     |
+| Discussion route     | `issue_triage_runs.route_tag = DISCUSSION`, `wolfstar-agent-discussion` label                                                           | Controller                   | One Classification per issue Revision                               | Discussion                                                       |
 | Issue work           | `tasks.kind`                                                                                                                            | Scheduler                    | One authorized Task for one issue Revision                          | issue work                                                       |
 | Batch                | `batches`, `batch_units`, `batch_tasks`                                                                                                 | Scheduler                    | One per repository at a time, 1 to N Issue work Tasks, 1 to N units | Batch                                                            |
 | Pull request triage  | Pull request title, `pull_request_triage` Agent role, or `pull_request_triage_runs`                                                     | Controller, Runner           | One deterministic or low-cost decision per pull request head commit | pull request triage                                              |
@@ -58,6 +59,10 @@ did not cover it.
 | Review run           | `review_runs`                                                                                                                           | Runner                       | N to 1 Revision, 1 to N Publications                                | review                                                           |
 | Agent feedback       | `agent_feedback`                                                                                                                        | Controller                   | One per Review run                                                  | Agent feedback                                                   |
 | Review usage         | `review_runs.usage`                                                                                                                     | Runner                       | One per Review run                                                  | Review usage                                                     |
+| Agent turn           | `agent_turns`                                                                                                                           | Runner                       | N to 1 Task, Review run, or Routine run                             | Agent turn                                                       |
+| Turn usage           | `agent_turns.usage`                                                                                                                     | Runner                       | One per Agent turn                                                  | usage                                                            |
+| Payback              | derived from `agent_turns` and Task outcomes                                                                                            | Control API                  | One per kind of work per date range                                 | Payback                                                          |
+| Agent blocker        | `baseline_repair_blockers`                                                                                                              | Scheduler                    | One per pull request head commit and failure                        | blocker                                                          |
 | Review gate          | `review_runs.gates`                                                                                                                     | Controller                   | Three per Review run                                                | gate                                                             |
 | Review outcome       | `review_runs.outcome_tag`                                                                                                               | Controller                   | One per Review run                                                  | READY, PENDING, or BLOCKED                                       |
 | Running label        | `wolfstar-agent-running` label                                                                                                          | GitHub                       | One per Item with a Running Task                                    | none                                                             |
@@ -288,11 +293,15 @@ One named recurring repository check declared in `.github/routines.yml`.
 
 A Routine answers a clock. It has no Item or Revision. Each due instant creates one Routine run.
 
+`when: changed` limits `daily-checkin` to sites that changed. A scheduled run spends an Agent turn only if the default branch head SHA moved, or a Take Ownership required workflow ran, since the last Completed run. Never call it a gate: Review gate owns that word.
+
 ### Routine run
 
 One durable answer to one exact cron instant for a Routine.
 
 A skipped instant remains a Routine run. This keeps missed work visible.
+
+An unchanged run is a Completed Routine run with no Agent turn. Its evidence contains `unchanged since run`.
 
 ### Queue
 
@@ -484,6 +493,16 @@ The four labels are `wolfstar-agent-ready-to-implement`, `wolfstar-agent-ready-t
 
 One self identified automated triage record on an issue. Re-runs update the canonical comment.
 
+### Discussion route
+
+One Classification route for an issue that is a question, proposal, idea, or conversation. It reports no defect and names no concrete change to make yet.
+
+The word follows GitHub Discussions, where such a thread usually belongs. The route never converts the issue.
+
+`issue_discussion_band` turns it on, independent of the Issue triage band. Shadow mode records each answer as an `issue_triage_status` workflow event and still runs Issue triage. Live mode skips Issue triage only for a DISCUSSION answer at or above the band that needs no code read. It stamps `wolfstar-agent-discussion` and posts no Issue triage comment.
+
+Use Discussion route. Do not use question route or chat route. Shadow mode and live mode are the two values of `issue_discussion_mode`.
+
 ### Pull request triage
 
 One routing decision for one exact pull request head commit, made at observation time before any Task is queued.
@@ -493,6 +512,8 @@ The path rule decides first. One changed path outside the prose set requires Rev
 A prose-only pull request reuses the stored decision for the same head commit. Otherwise it asks the Classification service, which answers from the title and changed paths with a confidence. A skip needs confidence at or above its floor; any uncertainty or failure requires Review.
 
 `wolfstar-agent-review-required` records the automatic route to Review. `wolfstar-agent-review-skipped` records a skipped Review.
+
+`path_rule_shadow: true` turns on path rule shadow mode. If every changed file of a head is in the prose set and Review still runs, the controller records one `review_run` workflow event, `path_rule_shadow`, for that head. Review is unchanged. The event counts what the path rule alone would skip.
 
 ### Classification
 
@@ -545,6 +566,46 @@ Do not use agent check, review status check, or status check. Do not require it 
 The total input, cached input, cache write, output, and reasoning tokens one Review run used.
 
 Use `Unavailable` when the Agent provider reports no usage. Never infer usage from text length.
+
+### Agent turn
+
+One prompt sent to an Agent provider and everything the provider answered to it.
+
+A Task, Review run, or Routine run spends one Agent turn, or two when its answer needs a correction.
+Every Agent turn is recorded, whether it answered or failed.
+
+Do not use run, call, or request for this.
+
+### Turn usage
+
+The tokens one Agent turn spent, and none from earlier turns in the same session.
+
+`input` counts every input token. `cachedInput` and `cacheWrite` are parts of it.
+
+Codex reports a running total for a resumed session. Turn usage subtracts the total the previous turn left.
+If no earlier total is on record, Turn usage is `Unavailable`.
+
+### Payback
+
+What one kind of work cost in one date range, set against the useful outcomes it produced.
+
+A useful outcome is a merged pull request. A Task in Action required counts against its work until it publishes.
+Each Routine gets its own row, judged by the issues its runs filed. A completed run that filed none is Quiet: its cost counts, but it is neither useful nor wasted.
+Work whose outcome the Journal does not record reads Measure first. So does work with fewer than 5 settled outcomes in the range.
+Dollars come from the dated rates in `payback.rates`. Break-even minutes also need `payback.hourly_value`.
+Each kind gets one verdict: Keep, Tune, Cut, or Measure first. A verdict recommends a change; Wolfstar decides it.
+Cut needs spend of at least 15 minutes of Wolfstar's time in the range. Cheaper work with nothing to show reads Keep.
+
+Do not use ROI, value score, impact score, cost-benefit, efficiency, or worth.
+
+### Agent blocker
+
+The reason an Agent stopped a Baseline repair, kept for one pull request head commit and one failure.
+
+A later Baseline repair with the same failure on the same head goes straight to Action required with that reason. It starts no Agent turn.
+A new head commit or a different failure starts a new Agent turn.
+
+Use Agent blocker. Do not use stuck, blocked reason, or stop reason.
 
 ### Agent feedback
 

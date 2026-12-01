@@ -9,9 +9,101 @@ import { expect, it } from 'vitest'
 import { checkAgentWorker, prepareAgentSandbox, runAgentSandboxCommand } from '../src/agent-sandbox.ts'
 import { createCodexProvider } from '../src/codex-provider.ts'
 import { createOpencodeProvider } from '../src/opencode-provider.ts'
+import { inspectVitalsComparison } from '../src/vitals-comparison-runtime.ts'
+import { parseVitalsComparisonRequest } from '../src/vitals-comparison.ts'
 import { createWorkerMemoryLimiter } from '../src/worker-memory.ts'
 
 const execute = promisify(execFile)
+
+it('runs the trusted vitals reader inside the evidence sandbox', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agent-vitals-reader-'))
+  const controller = join(root, 'controller')
+  const worker = join(root, 'worker')
+  const primary = join(root, 'primary')
+  const evidence = join(root, 'evidence')
+  const profile = join(root, 'worker.json')
+  const cli = join(controller, 'installed-nuxtseo')
+  let sandbox: Awaited<ReturnType<typeof prepareAgentSandbox>> | undefined
+  try {
+    await Promise.all([mkdir(controller), mkdir(worker), mkdir(primary), mkdir(evidence, { mode: 0o700 })])
+    await mkdir(join(controller, '.local/bin'), { recursive: true })
+    await mkdir(join(cli, 'skills/nuxtseo-cli'), { recursive: true })
+    await writeFile(
+      join(cli, 'package.json'),
+      JSON.stringify({ name: '@nuxtseo/cli', type: 'module', bin: { nuxtseo: './cli.js' } }),
+    )
+    await writeFile(join(cli, 'cli.js'), 'console.log("{}")')
+    await writeFile(join(cli, 'skills/nuxtseo-cli/SKILL.md'), 'Fixture NuxtSEO instructions.')
+    await writeFile(
+      join(controller, '.local/bin/nuxtseo'),
+      `#!/bin/sh\n# cmd-shim-target=${cli}/cli.js\nexec node '${cli}/cli.js' "$@"\n`,
+      { mode: 0o755 },
+    )
+    await execute('git', ['init', primary])
+    await execute('git', [
+      '-C',
+      primary,
+      '-c',
+      'user.name=Agent',
+      '-c',
+      'user.email=agent@example.com',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'test: seed fixture',
+    ])
+    await execute('git', ['-C', primary, 'remote', 'add', 'origin', 'https://github.com/wolfstar-project/example.git'])
+    const wtConfig = join(root, 'wt.toml')
+    await writeFile(wtConfig, '[list]\njson-schema = 2\n')
+    await execute('wt', [
+      '--config',
+      wtConfig,
+      '-C',
+      primary,
+      'switch',
+      '--create',
+      'vitals',
+      '--base',
+      'HEAD',
+      '--yes',
+    ])
+    const worktrees = JSON.parse(
+      (await execute('wt', ['--config', wtConfig, '-C', primary, 'list', '--format=json'])).stdout,
+    )
+    const workspace = worktrees.items.find((item: { branch: string }) => item.branch === 'vitals').worktree
+      .path as string
+    await writeFile(
+      profile,
+      JSON.stringify({ home: worker, tools: [], readOnlyPaths: [], codex: '/usr/bin/true', opencode: '/usr/bin/true' }),
+    )
+    const request = parseVitalsComparisonRequest({
+      id: '12345678-1234-4123-8123-123456789012',
+      taskId: 'task-123',
+      revisionId: 'b'.repeat(64),
+      baseSha: 'a'.repeat(40),
+      issuedAt: new Date().toISOString(),
+      targets: [{ path: '/', strategy: 'mobile', metric: 'lcp' }],
+    })
+    sandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: request.taskId,
+      routineContext: { repository: 'wolfstar-project/example', routineName: 'vitals-review' },
+      vitalsEvidenceDirectory: evidence,
+    })
+    const result = await inspectVitalsComparison(sandbox, request, AbortSignal.timeout(10_000))
+    expect(result).toEqual({
+      _tag: 'Unavailable',
+      requestId: request.id,
+      reason: 'Required vitals artifacts are missing, unsafe, or unreadable.',
+    })
+  } finally {
+    await sandbox?.release()
+    await rm(root, { recursive: true, force: true })
+  }
+}, 30_000)
 
 it('runs the installed NuxtSEO package with its dependency and bundled Skill inside a Routine', async () => {
   const root = await mkdtemp(join(tmpdir(), 'agent-node-tool-'))
@@ -1109,6 +1201,40 @@ if (process.argv[2] === 'serve') {
     await rm(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+it('follows a pnpm upgrade to its current package instead of refusing the next deploy', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agent-pnpm-'))
+  const home = join(root, 'controller')
+  const shims = join(home, '.local/share/pnpm/bin')
+  const current = join(home, '.local/share/pnpm/global/v11/bb644-new/node_modules/pnpm')
+  await Promise.all([
+    mkdir(shims, { recursive: true }),
+    mkdir(current, { recursive: true }),
+    mkdir(join(root, 'worker')),
+  ])
+  await writeFile(join(current, 'pnpm'), '#!/bin/sh\n', { mode: 0o755 })
+  await writeFile(
+    join(shims, 'pnpm'),
+    `#!/bin/sh\n# cmd-shim-target=${join(current, 'pnpm')}\nexec "${join(current, 'pnpm')}" "$@"\n`,
+    { mode: 0o755 },
+  )
+  const provider = join(root, 'provider')
+  await copyFile('/usr/bin/true', provider)
+  const profile = join(root, 'worker.json')
+  await writeFile(
+    profile,
+    JSON.stringify({
+      home: join(root, 'worker'),
+      codex: provider,
+      opencode: provider,
+      tools: [shims],
+      // The pnpm upgrade removed this package directory.
+      readOnlyPaths: [join(home, '.local/share/pnpm/global/v11/1d66ff-old/node_modules/pnpm')],
+    }),
+  )
+
+  await expect(checkAgentWorker({ HOME: home }, profile)).resolves.toBeUndefined()
+})
 
 it('refuses a missing worker configuration instead of launching outside isolation', async () => {
   await expect(

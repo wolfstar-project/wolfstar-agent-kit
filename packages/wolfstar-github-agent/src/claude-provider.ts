@@ -159,7 +159,12 @@ export function claudeAgentEvents(message: SDKMessage, commands = new Map<string
       : JSON.stringify(message.structured_output)
   return [
     { _tag: 'Message', text: response },
-    { _tag: 'Usage', usage: claudeAgentUsage(message) as Extract<AgentTokenUsage, { _tag: 'Available' }> },
+    {
+      _tag: 'Usage',
+      usage: claudeAgentUsage(message) as Extract<AgentTokenUsage, { _tag: 'Available' }>,
+      // A Claude result reports the usage of this query alone.
+      scope: 'Turn',
+    },
     { _tag: 'TurnCompleted' },
   ]
 }

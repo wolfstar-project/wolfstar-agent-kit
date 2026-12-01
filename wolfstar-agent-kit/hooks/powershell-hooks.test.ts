@@ -32,7 +32,8 @@ function run(command: string, args: string[], input: string, cwd: string, env: R
   return new Promise((resolveRun) => {
     // Concurrent pwsh processes corrupt one shared startup cache, so each gets its own.
     const cache = command === pwsh ? { XDG_CACHE_HOME: temporary() } : {}
-    const child = spawn(command, args, { cwd, env: { ...process.env, ...cache, ...env } })
+    // A hook that denies writes the hit log, so a run keeps it out of the real state directory.
+    const child = spawn(command, args, { cwd, env: { ...process.env, ...cache, XDG_STATE_HOME: temporary(), ...env } })
     let stdout = ''
     child.stdout.on('data', (chunk) => (stdout += String(chunk)))
     child.on('close', (status) => resolveRun({ stdout, status }))
@@ -203,6 +204,30 @@ describe.skipIf(!available || !hasBash)('PowerShell hooks match their bash twins
     }
   })
 
+  it('a denial or a rewrite appends one line to the hit log, once per tool call', async () => {
+    const cwd = temporary()
+    const state = temporary()
+    const env = { XDG_STATE_HOME: state, CLAUDE_PROJECT_DIR: '/project' }
+    const call = { session_id: 'session-1', tool_use_id: 'call-1', tool_input: { command: 'git worktree add ../x y' } }
+    const denied = answer(await powerShellHook('wt-only', call, cwd, env)) as {
+      hookSpecificOutput: { permissionDecision: string }
+    }
+    expect(denied.hookSpecificOutput.permissionDecision).toBe('deny')
+    await powerShellHook('wt-only', call, cwd, env)
+    await powerShellHook('pnpm-only', { tool_input: { command: 'npm install' } }, cwd, env)
+    const lines = readFileSync(join(state, 'wolfstar-agent-kit', 'hook-hits.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+    const hits = lines.map((line) => JSON.parse(line) as Record<string, string>)
+    expect(hits.map((hit) => [hit.hook, hit.decision, hit.surface])).toEqual([
+      ['wt-only.ps1', 'deny', 'claude'],
+      ['pnpm-only.ps1', 'rewrite', 'claude'],
+    ])
+    expect(hits[0]!.time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+    expect(Object.keys(hits[0]!).sort()).toEqual(['decision', 'hook', 'reason', 'surface', 'time'])
+    expect(JSON.stringify(hits)).not.toContain('git worktree add')
+  })
+
   it('pnpm-only rewrites to the same command', async () => {
     const cwd = temporary()
     const result = answer(await powerShellHook('pnpm-only', bashInput('npx vitest run'), cwd)) as {
@@ -253,11 +278,34 @@ describe.skipIf(!available || !hasBash)('PowerShell hooks match their bash twins
     const env = { CLAUDE_SESSION_ID: session, TMPDIR: tmpdir() }
     roots.push(join(tmpdir(), `claude-cmd-notfound-${session}`))
     const first = answer(await powerShellHook('command-not-found', input, cwd, env)) as {
-      hookSpecificOutput: { decision: string; message: string }
+      hookSpecificOutput: { hookEventName: string; additionalContext: string }
     }
-    expect(first.hookSpecificOutput.decision).toBe('followup_message')
-    expect(first.hookSpecificOutput.message).toContain('`frobnicate` is not installed')
+    expect(first.hookSpecificOutput.hookEventName).toBe('PostToolUse')
+    expect(first.hookSpecificOutput.additionalContext).toContain('`frobnicate` is not installed')
     expect(answer(await powerShellHook('command-not-found', input, cwd, env))).toBeNull()
+  })
+
+  it('command-not-found reads a failed call from the error field and names its event', async () => {
+    const cwd = temporary()
+    const input = {
+      hook_event_name: 'PostToolUseFailure',
+      session_id: `ps-hooks-cnf4-${process.pid}-${Date.now()}`,
+      tool_input: { command: 'frobnicate --now' },
+      error: 'Exit code 127\n/bin/zsh: command not found: frobnicate',
+    }
+    const env = { TMPDIR: tmpdir() }
+    roots.push(join(tmpdir(), `claude-cmd-notfound-${input.session_id}`))
+    const bash = answer(await bashHook('command-not-found', input, cwd, env))
+    const powerShell = answer(await powerShellHook('command-not-found', input, cwd, env))
+    expect(powerShell).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PostToolUseFailure',
+        additionalContext: expect.stringContaining('`frobnicate` is not installed'),
+      },
+    })
+    expect((bash as { hookSpecificOutput: { hookEventName: string } }).hookSpecificOutput.hookEventName).toBe(
+      'PostToolUseFailure',
+    )
   })
 
   it('command-not-found reads a PowerShell error too', async () => {
@@ -269,9 +317,9 @@ describe.skipIf(!available || !hasBash)('PowerShell hooks match their bash twins
     }
     const env = { CLAUDE_SESSION_ID: `ps-hooks-cnf2-${process.pid}-${Date.now()}` }
     const result = answer(await powerShellHook('command-not-found', input, cwd, env)) as {
-      hookSpecificOutput: { message: string }
+      hookSpecificOutput: { additionalContext: string }
     }
-    expect(result.hookSpecificOutput.message).toContain('`frobnicate` is not installed')
+    expect(result.hookSpecificOutput.additionalContext).toContain('`frobnicate` is not installed')
   })
 
   it('command-not-found flags an unknown option once', async () => {
@@ -279,9 +327,9 @@ describe.skipIf(!available || !hasBash)('PowerShell hooks match their bash twins
     const input = { tool_input: { command: '/bin/ls --nope' }, tool_output: "ls: unrecognized option '--nope'" }
     const env = { CLAUDE_SESSION_ID: `ps-hooks-cnf3-${process.pid}-${Date.now()}` }
     const result = answer(await powerShellHook('command-not-found', input, cwd, env)) as {
-      hookSpecificOutput: { message: string }
+      hookSpecificOutput: { additionalContext: string }
     }
-    expect(result.hookSpecificOutput.message).toContain('for `ls`')
+    expect(result.hookSpecificOutput.additionalContext).toContain('for `ls`')
   })
 
   it('session-start prints the same project lines as the bash hook', async () => {

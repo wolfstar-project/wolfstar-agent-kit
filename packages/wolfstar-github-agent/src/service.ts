@@ -898,15 +898,17 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     classification,
     github: workerGithub,
     now,
+    pathRuleShadow: config.pathRuleShadow,
     reportCheckRun,
     store,
   })
-  // Issue triage classification runs only when the configuration sets a band:
-  // without one the Agent turn keeps every route, and evaluate-issue-triage
-  // names the band worth trying.
+  // Issue triage classification runs only when the configuration sets a band
+  // or the Discussion route: without either the Agent turn keeps every route,
+  // and evaluate-issue-triage names the band worth trying.
   const issueClassification = createIssueClassificationController({
     classification,
     band: config.classification._tag === 'Enabled' ? config.classification.issueTriageBand : null,
+    discussion: config.classification._tag === 'Enabled' ? config.classification.issueDiscussion : { _tag: 'Off' },
     github: workerGithub,
   })
   const mutationSchedulers = await (async () => {
@@ -1064,6 +1066,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       workerId: randomUUID(),
     })
     const subjectWorkerOptions = {
+      allowedAuthors: config.github.allowedOwners,
       mediaSource,
       activityLog,
       claudeHome: agentContext.value.claudeHome,
@@ -1313,6 +1316,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
             uploadAsset: createUserAssetUploader({ token: (signal) => userAccess.token(signal) }),
           }),
           root: controllerRoot,
+          routineIssueSource: store.getRoutineIssueSource,
           tokens,
         }),
         workerId: randomUUID(),
@@ -1502,6 +1506,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     if (baseline._tag === 'Err') options.logger.error(`Baseline repair: ${baseline.error}`)
     const settled = await refreshReviewGates(
       {
+        allowedAuthors: config.github.allowedOwners,
         github: workerGithub,
         now,
         preflightRepair: (name, refreshSignal) =>
@@ -1519,11 +1524,13 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         ) {
           const repair = result.value.baselineRepair
           const detail =
-            'reason' in repair
-              ? `no Baseline repair for the red default branch: ${repair.reason}`
-              : repair._tag === 'Queued'
-                ? `queued Baseline repair ${repair.taskId} for the red default branch.`
-                : `Baseline repair ${repair.taskId} already covers the red default branch.`
+            repair._tag === 'ActionRequired'
+              ? `Baseline repair ${repair.taskId} is Action required, so the Review reads the red default branch: ${repair.reason}`
+              : 'reason' in repair
+                ? `no Baseline repair for the red default branch: ${repair.reason}`
+                : repair._tag === 'Queued'
+                  ? `queued Baseline repair ${repair.taskId} for the red default branch.`
+                  : `Baseline repair ${repair.taskId} already covers the red default branch.`
           options.logger.info(`${result.value.repository}#${result.value.pullRequestNumber}: ${detail}`)
         }
         if (result.value._tag === 'PublicationQueued')
@@ -2120,6 +2127,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   const app = createAgentApp({
     ...(options.configPath === undefined ? {} : { configuration: createConfigurationEditor(options.configPath) }),
     installedRepositories: () => installedRepositoryNames,
+    paybackPricing: config.payback,
     ...(browserAuth ? { browserAuth } : {}),
     ...(browserAuth?.public?.bootstrapKind === 'passkey' ? { emergencyIsolation: emergencyIsolationRequest } : {}),
     pullRequestDiff: createGitHubPullRequestDiff({
@@ -2189,6 +2197,9 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       openRoutineRun: store.openRoutineRun,
       getDashboardSnapshot,
       getStats: store.getStats,
+      listAgentTurns: store.listAgentTurns,
+      listPaybackTasks: store.listPaybackTasks,
+      listPaybackRoutineRuns: store.listPaybackRoutineRuns,
       getOpenPullRequestStatus: store.getOpenPullRequestStatus,
       getOpenPullRequest: store.getOpenPullRequest,
       getTask: store.getTask,

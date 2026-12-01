@@ -11,6 +11,7 @@ commit_hook="$repo_root/agent-context/git-hooks/commit-msg"
 plugin_hooks_dir="$repo_root/wolfstar-agent-kit/hooks"
 plugin_manifest="$repo_root/wolfstar-agent-kit/.claude-plugin/plugin.json"
 opencode_plugin="$repo_root/wolfstar-agent-kit/plugins/opencode/wolfstar-hooks.ts"
+codex_hooks_source="$repo_root/wolfstar-agent-kit/hooks/codex.json"
 # The manifest registers every hook, so the list below is derived, never typed.
 if [ ! -f "$script_dir/agent-context-hooks.sh" ]; then
   printf '%s\n' "The hook list library is missing: $script_dir/agent-context-hooks.sh" >&2
@@ -27,6 +28,11 @@ github_install_suffix='.local/share/wolfstar-agent-kit/github-bin/gh'
 github_cli_suffix='.local/bin/agent-gh'
 tools_sync="$script_dir/agent-tools.ts"
 tools_sync_suffix='.local/share/wolfstar-agent-kit/agent-tools.ts'
+plugins_sync="$script_dir/agent-plugins.ts"
+plugins_sync_suffix='.local/share/wolfstar-agent-kit/agent-plugins.ts'
+# Plugins read one fixed checkout on every host. A run from a worktree or the service clone
+# must not move them, because wt removes worktrees and the service clone moves on deploy.
+plugin_checkout="${WOLFSTAR_AGENT_PLUGIN_CHECKOUT:-$HOME/pkg/wolfstar-agent-kit}"
 check_runner="$script_dir/agent-check.ts"
 check_install_suffix='.local/share/wolfstar-agent-kit/github-bin/agent-check.ts'
 check_cli_suffix='.local/bin/agent-check.ts'
@@ -43,6 +49,7 @@ sites_install_suffix='sites/SITES.md'
 target_home="${WOLFSTAR_AGENT_CONTEXT_HOME:-$HOME}"
 hogwild_host="${WOLFSTAR_AGENT_CONTEXT_HOGWILD_HOST:-hogwild}"
 hogwild_home="${WOLFSTAR_AGENT_CONTEXT_HOGWILD_HOME:-/home/wolfstar}"
+hogwild_checkout="${WOLFSTAR_AGENT_CONTEXT_HOGWILD_CHECKOUT:-$hogwild_home/pkg/wolfstar-agent-kit}"
 # Every file reaches Hogwild the same way: stage it, check its digest, then move
 # it into place, so nothing unchecked is ever installed. That only holds while
 # no other run can touch the staged file. The service updates itself on merge
@@ -82,6 +89,8 @@ require_sources() {
   [ -f "$commit_hook" ] || fail "The commit-msg hook is missing: $commit_hook"
   [ -f "$github_wrapper" ] || fail "The public GitHub CLI is missing: $github_wrapper"
   [ -f "$tools_sync" ] || fail "The Agent tool sync is missing: $tools_sync"
+  [ -f "$codex_hooks_source" ] || fail "The Codex hook file is missing: $codex_hooks_source"
+  [ -f "$plugins_sync" ] || fail "The plugin sync is missing: $plugins_sync"
   [ -f "$check_runner" ] || fail "The check command is missing: $check_runner"
   [ -f "$shared_check" ] || fail "Check is missing: $shared_check"
   for source in "$agent_cli" "$agent_cli_plan" "$hogwild_scripts/hw.ts" "$hogwild_scripts/plan.ts"; do
@@ -157,10 +166,17 @@ sync_local() {
   done
   install -m 644 "$plugin_manifest" "$target_home/$manifest_install_suffix"
   install -m 644 "$opencode_plugin" "$target_home/$plugin_install_suffix"
+  # Codex runs the same installed scripts as user hooks, which keep their trust across kit updates.
+  agent_context_codex_hooks_owned "$target_home/.codex/hooks.json" \
+    || fail "$target_home/.codex/hooks.json holds hooks this sync does not manage. Move them into wolfstar-agent-kit/hooks/codex.json, then delete the file."
+  agent_context_render_codex_hooks "$codex_hooks_source" "$target_home/$hooks_install_suffix" "$target_home/.codex/hooks.json.next"
+  chmod 644 "$target_home/.codex/hooks.json.next"
+  mv "$target_home/.codex/hooks.json.next" "$target_home/.codex/hooks.json"
   mkdir -p "$target_home/$(dirname "$github_install_suffix")" "$target_home/.local/bin"
   install -m 755 "$github_wrapper" "$target_home/$github_install_suffix"
   install -m 755 "$github_wrapper" "$target_home/$github_cli_suffix"
   install -m 644 "$tools_sync" "$target_home/$tools_sync_suffix"
+  install -m 644 "$plugins_sync" "$target_home/$plugins_sync_suffix"
   install -m 755 "$check_runner" "$target_home/$check_install_suffix"
   install -m 755 "$check_runner" "$target_home/$check_cli_suffix"
   install -m 755 "$shared_check" "$target_home/$shared_check_install_suffix"
@@ -187,6 +203,10 @@ sync_local() {
     && [ "${WOLFSTAR_AGENT_TOOLS_UPDATE:-1}" = 1 ]; then
     (umask 077; flock -w 180 "$target_home/.local/share/wolfstar-agent-kit/tools.lock" node --experimental-strip-types "$target_home/$tools_sync_suffix")
   fi
+  # A temporary HOME must never change the real host's Claude Code or Codex plugins.
+  if [ "$target_home" = "$HOME" ] && [ "${WOLFSTAR_AGENT_PLUGINS_UPDATE:-1}" = 1 ] && [ -d "$plugin_checkout/.git" ]; then
+    node --experimental-strip-types "$target_home/$plugins_sync_suffix" --checkout "$plugin_checkout" --update-checkout
+  fi
   printf '%s\n' 'Synced local Agent instructions.'
 }
 
@@ -201,6 +221,7 @@ opencode_remote_targets() {
   printf '%s\n' "$hogwild_home/$github_install_suffix"
   printf '%s\n' "$hogwild_home/$github_cli_suffix"
   printf '%s\n' "$hogwild_home/$tools_sync_suffix"
+  printf '%s\n' "$hogwild_home/$plugins_sync_suffix"
   printf '%s\n' "$hogwild_home/$check_install_suffix"
   printf '%s\n' "$hogwild_home/$check_cli_suffix"
   printf '%s\n' "$hogwild_home/$shared_check_install_suffix"
@@ -220,6 +241,7 @@ opencode_local_sources() {
   printf '%s\n' "$github_wrapper"
   printf '%s\n' "$github_wrapper"
   printf '%s\n' "$tools_sync"
+  printf '%s\n' "$plugins_sync"
   printf '%s\n' "$check_runner"
   printf '%s\n' "$check_runner"
   printf '%s\n' "$shared_check"
@@ -229,6 +251,7 @@ opencode_local_sources() {
 
 sync_hogwild() {
   local claude_hash codex_hash hook_hash remote_claude_hash remote_codex_hash remote_hook_hash
+  local codex_hooks_hash remote_codex_hooks_hash
   local source target mode staged_list activation opencode_hashes remote_opencode_hashes
   validate_hogwild
   local_staging=$(mktemp -d "${TMPDIR:-/tmp}/agent-context.XXXXXX")
@@ -236,6 +259,8 @@ sync_hogwild() {
   claude_hash=$(sha256sum "$local_staging/CLAUDE.md" | cut -d' ' -f1)
   codex_hash=$(sha256sum "$local_staging/AGENTS.md" | cut -d' ' -f1)
   hook_hash=$(sha256sum "$commit_hook" | cut -d' ' -f1)
+  agent_context_render_codex_hooks "$codex_hooks_source" "$hogwild_home/$hooks_install_suffix" "$local_staging/hooks.json"
+  codex_hooks_hash=$(sha256sum "$local_staging/hooks.json" | cut -d' ' -f1)
 
   ssh -o BatchMode=yes "$hogwild_host" \
     "mkdir -p '$hogwild_home/.claude' '$hogwild_home/.codex' '$hogwild_home/.config/git/hooks' '$hogwild_home/$hooks_install_suffix' '$hogwild_home/$(dirname "$manifest_install_suffix")' '$hogwild_home/$(dirname "$plugin_install_suffix")' '$hogwild_home/$(dirname "$github_install_suffix")' '$hogwild_home/.local/bin' '$hogwild_home/.local/share/wolfstar-agent-kit/hogwild/scripts'"
@@ -251,6 +276,13 @@ sync_hogwild() {
   if ! scp "$commit_hook" "$hogwild_host:$hogwild_home/.config/git/hooks/commit-msg.$stage_token"; then
     fail 'Hogwild did not receive the commit-msg hook.'
   fi
+  if ! ssh -o BatchMode=yes "$hogwild_host" "[ ! -e '$hogwild_home/.codex/hooks.json' ] || jq -e --arg marker '$agent_context_codex_hooks_marker' '(.description // \"\") | startswith(\$marker)' '$hogwild_home/.codex/hooks.json' >/dev/null"; then
+    fail "Hogwild $hogwild_home/.codex/hooks.json holds hooks this sync does not manage. Move them into wolfstar-agent-kit/hooks/codex.json, then delete the file."
+  fi
+  record_staged "$hogwild_home/.codex/hooks.json.$stage_token"
+  if ! scp "$local_staging/hooks.json" "$hogwild_host:$hogwild_home/.codex/hooks.json.$stage_token"; then
+    fail 'Hogwild did not receive the Codex hooks.'
+  fi
 
   staged_list=''
   activation=''
@@ -260,7 +292,7 @@ sync_hogwild() {
       fail "Hogwild did not receive $(basename "$source")."
     fi
     case "$target" in
-      "$hogwild_home/$manifest_install_suffix" | "$hogwild_home/$plugin_install_suffix" | "$hogwild_home/.local/bin/agent-cli-plan.ts" | "$hogwild_home/.local/share/wolfstar-agent-kit/hogwild/scripts/"*) mode=644 ;;
+      "$hogwild_home/$manifest_install_suffix" | "$hogwild_home/$plugin_install_suffix" | "$hogwild_home/$plugins_sync_suffix" | "$hogwild_home/.local/bin/agent-cli-plan.ts" | "$hogwild_home/.local/share/wolfstar-agent-kit/hogwild/scripts/"*) mode=644 ;;
       *) mode=755 ;;
     esac
     staged_list="$staged_list '$target.$stage_token'"
@@ -278,8 +310,10 @@ sync_hogwild() {
     "sha256sum '$hogwild_home/.codex/AGENTS.md.$stage_token'" | cut -d' ' -f1)
   remote_hook_hash=$(ssh -o BatchMode=yes "$hogwild_host" \
     "sha256sum '$hogwild_home/.config/git/hooks/commit-msg.$stage_token'" | cut -d' ' -f1)
+  remote_codex_hooks_hash=$(ssh -o BatchMode=yes "$hogwild_host" \
+    "sha256sum '$hogwild_home/.codex/hooks.json.$stage_token'" | cut -d' ' -f1)
   if [ "$claude_hash" != "$remote_claude_hash" ] || [ "$codex_hash" != "$remote_codex_hash" ] \
-    || [ "$hook_hash" != "$remote_hook_hash" ]; then
+    || [ "$hook_hash" != "$remote_hook_hash" ] || [ "$codex_hooks_hash" != "$remote_codex_hooks_hash" ]; then
     fail 'Hogwild received different Agent instructions.'
   fi
   if [ "$opencode_hashes" != "$remote_opencode_hashes" ]; then
@@ -287,12 +321,16 @@ sync_hogwild() {
   fi
 
   ssh -o BatchMode=yes "$hogwild_host" \
-    "chmod 644 '$hogwild_home/.claude/CLAUDE.md.$stage_token' '$hogwild_home/.codex/AGENTS.md.$stage_token' && mv '$hogwild_home/.claude/CLAUDE.md.$stage_token' '$hogwild_home/.claude/CLAUDE.md' && mv '$hogwild_home/.codex/AGENTS.md.$stage_token' '$hogwild_home/.codex/AGENTS.md' && chmod 755 '$hogwild_home/.config/git/hooks/commit-msg.$stage_token' && mv '$hogwild_home/.config/git/hooks/commit-msg.$stage_token' '$hogwild_home/.config/git/hooks/commit-msg'$activation && git config --global core.hooksPath '$hogwild_home/.config/git/hooks'"
+    "chmod 644 '$hogwild_home/.claude/CLAUDE.md.$stage_token' '$hogwild_home/.codex/AGENTS.md.$stage_token' && mv '$hogwild_home/.claude/CLAUDE.md.$stage_token' '$hogwild_home/.claude/CLAUDE.md' && mv '$hogwild_home/.codex/AGENTS.md.$stage_token' '$hogwild_home/.codex/AGENTS.md' && chmod 644 '$hogwild_home/.codex/hooks.json.$stage_token' && mv '$hogwild_home/.codex/hooks.json.$stage_token' '$hogwild_home/.codex/hooks.json' && chmod 755 '$hogwild_home/.config/git/hooks/commit-msg.$stage_token' && mv '$hogwild_home/.config/git/hooks/commit-msg.$stage_token' '$hogwild_home/.config/git/hooks/commit-msg'$activation && git config --global core.hooksPath '$hogwild_home/.config/git/hooks'"
   # Activation moved every staged file to its final name, so there is nothing
   # left for the EXIT trap to reclaim.
   staged_remote=''
   if [ "${WOLFSTAR_AGENT_TOOLS_UPDATE:-1}" = 1 ]; then
     ssh -o BatchMode=yes "$hogwild_host" "if [ -f '$hogwild_home/.config/wolfstar-github-agent/worker.json' ]; then export PATH='$hogwild_home/.local/bin':\$PATH; umask 077; flock -w 180 '$hogwild_home/.local/share/wolfstar-agent-kit/tools.lock' node --experimental-strip-types '$hogwild_home/$tools_sync_suffix'; fi"
+  fi
+  # Claude Code reads the Hogwild checkout in place, so it moves to origin/main first when it is clean.
+  if [ "${WOLFSTAR_AGENT_PLUGINS_UPDATE:-1}" = 1 ]; then
+    ssh -o BatchMode=yes "$hogwild_host" "export PATH='$hogwild_home/.local/bin':\$PATH; node --experimental-strip-types '$hogwild_home/$plugins_sync_suffix' --checkout '$hogwild_checkout' --update-checkout"
   fi
   printf '%s\n' 'Synced Hogwild Agent instructions.'
 }

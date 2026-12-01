@@ -1,4 +1,5 @@
 import type { AgentTurnRequest } from './agent-provider.ts'
+import type { BrowserSetupRuntime } from './worker-browser-runtime.ts'
 import type { WorkerPackage } from './worker-package.ts'
 import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
@@ -25,8 +26,13 @@ import { createAgentEgress } from './agent-egress.ts'
 import { AGENT_SKILL_CATALOG_PATH, loadAgentSkillCatalog } from './agent-skill-catalog.ts'
 import { checkinEnvironment } from './checkin-environment.ts'
 import { opencodeTaskKey, prepareOpencodeTaskDirectory } from './opencode-storage.ts'
+import {
+  VITALS_COMPARISON_GUEST_SCRIPT,
+  VITALS_EVIDENCE_GUEST_DIRECTORY,
+  vitalsComparisonScript,
+} from './vitals-comparison-runtime.ts'
 import { resolveBrowserSetupRuntime } from './worker-browser-runtime.ts'
-import { resolveWorkerHostTools } from './worker-host-tools.ts'
+import { isPnpmPackagePath, resolvePnpmPackage, resolveWorkerHostTools } from './worker-host-tools.ts'
 import { workerMemoryCommand } from './worker-memory.ts'
 import { resolveWorkerNuxtseo, workerNuxtseoEnvironment, workerNuxtseoRoutine } from './worker-nuxtseo.ts'
 import { resolveWorkerPackage } from './worker-package.ts'
@@ -209,6 +215,11 @@ async function currentWorkerConfiguration(home: string, profilePath: string) {
       ),
     ]),
   ]
+  const pnpmPackage = await resolvePnpmPackage(home, profile.tools)
+  if (pnpmPackage !== undefined)
+    profile.readOnlyPaths = [
+      ...new Set(profile.readOnlyPaths.map((path) => (isPnpmPackagePath(path) ? pnpmPackage : path))),
+    ]
   return { profile, hostTools }
 }
 
@@ -327,6 +338,8 @@ export async function prepareAgentSandbox(input: {
   readOnly?: boolean
   /** Task-owned home with only named provider login and trusted Review configuration. */
   reviewHome?: string
+  /** Finds the managed Node 24 runtime for browser setup. Defaults to the controller tool receipt. */
+  resolveBrowserRuntime?: (home: string) => Promise<BrowserSetupRuntime>
 }): Promise<AgentSandbox> {
   const controllerHome = resolve(input.environment.HOME ?? '/home/wolfstar')
   const profilePath = input.profilePath ?? join(controllerHome, '.config/wolfstar-github-agent/worker.json')
@@ -472,7 +485,7 @@ export async function prepareAgentSandbox(input: {
       }
       const launcher = join(scratch, cli.command)
       if (cli.command === 'dev-browser') {
-        const setup = await resolveBrowserSetupRuntime(controllerHome)
+        const setup = await (input.resolveBrowserRuntime ?? resolveBrowserSetupRuntime)(controllerHome)
         const npm = packageTools.find(
           (tool): tool is WorkerPackage & { command: 'npm' } => 'root' in tool && tool.command === 'npm',
         )
@@ -601,10 +614,11 @@ export async function prepareAgentSandbox(input: {
         input.networkMode === 'opencode-client'
       )
         throw new Error('Only trusted vitals Issue work may write performance evidence.')
+      args.push('--ro-bind', vitalsComparisonScript(), VITALS_COMPARISON_GUEST_SCRIPT)
       args.push(
         '--bind',
         await permittedPath(input.vitalsEvidenceDirectory, controllerHome),
-        '/run/agent/vitals-evidence',
+        VITALS_EVIDENCE_GUEST_DIRECTORY,
       )
     }
     const workspace = await realpath(input.workspace)

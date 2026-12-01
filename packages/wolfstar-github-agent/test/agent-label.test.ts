@@ -89,6 +89,16 @@ describe('planAgentLabels', () => {
       planAgentLabels('ADVERSARIAL_REVIEW_SKIPPED', ['wolfstar-agent-review', 'wolfstar-agent-review-skipped']),
     ).toEqual({ add: null, remove: ['wolfstar-agent-review-skipped'] })
   })
+
+  it('treats the Discussion label as one Issue triage route', () => {
+    expect(planAgentLabels('DISCUSSION', ['wolfstar-agent-needs-info', 'question'])).toEqual({
+      add: { name: 'wolfstar-agent-discussion', color: expect.any(String), description: expect.any(String) },
+      remove: ['wolfstar-agent-needs-info'],
+    })
+    expect(planAgentLabels('READY_TO_IMPLEMENT', ['wolfstar-agent-discussion']).remove).toEqual([
+      'wolfstar-agent-discussion',
+    ])
+  })
 })
 
 describe('staleAgentLabels', () => {

@@ -45,7 +45,6 @@ import { createReviewRuntime, REVIEW_TOOL_NAMES } from './review-runtime.ts'
 import {
   createVitalsEvidenceDirectory,
   inspectVitalsComparison,
-  vitalsComparisonScript,
   vitalsEvidenceInstructions,
 } from './vitals-comparison-runtime.ts'
 import { dailyCheckinDirectory } from './workspace-environment.ts'
@@ -144,12 +143,7 @@ export function spawnOpencodeServer(
       environment: { ...environment, ...serverCredentials(password) },
       provider: 'opencode',
       ...(memoryPerAgentGiB === undefined ? {} : { memoryPerAgentGiB }),
-      readOnlyPaths: [
-        ...opencodeSandboxPaths(environment),
-        ...readOnlyPaths,
-        ...(review?.readOnlyPaths ?? []),
-        ...(vitalsComparison === undefined ? [] : [vitalsComparisonScript()]),
-      ],
+      readOnlyPaths: [...opencodeSandboxPaths(environment), ...readOnlyPaths, ...(review?.readOnlyPaths ?? [])],
       ...(vitalsEvidenceDirectory === undefined ? {} : { vitalsEvidenceDirectory }),
       networkMode: 'opencode-server',
       transportDirectory,
@@ -404,9 +398,10 @@ export function opencodeAgentUsage(line: OpencodeLine): Extract<AgentTokenUsage,
       | undefined
   )?.tokens
   if (tokens === undefined) return undefined
+  // opencode leaves cache reads and writes out of input. Codex counts them in.
   return {
     _tag: 'Available',
-    input: tokenCount(tokens.input),
+    input: tokenCount(tokens.input) + tokenCount(tokens.cache?.read) + tokenCount(tokens.cache?.write),
     cachedInput: tokenCount(tokens.cache?.read),
     cacheWrite: tokenCount(tokens.cache?.write),
     output: tokenCount(tokens.output),
@@ -748,6 +743,8 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
         }
       }
       const exit = await exited
+      // A turn that stops early still spent its tokens, so report them before the reason.
+      if (usageAvailable) yield { _tag: 'Usage', usage, scope: 'Turn' }
       if (await server.memoryExceeded?.()) {
         yield { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' }
         return
@@ -773,7 +770,6 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
         return
       }
       if (completed && exit.code === 0) {
-        if (usageAvailable) yield { _tag: 'Usage', usage }
         yield { _tag: 'TurnCompleted' }
       } else if (exit.code !== 0 && !failed) {
         yield { _tag: 'Failed', reason: opencodeFailureReason(standardError, exit) }
@@ -813,7 +809,7 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
           const event = opencodeAgentEvent(line)
           if (event?._tag !== 'TurnCompleted' && event !== undefined) yield event
         }
-        if (usageAvailable) yield { _tag: 'Usage', usage }
+        if (usageAvailable) yield { _tag: 'Usage', usage, scope: 'Turn' }
         yield { _tag: 'TurnCompleted' }
       }
     } finally {

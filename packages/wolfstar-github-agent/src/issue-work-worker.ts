@@ -118,6 +118,8 @@ export interface IssueWorkWorkerOptions {
     | 'getWorkerSession'
     | 'listOpenAgentPullRequests'
     | 'saveWorkerSession'
+    | 'recordAgentTurn'
+    | 'agentSessionTotal'
     | 'updateAgentProgress'
   > &
     Partial<Pick<JournalStore, 'getRoutineIssueSource'>>

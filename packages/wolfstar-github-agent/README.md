@@ -171,6 +171,7 @@ The Service saves each request once and waits for existing Review or Repair work
 A changed head commit cancels the request. Closed pull requests cannot accept it.
 Only owned repositories and writable head branches accept change requests.
 Pause, Dismissal, Stop Review, and write controls still apply.
+The canonical comment of a finished Review ends with the commands that pull request accepts.
 
 Pull request triage uses `wolfstar-agent-review-required` or `wolfstar-agent-review-skipped`.
 The final Review replaces that route with one outcome label: `ready`, `pending`, or `blocked`.
@@ -546,6 +547,29 @@ These checks cannot prove semantic compatibility for every possible source chang
 If the branch or release policy changes after authorization, the controller stops instead of expanding the approved release.
 A failed publishing workflow can be rerun in GitHub for the same tag.
 
+## Daily check-in when the site changed
+
+Add `when: changed` to a `daily-checkin` entry in `.github/routines.yml`:
+
+```yaml
+- name: daily-checkin
+  on:
+    schedule:
+      - cron: '40 8 * * *'
+  timezone: Australia/Sydney
+  mode: propose
+  enabled: true
+  when: changed
+```
+
+A scheduled run then compares the site with the last Completed run.
+If the default branch head SHA moved, the check-in runs.
+If a Take Ownership `required_workflows` workflow ran on the default branch since that run opened, the check-in runs.
+Otherwise the run completes with no Agent turn and no report. Its evidence contains `unchanged since run`.
+A repository without required workflows compares the head SHA only, and its evidence says so.
+A manual run, a missing Completed run, or unreadable workflow evidence always runs the check-in.
+Deploy a service version that reads `when` before any repository sets it. An older service refuses the whole spec.
+
 ## Weekly dependency updates
 
 Add this entry to `.github/routines.yml` in each opted-in repository:
@@ -609,6 +633,23 @@ Use the remote dashboard to inspect health, Routine reports, Incidents, and upda
 After merging supporting code, use the existing Service update control before the first scheduled scan.
 Start a smoke run with `control routine-run --routine wolfstar-project/wolfstar-agent-kit:agent-retro`.
 Verify the Routine run and its published GitHub report before relying on the schedule.
+
+## Weekly trial report
+
+The `trial-report` Routine reads each workflow trial once a week and comments on its run log issue.
+Only `wolfstar-project/wolfstar-agent-kit` may enable it, because its evidence covers every mapped repository.
+`src/trials.ts` defines each trial: its start, length, metric, keep rule, and kill rule. Add a trial there.
+
+The controller counts the numbers from Routine runs, Review runs, and shadow workflow events.
+The Agent receives those numbers as Service evidence. It never reads the live database.
+Each trial reports the last 7 days and the trial to date. The `daily-checkin` trial also reports the days before it started.
+Each rule reads met, not met, needs Wolfstar, or not measurable yet. A rule that needs a person's judgement stays with Wolfstar.
+The suggested verdict is Keep, Kill, or Continue. It recommends; Wolfstar decides.
+A trial that waits for its first shadow event reports that it has not started, never a zero share.
+Discussion route issues appear as links without titles, because a mapped repository can be private and the run log is public.
+
+The Routine proposes no change and requests no issue. It discards any Candidate the Agent returns.
+Enable it with `mode: report` only after Hogwild runs a controller that defines it. An older controller rejects the unknown name.
 
 ## Weekly performance review
 
