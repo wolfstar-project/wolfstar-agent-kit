@@ -479,8 +479,13 @@ function Invoke-RepositorySweep([string]$Repository, [bool]$Apply, [int]$StaleDa
       continue
     }
 
-    # Remote checks can take time. Recheck the local head, state, and claim at
-    # removal, because writes may have landed during the remote call.
+    # Remote checks can take time, so the proof is repeated first and the local
+    # head, state, and claim are read last, right before removal. Writes may have
+    # landed during the remote call, and nothing slow may sit between the final
+    # read and the removal.
+    $stillIntegrated = if ($proof -eq 'git') { Test-Integrated $Repository $worktree.Head $target }
+    else { Test-GitHubIntegrated $Repository $worktree.Head $worktree.Branch $slug }
+    if (-not $stillIntegrated) { Write-Kept $worktree.Path 'changed'; continue }
     $currentHead = Get-GitLine $worktree.Path @('rev-parse', 'HEAD')
     $currentBranch = Get-GitLine $worktree.Path @('symbolic-ref', '--quiet', '--short', 'HEAD')
     if ($currentHead -ne $worktree.Head -or $currentBranch -ne $worktree.Branch) { Write-Kept $worktree.Path 'changed'; continue }
@@ -490,9 +495,6 @@ function Invoke-RepositorySweep([string]$Repository, [bool]$Apply, [int]$StaleDa
       else { Write-Kept $worktree.Path $blocker.Reason $blocker.Detail }
       continue
     }
-    $stillIntegrated = if ($proof -eq 'git') { Test-Integrated $Repository $worktree.Head $target }
-    else { Test-GitHubIntegrated $Repository $worktree.Head $worktree.Branch $slug }
-    if (-not $stillIntegrated) { Write-Kept $worktree.Path 'changed'; continue }
 
     $removal = Remove-Worktree $WorktrunkPath $Repository $worktree.Branch
     if ($removal.ExitCode -eq 0) {
@@ -541,6 +543,15 @@ function Invoke-BranchSweep([string]$Repository, [bool]$Apply, [int]$StaleDays, 
     $script:Counts.BranchReady++
     if (-not $Apply) {
       Write-SweepLine "branch-ready`t$Repository`tbranch=$branch`tage_days=$age`tstate=integrated"
+      continue
+    }
+    # The proof above can take a while, and a person may have checked the branch
+    # out since. Read the checkouts again, right before the delete.
+    $script:CheckedOut = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    [void](Read-Worktrees $Repository)
+    if ($script:CheckedOut.Contains($branch)) {
+      Write-SweepLine "branch-kept`t$Repository`tbranch=$branch`treason=checked-out"
+      $script:Counts.BranchReady--
       continue
     }
     # The expected old value makes git refuse when the branch moved after the proof.
