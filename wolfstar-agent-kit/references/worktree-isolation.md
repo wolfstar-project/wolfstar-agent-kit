@@ -113,3 +113,13 @@ A live claim in another worktree still proves concurrent repository work. A stal
 Never share a mutation worktree between tasks. If claim ownership is missing or ambiguous, stop before editing the selected worktree.
 
 When the task reaches its cleanup point, release its claim. If the task created a worktree, use `wt remove <branch>`. Never force removal.
+
+## Scheduled sweep
+
+A task that never reaches its cleanup point leaves its worktree behind, and so does an editor that creates worktrees itself, such as T3 Code. `scripts/worktree-sweep.sh` on Linux and `scripts/worktree-sweep.ps1` on Windows remove them on a daily schedule. Both run from Git and GitHub pull request state alone, so they need no controller and no label.
+
+A worktree goes only when it is clean, older than the day limit, unclaimed, unlocked, on a branch, and its branch is integrated: an ancestor of the default branch, equal in patch, or the exact head of a merged pull request whose merge commit is on the destination. Everything else stays and the report names why. Removal always goes through `wt remove`, never with force.
+
+The PowerShell sweep also keeps a worktree that holds an ignored file which is neither regenerable (`node_modules`, `.nuxt`, `.output`) nor a byte for byte copy of the primary checkout's file, because removal deletes ignored files and Git status does not list them. The bash sweep does not check this yet.
+
+Start with the report: `pnpm worktrees:sweep:windows D:\codes` prints `ready` and `kept` lines and removes nothing. `pnpm worktrees:task:update --root D:\codes` installs the daily task in dry-run mode, and `--apply` turns removal on.
