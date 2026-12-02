@@ -39,8 +39,11 @@ function evaluate(expression: string, userHome: string) {
   return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() }
 }
 
-function run(args: string[]) {
-  const result = spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-File', installer, ...args], { encoding: 'utf8' })
+function run(args: string[], userHome = home()) {
+  const result = spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-File', installer, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, HOME: userHome, USERPROFILE: userHome, LOCALAPPDATA: join(userHome, 'AppData', 'Local') },
+  })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
@@ -100,10 +103,12 @@ describe.skipIf(!available)('worktree sweep task installer', () => {
     const root = home()
     mkdirSync(join(root, 'projects'))
     for (const args of [['update', '--root', join(root, 'projects')], ['status'], ['remove']]) {
-      const result = run(args)
+      const result = run(args, root)
       expect(result.status).toBe(1)
       expect(result.stderr).toContain('Windows Task Scheduler')
     }
-    expect(existsSync(join(root, '.local'))).toBe(false)
+    // HOME points at root, so a refused install must not have copied the script.
+    // pwsh itself creates .local/share/powershell, so look only at the install path.
+    expect(existsSync(join(root, '.local', 'bin'))).toBe(false)
   })
 })
