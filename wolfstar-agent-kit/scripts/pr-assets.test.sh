@@ -90,12 +90,18 @@ fi
 
 # An API failure that is not a 404 stops the run instead of reading as "absent".
 rm -f "$state/branch"
+: >"$state/calls"
 set +e
 FAKE_GH_FAIL='HTTP 401: Bad credentials' bash "$assets_script" upload --repo o/r --dir x/y "$test_root/before.png" >/dev/null 2>&1
 status=$?
 set -e
 if [[ $status -eq 0 ]] || [[ -e $state/branch ]]; then
   echo 'a 401 was treated as a missing branch' >&2
+  exit 1
+fi
+# The fake logs a call before it fails it, so an attempted write would show here.
+if grep -qE '^(POST|PUT) ' "$state/calls"; then
+  echo 'a write was attempted after a failed read' >&2
   exit 1
 fi
 

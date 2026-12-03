@@ -205,7 +205,7 @@ For stacked work, add `--base PARENT_BRANCH` to `gh pr create`, then link it wit
 
 When Step 3 rendered a diagram, add `--attach .pr-lens/<view>-dark-<hash>.svg` for each image the body references. GitHub CLI rewrites the Markdown path to the uploaded asset.
 
-When the change is visible, the body carries its `### 🖼️ Screenshots` section before this command runs. With `gh --attach` available, add `--attach` for each screenshot as well; otherwise host them first with `pr-assets.sh` and put the URLs it prints in the body. [media](references/media.md) picks between the two. A body that reaches GitHub with a local image path, or with no screenshots for a visible change, is wrong: repair it with `gh pr edit` or the REST update before Step 6.
+When the change is visible, the body carries its `### 🖼️ Screenshots` section before this command runs. With `gh --attach` available, add `--attach` for each screenshot as well; otherwise host them first with `pr-assets.sh` and put the URLs it prints in the body. [media](references/media.md) picks between the two. A body that reaches GitHub with a local image path, or with no screenshots and no `Screenshots not attached: <reason>` line for a visible change, is wrong: repair it with `gh pr edit` or the REST update before Step 6.
 
 Record the pull request URL. Continue to Step 6 after creation or update.
 Log the URL to `${CLAUDE_PLUGIN_DATA}/pr-history.log`.
