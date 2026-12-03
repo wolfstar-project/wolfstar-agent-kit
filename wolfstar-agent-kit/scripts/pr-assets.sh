@@ -19,7 +19,7 @@ branch=pr-assets
 max_bytes=$((10 * 1024 * 1024))
 
 die() {
-  echo "pr-assets: $*" >&2
+  echo "pr-assets: $1" >&2
   exit "${2:-1}"
 }
 

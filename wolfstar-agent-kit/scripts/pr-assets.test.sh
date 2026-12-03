@@ -80,11 +80,16 @@ fi
 
 # A reused path is refused, and the stored file is untouched.
 set +e
-bash "$assets_script" upload --repo o/r --dir my-branch/abc1234 "$test_root/before.png" >/dev/null 2>&1
+message=$(bash "$assets_script" upload --repo o/r --dir my-branch/abc1234 "$test_root/before.png" 2>&1 >/dev/null)
 status=$?
 set -e
 if [[ $status -ne 3 ]]; then
   echo "expected exit 3 for a reused path, received $status" >&2
+  exit 1
+fi
+# The exit code is not part of the message.
+if [[ $message =~ [0-9]$ ]]; then
+  echo "the error message ends with the exit code: $message" >&2
   exit 1
 fi
 

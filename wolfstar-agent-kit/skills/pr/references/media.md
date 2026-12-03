@@ -47,7 +47,7 @@ It creates the branch the first time, refuses a path that already exists, and pr
 
 Put those URLs in the table below. Never use a `raw.githubusercontent.com` URL: it renders only for public repositories.
 
-The branch holds binaries only. Never open a pull request from it and never merge it. A sandbox that limits writes to one branch needs the user to allow `pr-assets` once; when it is refused, move to C.
+The branch holds screenshots and one README, nothing else. Never open a pull request from it and never merge it. A sandbox that limits writes to one branch needs the user to allow `pr-assets` once; when it is refused, move to C.
 
 ## C: no hosting possible
 
