@@ -225,6 +225,7 @@ jobs:
           pnpm test:hit-log
           pnpm test:wt-worktree
           pnpm test:worktree-claim
+          pnpm test:pr-assets
 
       - name: Sentry check in
         run: pnpm test:sentry-checkin

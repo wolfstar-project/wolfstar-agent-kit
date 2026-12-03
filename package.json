@@ -41,6 +41,7 @@
     "test:service": "bash scripts/service.test.sh && bash scripts/repository-env.test.sh && bash scripts/worktrunk-config.test.sh && bash scripts/worktrunk-pre-switch.test.sh && bash scripts/worktrunk-pre-start.test.sh && pnpm exec vitest run scripts/worktrunk-state.test.ts && bash scripts/worktree-sweep.test.sh && bash scripts/worktree-sweep-service.test.sh && bash scripts/hogwild-service.test.sh",
     "test:worktree-sweep-ps": "vitest run scripts/worktree-sweep-ps.test.ts scripts/worktree-sweep-task.test.ts",
     "test:worktree-claim": "bash wolfstar-agent-kit/scripts/worktree-claim.test.sh",
+    "test:pr-assets": "bash wolfstar-agent-kit/scripts/pr-assets.test.sh",
     "test:pr-skill-only": "bash wolfstar-agent-kit/hooks/pr-skill-only.test.sh",
     "test:wt-only": "bash wolfstar-agent-kit/hooks/wt-only.test.sh",
     "test:agent-retro": "python3 -m unittest discover -s wolfstar-agent-kit/skills/agent-retro/scripts -p 'test_*.py' && vitest run wolfstar-agent-kit/skills/agent-retro/scripts/codex-sessions.test.ts wolfstar-agent-kit/skills/agent-retro/scripts/opencode-sessions.test.ts",

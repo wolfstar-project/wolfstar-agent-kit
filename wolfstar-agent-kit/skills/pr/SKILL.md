@@ -149,7 +149,7 @@ Add these local description requirements:
 - Use the effective template and preserve its required comments and sections.
 - Omit verification, testing, and QA sections or mentions. CI owns that evidence.
   Evidence CI cannot produce belongs in the self-identified Agent comment from Step 5.
-  One exception: the `### 🧪 Testing instructions` section, which [pr-evidence](../pr-evidence/SKILL.md#testing-instructions) decides. Keep it whenever the template has it, with steps or `N/A`.
+  Two exceptions, both decided by [pr-evidence](../pr-evidence/SKILL.md): the `### 🧪 Testing instructions` section, which you keep whenever the template has it, with steps or `N/A`, and the `### 🖼️ Screenshots` section, which a visible change must carry. Screenshots show the change; they are not verification.
 - Add Breaking Changes and Migration sections only when the operator needs them.
 - Include relevant measured benchmarks. Never invent or estimate a figure.
 - Append the exact AI disclosure from Step 3. Preserve it on every rewrite.
@@ -204,6 +204,8 @@ EOF
 For stacked work, add `--base PARENT_BRANCH` to `gh pr create`, then link it with `gh stack link` as the reference says: it only appends to the top of a stack. Open the description with `Stacked on #PARENT_PR.` Read [references/stacked-prs.md](references/stacked-prs.md) before either command.
 
 When Step 3 rendered a diagram, add `--attach .pr-lens/<view>-dark-<hash>.svg` for each image the body references. GitHub CLI rewrites the Markdown path to the uploaded asset.
+
+When the change is visible, the body carries its `### 🖼️ Screenshots` section before this command runs. With `gh --attach` available, add `--attach` for each screenshot as well; otherwise host them first with `pr-assets.sh` and put the URLs it prints in the body. [media](references/media.md) picks between the two. A body that reaches GitHub with a local image path, or with no screenshots for a visible change, is wrong: repair it with `gh pr edit` or the REST update before Step 6.
 
 Record the pull request URL. Continue to Step 6 after creation or update.
 Log the URL to `${CLAUDE_PLUGIN_DATA}/pr-history.log`.
@@ -267,7 +269,7 @@ Keep it to the checks a reviewer would otherwise have to repeat. Prose lines, no
 
 For a visible change, read [pr-evidence](../pr-evidence/SKILL.md) before the work starts, so the `Before` capture comes from the base branch.
 Then read and follow [media](references/media.md) before capture, inspection, or upload.
-Keep verification evidence in a self-identified Agent comment. Do not attach screenshots of passing checks.
+Screenshots and video go in the description's Screenshots section, never only in a comment, a thread, or a project folder. Keep hand-check results in the self-identified Agent comment. Do not attach screenshots of passing checks.
 
 ## Step 6: Wait for CI and Review
 
