@@ -21,6 +21,12 @@ This Skill decides what evidence a pull request carries. It activates on its own
 
 Never attach a screenshot of passing tests or a green terminal.
 
+### Is it visible?
+
+Decide from the diff, not from how the request was worded. Treat the change as visible when it touches rendered output: `.vue`, `.tsx`, `.jsx`, `.svelte`, `.css`, `.scss`, a Tailwind or theme token, a layout, a page, a component, a Storybook story, a user-facing string or locale file, an email template, or CLI output a person reads. When it does, the pull request carries the `Before` and `After` pair. When unsure, capture; a pair nobody needed costs less than a reviewer who cannot see the change.
+
+A change to a visible area that no state of the app shows, such as a type-only edit or a comment, is not visible.
+
 ## Capture the before first
 
 Capture the baseline on the base branch, at the start of the work.
@@ -40,7 +46,14 @@ Ask the user when real data cannot be avoided.
 
 ## Hosting
 
-Follow [pr media](../pr/references/media.md). GitHub CLI `--attach` uploads the files to the pull request, so binaries never enter Git history and nothing goes to another service.
+Follow [pr media](../pr/references/media.md). It picks one of two hosts by what the session can do, and a third outcome that says so out loud:
+
+- **`gh --attach`** when `gh` is 2.99.0 or later and signed in with a user token. GitHub stores the files with the pull request.
+- **The `pr-assets` branch** through `pr-assets.sh`, which uses `gh api` only. It is the path for a GitHub App token, an older `gh`, and any sandbox that refuses `gh pr`, which is where cloud sessions run.
+
+Binaries never enter the pull request's history, and nothing goes to another service.
+
+**A skipped screenshot is a failure, not a default.** A path in a thread, a project folder or `/tmp` shows the reviewer nothing, and "the screenshots are in the thread" is not evidence. If neither host can write, put `Screenshots not attached: <reason>` in the description and say the same in the reply. Never drop the section quietly.
 
 Never reuse a file name for a changed capture. GitHub caches rendered images, so a replaced file can keep showing the old picture.
 Name each recapture for its revision, such as `after-<short-sha>.png`.
@@ -49,7 +62,8 @@ Lay pairs out as a two-column `Before` and `After` table.
 
 ## Where evidence goes
 
-- **Screenshots and hand checks:** the self-identified Agent comment from `pr` Step 5. Never in the description.
+- **Screenshots:** the description's `### 🖼️ Screenshots` section, after 📚 Description and before 🧪 Testing instructions. They show the change, so they belong in the description the reviewer opens first. Add the section even when the repository template lacks it.
+- **Hand checks** (a migration you ran, a flow you clicked through, a boundary you probed): the self-identified Agent comment from `pr` Step 5.
 - **Snippet:** the description's 📚 Description section, after the why, only when the diff alone hides the point.
 - **Testing instructions:** the description's `### 🧪 Testing instructions` section. See below.
 

@@ -1,43 +1,88 @@
 # Pull request media
 
-A visible change earns media in the same comment. GitHub CLI 2.99.0 or later uploads it to the pull request:
+A visible change carries its screenshots in the pull request description, in a `### 🖼️ Screenshots` section. Hand-check results go in the Agent comment instead; see `pr` Step 5.
+
+A screenshot only counts once the pull request page shows it. A file saved in a thread, a project folder, `/tmp`, or a local path in the body is not evidence: the reviewer sees a broken image or a sentence about one. Never write "screenshots are in the thread" in place of the image.
+
+## Pick the hosting
+
+Run this once per pull request, before capturing, and keep the answer:
 
 ```bash
-WOLFSTAR_AGENT_PR_SKILL=1 gh pr comment NUMBER \
-  --body "Checked the visible change in the running app." \
-  --attach './.playwright/after.png#The updated page'
+gh --version
+gh auth status
 ```
 
-Use `--attach` for images and videos. Repeat the flag for up to 50 files. GitHub hosts the files with the pull request. Never upload pull request media to another service.
+| Situation                                                                                         | Hosting                       |
+| ------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `gh` 2.99.0 or later, signed in with `gh auth login` or a personal access token, `gh pr` allowed  | A: `gh --attach`              |
+| `gh` older than 2.99.0, a GitHub App token, a sandbox that refuses `gh pr`, or A failed an upload | B: the `pr-assets` branch     |
+| Neither can write to the repository                                                               | C: say so, never skip quietly |
 
-Match each Markdown image path exactly to its attachment path, including relative versus absolute spelling.
-After posting, read the published body and check that every image uses its uploaded GitHub URL.
-If uploads succeeded but local links remain, repair the same body using those returned URLs. Do not upload duplicates.
+`--attach` posts to the user-attachments store with a user token. A GitHub App installation token gets a 404 from that endpoint even with write access (cli/cli#14309), and the cloud Claude Code sessions run on one. When unsure which token you hold, try A once. A 404 or an unknown flag moves you to B without retrying.
 
-Visually inspect every screenshot before attaching it. Check the full-resolution image and the intended display size.
+## A: `gh --attach`
 
-Look for clipping, overlap, overflow, alignment, contrast, missing content, and broken responsive layouts. Treat every visible defect as task scope.
+Write the body to a file with the local image paths in it, then pass each image once. `gh` rewrites the Markdown path to the uploaded asset.
 
-If inspection finds a defect, do not upload that screenshot. Repair the UI in the task worktree. Run Step 4 and a focused browser check.
+```bash
+WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --title "TITLE" --body-file BODY.md \
+  --attach ./.playwright/before.png --attach ./.playwright/after.png
+```
 
-Commit and push the repair without amending. Recapture the same view and inspect it again. Repeat until the attached result is clean.
+On an existing pull request use `gh pr edit NUMBER --body-file BODY.md --attach ...` with the same pairing. Use `--attach 'file.png#Alt text'` to set alt text. Up to 50 files, 10 MB each for images.
+
+## B: the `pr-assets` branch
+
+`pr-assets.sh` writes the images to a branch that never merges, through `gh api` only, so it works with an App token, an old `gh`, and in a sandbox that refuses porcelain:
+
+```bash
+bash "${CLAUDE_SKILL_DIR}/../../scripts/pr-assets.sh" upload --repo OWNER/REPO \
+  --dir BRANCH-SLUG/SHORT-SHA before.png after.png
+```
+
+Resolve that path relative to the active `SKILL.md` when `CLAUDE_SKILL_DIR` is unavailable. The script needs `gh`, `jq` and `base64`.
+
+It creates the branch the first time, refuses a path that already exists, and prints `<file><TAB><url>` for each image. The URL is `https://github.com/OWNER/REPO/blob/pr-assets/<dir>/<file>?raw=true`, which renders for everyone who can read the repository, private ones included. Without `--dir` it uses the current branch and short head SHA, so the URLs are known before the pull request exists and the description is written once.
+
+Put those URLs in the table below. Never use a `raw.githubusercontent.com` URL: it renders only for public repositories.
+
+The branch holds screenshots and one README, nothing else. Never open a pull request from it and never merge it. A sandbox that limits writes to one branch needs the user to allow `pr-assets` once; when it is refused, move to C.
+
+## C: no hosting possible
+
+Put a line in the description naming why, for example `Screenshots not attached: this session cannot write to the repository's pr-assets branch.` Keep the files, and tell the user in the reply where they are and which of the two ways would work. Do not drop the section silently and do not imply the images are visible.
+
+## The section
+
+Lay each pair out as a two-column table, same screen, same viewport, same state:
+
+```markdown
+### 🖼️ Screenshots
+
+| Before                 | After                 |
+| ---------------------- | --------------------- |
+| ![Before](URL-OR-PATH) | ![After](URL-OR-PATH) |
+```
+
+Place it after 📚 Description and before 🧪 Testing instructions. A pull request that changes several screens gets one row per screen, with the screen named in a line above the table. Mark phone and desktop in the line above, not in the file name.
+
+Never reuse a file name for a changed capture. GitHub caches rendered images, so a replaced file can keep showing the old picture. Name each recapture for its revision, such as `after-<short-sha>.png`; the script refuses a reused path for that reason.
+
+After publishing, read the remote body and check that every image uses an uploaded GitHub URL and that the Screenshots section is there. If a local path remains, repair the same body with the URLs you already have. Do not upload duplicates.
+
+## Inspect before you attach
+
+Visually inspect every screenshot at full resolution and at its display size before it is attached. Look for clipping, overlap, overflow, alignment, contrast, missing content, and broken responsive layouts. Treat every visible defect as task scope.
+
+If inspection finds a defect, do not upload that screenshot. Repair the UI in the task worktree. Run Step 4 and a focused browser check. Commit and push the repair without amending. Recapture the same view and inspect it again. Repeat until the attached result is clean.
 
 Keep a labelled `Before` image only when it explains the repaired defect. Its matching `After` image must show the same area.
 
-Take the picture before you need it. [nuxt-frontend-review](../../nuxt-frontend-review/SKILL.md) already captures the running page. Two images beat one, labelled `Before` and `After`:
-
-```bash
-WOLFSTAR_AGENT_PR_SKILL=1 gh pr comment NUMBER \
-  --body "$(cat <<'EOF'
-| Before | After |
-| --- | --- |
-| ![Before](./.playwright/before.png) | ![After](./.playwright/after.png) |
-EOF
-)" \
-  --attach ./.playwright/before.png \
-  --attach ./.playwright/after.png
-```
-
-GitHub CLI replaces each local Markdown path with its uploaded URL. If every upload fails, it posts no comment. If a later upload fails, it posts the successful files and exits with an error. Check the printed comment URL before retrying.
+Take the picture before you need it. [nuxt-frontend-review](../../nuxt-frontend-review/SKILL.md) already captures the running page.
 
 Only attach media for a visible change: a page, a component, a CLI frame, or a rendered email. Never attach a screenshot of passing tests or a green terminal.
+
+## Video
+
+Videos go through A only: `--attach` accepts MP4, MOV and WebM up to 10 MB on a free plan. B stores images, not video. When A is unavailable, describe the recording in the reply and keep the file.
