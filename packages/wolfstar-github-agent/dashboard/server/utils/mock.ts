@@ -169,7 +169,7 @@ function fixture(): DashboardSnapshot {
         commitUrl: `https://github.com/${nuxtSeo}/commit/${reviewPullRequest.headSha}`,
         startedAt: minutesAgo(4),
         updatedAt: minutesAgo(0),
-        progress: { percent: 40, label: 'Repair', since: minutesAgo(2) },
+        progress: { percent: 40, label: 'Repair' },
         activity: [
           {
             _tag: 'Command',

@@ -6,6 +6,7 @@ import { createGitHubAppAuth, createGitHubClient, ok } from '@harlan-zw/octorun'
 import { afterEach, expect, it } from 'vitest'
 import { stringify } from 'yaml'
 import { createKitHost } from '../src/host.ts'
+import { KIT_SUMMARY_INSTRUCTIONS } from '../src/summary.ts'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -150,11 +151,38 @@ it('runs the installed workflow chain and publishes one disclosed summary across
     expect(await second.value.command('run', args)).toEqual(run)
     expect(f.calls()).toBe(1)
     expect(f.comments.map((comment) => comment.body)).toEqual([
-      expect.stringContaining('🤖 Octorun change summary written by an agent.\n\nMissing values now return undefined.'),
+      expect.stringContaining('🤖 An Octorun agent wrote this summary.\n\nMissing values now return undefined.'),
     ])
     expect(f.checks.every((check) => check.status === 'completed')).toBe(true)
   } finally {
     await second.value.close()
+  }
+})
+
+it('writes the summary with the kit GitHub comment brief', async () => {
+  const f = await fixture()
+  const systems: string[] = []
+  const provider: AgentProvider = {
+    id: 'brief-test',
+    generate: async (request) => {
+      systems.push(request.messages[0]!.content)
+      return f.options.provider.generate(request)
+    },
+  }
+  const host = await createKitHost({ ...f.options, provider })
+  if (host._tag === 'Err') throw new Error(host.error.message)
+  try {
+    expect(
+      await host.value.command('run', {
+        repository: 'wolfstar-project/wolfstar-agent-kit',
+        number: 7,
+        workflow: 'change-summary',
+        requestId: 'kit-brief',
+      }),
+    ).toMatchObject({ _tag: 'Ok', value: { state: 'Succeeded' } })
+    expect(systems).toEqual([expect.stringContaining(KIT_SUMMARY_INSTRUCTIONS)])
+  } finally {
+    await host.value.close()
   }
 })
 

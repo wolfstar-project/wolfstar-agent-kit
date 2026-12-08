@@ -8,6 +8,7 @@ import type { GitHubQuota } from './github-rate-limit.ts'
 import type { GitHubUserAccess } from './github-user-access.ts'
 import type { AgentSlotLimits } from './host-capacity.ts'
 import type { AgentSlotCounts } from './host-memory.ts'
+import type { NativeReviewMirror } from './native-review.ts'
 import type { Result } from './result.ts'
 import type { ReviewCheckRunReport } from './review-check-run.ts'
 import type { ReviewFindingThreadMirror } from './review-finding-threads.ts'
@@ -96,6 +97,7 @@ import { createPullRequestStatusController } from './pull-request-status-control
 import { createPullRequestTriageController } from './pull-request-triage.ts'
 import { publishQueuePositions } from './queue-position-sweep.ts'
 import { reconcileAllRepositories } from './reconcile.ts'
+import { createReleaseNoteWorker } from './release-note-worker.ts'
 import { createRepairRecoveryController } from './repair-recovery.ts'
 import {
   buildRepositoryMappings,
@@ -109,6 +111,7 @@ import { canReleasePackages } from './repository-policy.ts'
 import { createRestartController, restartAllowsTaskClaims } from './restart-request.ts'
 import { err, ok } from './result.ts'
 import { applyReviewApproval } from './review-approval.ts'
+import { requestReviewCheckRerun } from './review-check-rerun.ts'
 import { agentActorLogin } from './review-comment.ts'
 import { createReviewFixWorker } from './review-fix-worker.ts'
 import { refreshReviewGates } from './review-gate-sweep.ts'
@@ -526,6 +529,11 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       `${activeUserRepositories.length} repositories answer to @${userLogin} because the GitHub App is not installed: ${activeUserRepositories.map((repository) => repository.github).join(', ')}.`,
     )
   const userRepositoryNames = new Set(activeUserRepositories.map((repository) => repository.github.toLowerCase()))
+  const publicRepositories = new Set(
+    [...installedRepositories, ...activeUserRepositories]
+      .filter((repository) => !repository.private)
+      .map((repository) => repository.github.toLowerCase()),
+  )
   // A repository discovery could not settle keeps its Routines. Without the
   // login, every user repository is dropped for this run, so none is settled.
   const unresolvedRepositories =
@@ -1048,13 +1056,15 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         validateMapping,
       }),
     })
-    const reviewStatus = createReviewStatusController({
-      nativeReviews: {
-        publisher: workerGithub,
-        report: (repository, result) => {
-          if (result._tag === 'Err') options.logger.error(`${repository}: native Review failed: ${result.error}`)
-        },
+    const nativeReviews: NativeReviewMirror = {
+      publisher: workerGithub,
+      readFindings: store.readReviewFindings,
+      report: (repository, result) => {
+        if (result._tag === 'Err') options.logger.error(`${repository}: native Review failed: ${result.error}`)
       },
+    }
+    const reviewStatus = createReviewStatusController({
+      nativeReviews,
       checkRuns: { publisher: workerGithub, report: reportCheckRun },
       commentControls: webhookControls.available,
       loggedFindings: store,
@@ -1265,7 +1275,9 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         permits: routinePermits,
         // GitHub writes remain controller-owned. Sentry propose runs may resolve verified fixes.
         worker: createRoutineScanWorker({
+          github,
           serviceEvidence: store,
+          publicRepositories,
           serviceUpdate: options.serviceUpdate.read,
           activityLog,
           githubEvidence: workerGitHubEvidence,
@@ -1273,6 +1285,28 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
             error: (message) => options.logger.error(message),
             info: (message) => options.logger.info(message),
           },
+          now,
+          runtime,
+          store,
+          workspaces,
+        }),
+        workerId: randomUUID(),
+      }),
+      // A Release note draft is optional. It shares the Routine permits, so it never takes an Item slot.
+      releaseNotes: createWorkerTaskScheduler({
+        canClaim,
+        claim: store.claimNextReleaseNote,
+        complete: store.completeReleaseNote,
+        fail: store.failReleaseNote,
+        heartbeat: store.heartbeatReleaseNote,
+        intervalMilliseconds: 30_000,
+        leaseMilliseconds: 30 * 60_000,
+        now,
+        onError: (error) => options.logger.error(error),
+        permits: routinePermits,
+        worker: createReleaseNoteWorker({
+          activityLog,
+          repository: (github) => config.repositories.find((mapping) => mapping.github === github),
           now,
           runtime,
           store,
@@ -1322,12 +1356,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         workerId: randomUUID(),
       }),
       reviewStatuses: createReviewStatusScheduler({
-        nativeReviews: {
-          publisher: workerGithub,
-          report: (repository, result) => {
-            if (result._tag === 'Err') options.logger.error(`${repository}: native Review failed: ${result.error}`)
-          },
-        },
+        nativeReviews,
         checkRuns: { publisher: workerGithub, report: reportCheckRun },
         github: workerGithub,
         intervalMilliseconds: 2_000,
@@ -1757,6 +1786,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
                   store,
                   now: () => now().getTime(),
                   signal,
+                  logger: { error: (message) => options.logger.error(message) },
                   source: (assertLease) =>
                     createPackageReleaseSource({
                       repository,
@@ -2200,6 +2230,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       listAgentTurns: store.listAgentTurns,
       listPaybackTasks: store.listPaybackTasks,
       listPaybackRoutineRuns: store.listPaybackRoutineRuns,
+      listPaybackSignals: store.listPaybackSignals,
       getOpenPullRequestStatus: store.getOpenPullRequestStatus,
       getOpenPullRequest: store.getOpenPullRequest,
       getTask: store.getTask,
@@ -2318,6 +2349,9 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
                 store.requestPackageRelease(request)
               },
               command: (command) => store.queuePackageReleaseCommand(command),
+              approveNote: (request) => {
+                store.approveReleaseNote(request)
+              },
             },
             loggedFindingPickup: {
               allowedAuthor: userLogin,
@@ -2369,6 +2403,35 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
                 return repository === undefined ? null : actorLogin(repository)
               },
               apply: (request) => store.cancelReviewForHead({ ...request, at: now().toISOString() }),
+            },
+            reviewCheckRerun: {
+              allowedAuthor: userLogin,
+              appId: (name) => {
+                const repository = config.repositories.find(
+                  (repository) => repository.github.toLowerCase() === name.toLowerCase() && repository.enabled,
+                )
+                // A user-token repository has no App check run to click.
+                return repository === undefined ||
+                  !userLoginKnown ||
+                  !repository.pullRequestReview ||
+                  usesUserToken(repository.github)
+                  ? null
+                  : config.github.appId
+              },
+              apply: (request) => {
+                const repository = config.repositories.find(
+                  (repository) => repository.github.toLowerCase() === request.repository.toLowerCase(),
+                )
+                if (repository === undefined) return
+                const results = requestReviewCheckRerun(store, {
+                  ...request,
+                  repository: repository.github,
+                  at: now().toISOString(),
+                })
+                options.logger.info(
+                  `Review check run Re-run on ${repository.github} at ${request.headSha.slice(0, 7)}: ${results.length === 0 ? 'no open pull request at that head' : results.map((result) => (result._tag === 'Rejected' ? `Rejected (${result.reason._tag})` : result._tag)).join(', ')}.`,
+                )
+              },
             },
             secret: options.webhookSecret,
           }),
@@ -2433,6 +2496,8 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   if (answers('github')) mutationSchedulers?.repairs.forEach((scheduler) => scheduler.start())
   if (answers('github')) mutationSchedulers?.reviews.forEach((scheduler) => scheduler.start())
   if (answers('github')) mutationSchedulers?.issues.forEach((scheduler) => scheduler.start())
+  // Package releases answer GitHub webhooks, so their drafts do too.
+  if (answers('github')) mutationSchedulers?.releaseNotes.start()
   if (answers('routine')) mutationSchedulers?.routines.start()
 
   return {
@@ -2460,6 +2525,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         ...(mutationSchedulers?.reviews.map((scheduler) => scheduler.stop()) ?? []),
         ...(mutationSchedulers?.issues.map((scheduler) => scheduler.stop()) ?? []),
         mutationSchedulers?.routines.stop() ?? Promise.resolve(),
+        mutationSchedulers?.releaseNotes.stop() ?? Promise.resolve(),
       ])
       dashboardShutdown.abort()
       await terminals?.close()

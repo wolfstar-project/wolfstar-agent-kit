@@ -148,7 +148,7 @@ Add these local description requirements:
 
 - Use the effective template and preserve its required comments and sections.
 - Omit verification, testing, and QA sections or mentions. CI owns that evidence.
-  Evidence CI cannot produce belongs in the self-identified Agent comment from Step 5.
+  Evidence CI cannot produce follows the [verification comment rule](#verification-comments).
   Two exceptions, both decided by [pr-evidence](../pr-evidence/SKILL.md): the `### 🧪 Testing instructions` section, which you keep whenever the template has it, with steps or `N/A`, and the `### 🖼️ Screenshots` section, which a visible change must carry. Screenshots show the change; they are not verification.
 - Add Breaking Changes and Migration sections only when the operator needs them.
 - Include relevant measured benchmarks. Never invent or estimate a figure.
@@ -210,9 +210,15 @@ When the change is visible, the body carries its `### 🖼️ Screenshots` secti
 Record the pull request URL. Continue to Step 6 after creation or update.
 Log the URL to `${CLAUDE_PLUGIN_DATA}/pr-history.log`.
 
-For an Agent-submitted pull request in a repository tracked by `wolfstar-github-agent`, add `wolfstar-agent-review`.
-This requests Review in Manual Selection mode and prevents prose classification from skipping it in Auto mode.
-Read the matching Service Item with its authenticated `/api/items/pull-request-status?repository=OWNER%2FREPO&number=NUMBER` endpoint.
+For an Agent-submitted pull request in a repository tracked by `wolfstar-github-agent`, decide whether it needs `wolfstar-agent-review`.
+Read the Selection mode from `wolfstar-github-agent control status` (`.state.selectionMode`).
+In `auto` mode the Service reviews every pull request that changes a non-prose path, so add no label.
+Prose paths are `.md`, `.mdx`, `.txt`, `LICENSE*`, `CHANGELOG*`, and `docs/`. `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GLOSSARY.md`, and files under `.github/`, `.claude/`, `.codex*/`, or `agent-context/` are not prose.
+A Skill's `references/` Markdown is prose, so a change to it alone needs the label.
+Add the label only when the mode is `manual`, or when every changed path is prose and classification could skip Review.
+If the control CLI fails, add the label. A missing Review costs more than two label events.
+Each label add and its consume write two events to the pull request's Activity panel.
+With or without the label, read the matching Service Item with its authenticated `/api/items/pull-request-status?repository=OWNER%2FREPO&number=NUMBER` endpoint.
 If it returns `dismissed: true`, leave the request label unset and report the Dismissal to Wolfstar.
 A Dismissal survives new head commits.
 If this step just created the pull request, a 404 can mean the Service has not observed it yet.
@@ -226,7 +232,7 @@ Then add it to the pull request:
 WOLFSTAR_AGENT_PR_SKILL=1 gh pr edit NUMBER --add-label wolfstar-agent-review
 ```
 
-Record the UTC time of this Review request for the current head SHA in the session scratchpad.
+Record the UTC time of this Review request for the current head SHA in the session scratchpad, with or without the label.
 Reset that time after every later push that changes the head.
 Do not add the label to an outside contributor's pull request. Never treat the label as a Review outcome.
 
@@ -251,19 +257,20 @@ gh pr edit NUMBER --add-label wolfstar-agent-auto-merge
 
 Pass `--label wolfstar-agent-auto-merge` to `gh pr create` instead when the label already exists. Remove it with `gh pr edit NUMBER --remove-label wolfstar-agent-auto-merge` when the pull request grows past the change it was added for.
 
-**Verification evidence goes here, as a comment, not in the description.** Post it directly only on a repo the user owns or maintains, since it is part of submitting their own PR. Anywhere else, show the draft and let them post it. Post one only when you did something CI cannot show: ran a migration against a restored database, exercised the change in a browser, checked an authorization boundary by hand. Skip it entirely when the proof is just lint, typecheck, and the test suite; CI already reports those.
+### Verification comments
 
-```bash
-gh pr comment NUMBER --body "$(cat <<'EOF'
-Checked by hand, since CI cannot cover it:
-- Backfill on a 5 Aug 2026 live restore produced 7,438 snapshots, rerun added none
-- Signed agreement kept the same SHA256 after editing venue, purchaser, and contract ID
-- Crafted Staff export request returned 403
-EOF
-)"
-```
+Keep routine verification in the session. This includes fixture runs, documentation examples, parser checks, and passing tests.
+Post only evidence or concerns that give a reviewer a concrete reason to change the merge decision.
+The information must add to what the PR and CI already show.
+If the effect on that decision is unclear, keep the evidence in the session.
 
-Keep it to the checks a reviewer would otherwise have to repeat. Prose lines, not ticked boxes.
+A migration rehearsal against restored data can show whether a backfill is safe.
+A manual authorization check or real screenshot can resolve a material concern.
+For a concern, name the observation or gap in verification.
+Explain why it matters and what the reviewer needs to decide.
+
+On a repository the user owns or maintains, put the evidence in one short, self-identified Agent comment.
+Update that comment if its evidence changes. On another repository, show the draft to the user.
 
 ### Screenshots and video
 
@@ -296,7 +303,7 @@ The controller owns Review, Repair, and this wait; waiting inside its implementa
    Read issue comments with `gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate`.
    Match `<!-- wolfstar-agent-kit:pr-triage -->` and `<!-- reviewed-sha: HEAD_SHA -->`.
    Trust only the GitHub App or a repository owner, member, or collaborator, as the [review contract](../adversarial-review/references/review-contract.md) requires.
-   `REVIEWING` and `wolfstar-agent-review-required` mean Review has not finished.
+   A `REVIEWING` or `QUEUED` comment means Review has not finished. Older pull requests may still carry `wolfstar-agent-review-required`, which means the same.
    `wolfstar-agent-review-skipped` does not satisfy an Agent-submitted pull request. Confirm the Review request was recorded and wait for Review.
    The service may consume the request label before it posts the outcome.
    If Review is `QUEUED`, or no current-head Task appears, check capacity and elapsed time before waiting again.
@@ -318,8 +325,8 @@ The controller owns Review, Repair, and this wait; waiting inside its implementa
    That comment cannot change the service outcome. Ask Wolfstar to decide whether to dismiss or rerun the Review.
    Do not change the marked comment or Review outcome label yourself. A `BLOCKED` outcome remains blocked until the service publishes a new outcome.
 6. After a push by the submitting Agent, check the targeted Service Item endpoint for Dismissal again.
-   If dismissed, report it and stop. Otherwise add `wolfstar-agent-review` for the new head and record a new Review request time.
-   The Service consumes that label per head in Manual Selection mode. Then restart at step 1.
+   If dismissed, report it and stop. Otherwise record a new Review request time for the new head.
+   Add `wolfstar-agent-review` for the new head only under the Step 5 conditions. The Service consumes it per head. Then restart at step 1.
    A Service Repair commit keeps its own Approval; do not add the label for that commit.
    Never reuse CI or Review evidence from the old head SHA.
    Report success only when current-head CI passes or is correctly absent, the current-head Service Review is `READY` or a stopped Service Review has a completed subagent assessment, and other material comments are handled.

@@ -8,106 +8,108 @@ did not cover it.
 
 ## Map
 
-| Term                 | Storage                                                                                                                                 | Owner                        | Relationship                                                        | Customer word                                                    |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Agent session        | terminal host records; `desktop-sessions.json` for History                                                                              | Selected host and Controller | N to 1 Project, one persistent Worktree                             | Agent session                                                    |
-| Project              | host inventories                                                                                                                        | Selected host                | 1 to N Agent sessions                                               | Project                                                          |
-| Agent provider       | `agent.provider`                                                                                                                        | Configuration                | 1 to N Agents                                                       | agent provider                                                   |
-| Agent selection      | `agent_selection`                                                                                                                       | Controller                   | One per service                                                     | Agent selection                                                  |
-| Follow configuration | `agent_selection.tag`                                                                                                                   | Configuration                | One Agent selection state                                           | Follow configuration                                             |
-| Automatic selection  | `agent_selection.provider_order`                                                                                                        | Controller                   | One Agent selection state                                           | Automatic                                                        |
-| Reserve              | `agent.reservePercent`                                                                                                                  | Configuration                | One per service                                                     | Reserve                                                          |
-| Reasoning effort     | `agent_selection.reasoning_effort`                                                                                                      | Controller                   | One per Agent selection                                             | Reasoning effort                                                 |
-| Repository mapping   | `repositories`                                                                                                                          | Configuration                | 1 to N Items                                                        | repository                                                       |
-| Item                 | `subjects`                                                                                                                              | Journal                      | 1 to N Revisions, Tasks, Agents                                     | issue or pull request                                            |
-| Observation          | `observations`                                                                                                                          | Reconciliation               | N to 1 Revision                                                     | none                                                             |
-| Revision             | `revisions`                                                                                                                             | Journal                      | N to 1 Item, 1 to N Review runs                                     | none                                                             |
-| Agent                | `worker_sessions`                                                                                                                       | Runner                       | N to 1 Item, 1 to N Review runs                                     | agent                                                            |
-| Task                 | `tasks`, `worker_tasks`                                                                                                                 | Scheduler                    | N to 1 Item and Revision                                            | task                                                             |
-| Routine              | `routines`                                                                                                                              | Scheduler                    | N to 1 Repository mapping, 1 to N Routine runs                      | Routine                                                          |
-| Routine run          | `routine_runs`                                                                                                                          | Scheduler                    | N to 1 Routine                                                      | run                                                              |
-| d1-query-review      | compiled Routine definition                                                                                                             | Scheduler                    | One weekly Routine per production site                              | d1-query-review                                                  |
-| Lease holder         | `tasks.worker_id`                                                                                                                       | Scheduler                    | One per Running Task                                                | none                                                             |
-| Queue                | derived dashboard state                                                                                                                 | Controller                   | Orders active Tasks and actionable Items                            | queue                                                            |
-| Stats                | derived from Journal records                                                                                                            | Dashboard                    | N completed records per date range                                  | Stats                                                            |
-| Control API          | authenticated HTTP routes                                                                                                               | Controller                   | One per service, used by the dashboard and CLI                      | Control API                                                      |
-| Agent slots          | `agent_slots`                                                                                                                           | Controller                   | One count per host, 1 to N Agents                                   | Agent slots                                                      |
-| Pause                | `agent_control`                                                                                                                         | Controller                   | Stops new agent Tasks from starting                                 | Pause                                                            |
-| Restart request      | `restart_requests`                                                                                                                      | Controller                   | N per service, one active                                           | Restart after current work                                       |
-| Service update       | `origin/main`, `restart_requests.operation_tag`                                                                                         | Controller                   | One check, optional Restart request                                 | Update available; Update after current work                      |
-| Selection mode       | `agent_control.selection_mode`                                                                                                          | Controller                   | One per service                                                     | Selection mode                                                   |
-| Dismissal            | `item_dismissals`                                                                                                                       | Controller                   | One per Item                                                        | Dismiss                                                          |
-| Watch logs           | Sessions and running Agent actions                                                                                                      | Observer                     | Opens read-only live Task or Routine activity                       | Watch logs                                                       |
-| Weekly Codex limit   | live Codex account                                                                                                                      | System pane                  | One seven-day usage window                                          | Weekly Codex limit                                               |
-| Recently finished    | derived dashboard state                                                                                                                 | System pane                  | Three newest finished Tasks or Review runs                          | Recently finished                                                |
-| Self-hosted runner   | Docker container labels                                                                                                                 | GitHub Actions               | N per repository, independent of this service                       | self-hosted runner                                               |
-| Conflict resolution  | `tasks.kind`                                                                                                                            | Scheduler                    | One Task kind                                                       | conflict resolution                                              |
-| Baseline repair      | `tasks.kind`                                                                                                                            | Scheduler                    | One Task for one failing default branch commit                      | Baseline repair                                                  |
-| Repair               | `tasks.kind`                                                                                                                            | Scheduler                    | One Task for the findings of one Review run                         | repair                                                           |
-| Repair round         | `repair_reports`, Repair lineage in `publication_commands`                                                                              | Scheduler                    | One Repair in a chain of controller Repairs on one pull request     | repair round                                                     |
-| Context budget       | `agent.contextBudget`                                                                                                                   | Runner                       | One per agent session                                               | Context budget                                                   |
-| Stack                | `subjects` base ref, `publication_commands.base_ref`                                                                                    | GitHub                       | A pull request whose base is another pull request's head            | stack                                                            |
-| Issue triage         | `worker_tasks.kind`                                                                                                                     | Scheduler                    | One Task for one issue Revision                                     | issue triage                                                     |
-| Issue triage comment | `issue_triage_comment_commands`                                                                                                         | Controller                   | One canonical comment per issue                                     | automated triage                                                 |
-| Issue triage label   | `wolfstar-agent-ready-to-implement`, `wolfstar-agent-ready-to-spec`, `wolfstar-agent-needs-info`, or `wolfstar-agent-wait-to-implement` | GitHub                       | One per triaged issue Revision                                      | triage route                                                     |
-| Discussion route     | `issue_triage_runs.route_tag = DISCUSSION`, `wolfstar-agent-discussion` label                                                           | Controller                   | One Classification per issue Revision                               | Discussion                                                       |
-| Issue work           | `tasks.kind`                                                                                                                            | Scheduler                    | One authorized Task for one issue Revision                          | issue work                                                       |
-| Batch                | `batches`, `batch_units`, `batch_tasks`                                                                                                 | Scheduler                    | One per repository at a time, 1 to N Issue work Tasks, 1 to N units | Batch                                                            |
-| Pull request triage  | Pull request title, `pull_request_triage` Agent role, or `pull_request_triage_runs`                                                     | Controller, Runner           | One deterministic or low-cost decision per pull request head commit | pull request triage                                              |
-| Take Ownership       | `repositories.take_ownership`                                                                                                           | Controller                   | One policy per Repository mapping                                   | Take Ownership                                                   |
-| Publication command  | `publication_commands`                                                                                                                  | Controller                   | One to one Task                                                     | none                                                             |
-| Review run           | `review_runs`                                                                                                                           | Runner                       | N to 1 Revision, 1 to N Publications                                | review                                                           |
-| Agent feedback       | `agent_feedback`                                                                                                                        | Controller                   | One per Review run                                                  | Agent feedback                                                   |
-| Review usage         | `review_runs.usage`                                                                                                                     | Runner                       | One per Review run                                                  | Review usage                                                     |
-| Agent turn           | `agent_turns`                                                                                                                           | Runner                       | N to 1 Task, Review run, or Routine run                             | Agent turn                                                       |
-| Turn usage           | `agent_turns.usage`                                                                                                                     | Runner                       | One per Agent turn                                                  | usage                                                            |
-| Payback              | derived from `agent_turns` and Task outcomes                                                                                            | Control API                  | One per kind of work per date range                                 | Payback                                                          |
-| Agent blocker        | `baseline_repair_blockers`                                                                                                              | Scheduler                    | One per pull request head commit and failure                        | blocker                                                          |
-| Review gate          | `review_runs.gates`                                                                                                                     | Controller                   | Three per Review run                                                | gate                                                             |
-| Review outcome       | `review_runs.outcome_tag`                                                                                                               | Controller                   | One per Review run                                                  | READY, PENDING, or BLOCKED                                       |
-| Running label        | `wolfstar-agent-running` label                                                                                                          | GitHub                       | One per Item with a Running Task                                    | none                                                             |
-| Review finding       | `review_runs.findings`                                                                                                                  | Adversarial review           | N per Review run                                                    | issue                                                            |
-| Auto merge           | `wolfstar-agent-auto-merge` label                                                                                                       | GitHub                       | One per pull request                                                | auto-merge                                                       |
-| Publication          | `review_publications`                                                                                                                   | Journal                      | N to 1 Review run                                                   | automated review                                                 |
-| Approval             | `pull_request_approvals` or `tasks.kind = issue_work`                                                                                   | Controller                   | N to 1 Revision                                                     | approval                                                         |
-| Legacy issue cutoff  | `issue_cutoff`                                                                                                                          | Configuration                | One per service                                                     | none                                                             |
-| Action required      | `tasks.state_tag`                                                                                                                       | Scheduler                    | One Task state                                                      | action required                                                  |
-| Incident             | `incidents`                                                                                                                             | Controller                   | N to 1 Repository mapping, Task, or the service                     | incident                                                         |
-| Recovery             | `incidents.recovery`                                                                                                                    | Controller                   | One per Incident                                                    | Retrying, OnNextOperation, Retries exhausted, or Action required |
-| Process finding      | `process_findings`                                                                                                                      | Supervision                  | N per workflow                                                      | none                                                             |
+| Term                 | Storage                                                                                                                                 | Owner                        | Relationship                                                        | Customer word                                              |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Agent session        | terminal host records; `desktop-sessions.json` for History                                                                              | Selected host and Controller | N to 1 Project, one persistent Worktree                             | Agent session                                              |
+| Project              | host inventories                                                                                                                        | Selected host                | 1 to N Agent sessions                                               | Project                                                    |
+| Agent provider       | `agent.provider`                                                                                                                        | Configuration                | 1 to N Agents                                                       | agent provider                                             |
+| Agent selection      | `agent_selection`                                                                                                                       | Controller                   | One per service                                                     | Agent selection                                            |
+| Follow configuration | `agent_selection.tag`                                                                                                                   | Configuration                | One Agent selection state                                           | Follow configuration                                       |
+| Automatic selection  | `agent_selection.provider_order`                                                                                                        | Controller                   | One Agent selection state                                           | Automatic                                                  |
+| Reserve              | `agent.reservePercent`                                                                                                                  | Configuration                | One per service                                                     | Reserve                                                    |
+| Reasoning effort     | `agent_selection.reasoning_effort`                                                                                                      | Controller                   | One per Agent selection                                             | Reasoning effort                                           |
+| Repository mapping   | `repositories`                                                                                                                          | Configuration                | 1 to N Items                                                        | repository                                                 |
+| Item                 | `subjects`                                                                                                                              | Journal                      | 1 to N Revisions, Tasks, Agents                                     | issue or pull request                                      |
+| Observation          | `observations`                                                                                                                          | Reconciliation               | N to 1 Revision                                                     | none                                                       |
+| Revision             | `revisions`                                                                                                                             | Journal                      | N to 1 Item, 1 to N Review runs                                     | none                                                       |
+| Agent                | `worker_sessions`                                                                                                                       | Runner                       | N to 1 Item, 1 to N Review runs                                     | agent                                                      |
+| Task                 | `tasks`, `worker_tasks`                                                                                                                 | Scheduler                    | N to 1 Item and Revision                                            | task                                                       |
+| Routine              | `routines`                                                                                                                              | Scheduler                    | N to 1 Repository mapping, 1 to N Routine runs                      | Routine                                                    |
+| Routine run          | `routine_runs`                                                                                                                          | Scheduler                    | N to 1 Routine                                                      | run                                                        |
+| d1-query-review      | compiled Routine definition                                                                                                             | Scheduler                    | One weekly Routine per production site                              | d1-query-review                                            |
+| ready-digest         | compiled Routine definition                                                                                                             | Scheduler                    | One weekly Routine, kit only                                        | ready-digest                                               |
+| Lease holder         | `tasks.worker_id`                                                                                                                       | Scheduler                    | One per Running Task                                                | none                                                       |
+| Queue                | derived dashboard state                                                                                                                 | Controller                   | Orders active Tasks and actionable Items                            | queue                                                      |
+| Stats                | derived from Journal records                                                                                                            | Dashboard                    | N completed records per date range                                  | Stats                                                      |
+| Control API          | authenticated HTTP routes                                                                                                               | Controller                   | One per service, used by the dashboard and CLI                      | Control API                                                |
+| Agent slots          | `agent_slots`                                                                                                                           | Controller                   | One count per host, 1 to N Agents                                   | Agent slots                                                |
+| Pause                | `agent_control`                                                                                                                         | Controller                   | Stops new agent Tasks from starting                                 | Pause                                                      |
+| Restart request      | `restart_requests`                                                                                                                      | Controller                   | N per service, one active                                           | Restart after current work                                 |
+| Service update       | `origin/main`, `restart_requests.operation_tag`                                                                                         | Controller                   | One check, optional Restart request                                 | Update available; Update after current work                |
+| Selection mode       | `agent_control.selection_mode`                                                                                                          | Controller                   | One per service                                                     | Selection mode                                             |
+| Dismissal            | `item_dismissals`                                                                                                                       | Controller                   | One per Item                                                        | Dismiss                                                    |
+| Watch logs           | Sessions and running Agent actions                                                                                                      | Observer                     | Opens read-only live Task or Routine activity                       | Watch logs                                                 |
+| Weekly Codex limit   | live Codex account                                                                                                                      | System pane                  | One seven-day usage window                                          | Weekly Codex limit                                         |
+| Recently finished    | derived dashboard state                                                                                                                 | System pane                  | Three newest finished Tasks or Review runs                          | Recently finished                                          |
+| Self-hosted runner   | Docker container labels                                                                                                                 | GitHub Actions               | N per repository, independent of this service                       | self-hosted runner                                         |
+| Conflict resolution  | `tasks.kind`                                                                                                                            | Scheduler                    | One Task kind                                                       | conflict resolution                                        |
+| Baseline repair      | `tasks.kind`                                                                                                                            | Scheduler                    | One Task for one failing default branch commit                      | Baseline repair                                            |
+| Repair               | `tasks.kind`                                                                                                                            | Scheduler                    | One Task for the findings of one Review run                         | repair                                                     |
+| Repair round         | `repair_reports`, Repair lineage in `publication_commands`                                                                              | Scheduler                    | One Repair in a chain of controller Repairs on one pull request     | repair round                                               |
+| Context budget       | `agent.contextBudget`                                                                                                                   | Runner                       | One per agent session                                               | Context budget                                             |
+| Stack                | `subjects` base ref, `publication_commands.base_ref`                                                                                    | GitHub                       | A pull request whose base is another pull request's head            | stack                                                      |
+| Issue triage         | `worker_tasks.kind`                                                                                                                     | Scheduler                    | One Task for one issue Revision                                     | issue triage                                               |
+| Issue triage comment | `issue_triage_comment_commands`                                                                                                         | Controller                   | One canonical comment per issue                                     | automated triage                                           |
+| Issue triage label   | `wolfstar-agent-ready-to-implement`, `wolfstar-agent-ready-to-spec`, `wolfstar-agent-needs-info`, or `wolfstar-agent-wait-to-implement` | GitHub                       | One per triaged issue Revision                                      | triage route                                               |
+| Discussion route     | `issue_triage_runs.route_tag = DISCUSSION`, `wolfstar-agent-discussion` label                                                           | Controller                   | One Classification per issue Revision                               | Discussion                                                 |
+| Issue work           | `tasks.kind`                                                                                                                            | Scheduler                    | One authorized Task for one issue Revision                          | issue work                                                 |
+| Batch                | `batches`, `batch_units`, `batch_tasks`                                                                                                 | Scheduler                    | One per repository at a time, 1 to N Issue work Tasks, 1 to N units | Batch                                                      |
+| Pull request triage  | Pull request title, `pull_request_triage` Agent role, or `pull_request_triage_runs`                                                     | Controller, Runner           | One deterministic or low-cost decision per pull request head commit | pull request triage                                        |
+| Take Ownership       | `repositories.take_ownership`                                                                                                           | Controller                   | One policy per Repository mapping                                   | Take Ownership                                             |
+| Publication command  | `publication_commands`                                                                                                                  | Controller                   | One to one Task                                                     | none                                                       |
+| Review run           | `review_runs`                                                                                                                           | Runner                       | N to 1 Revision, 1 to N Publications                                | review                                                     |
+| Agent feedback       | `agent_feedback`                                                                                                                        | Controller                   | One per Review run                                                  | Agent feedback                                             |
+| Implicit signal      | `implicit_signals`                                                                                                                      | Controller                   | N per pull request the service opened or reviewed                   | Implicit signal                                            |
+| Review usage         | `review_runs.usage`                                                                                                                     | Runner                       | One per Review run                                                  | Review usage                                               |
+| Agent turn           | `agent_turns`                                                                                                                           | Runner                       | N to 1 Task, Review run, or Routine run                             | Agent turn                                                 |
+| Turn usage           | `agent_turns.usage`                                                                                                                     | Runner                       | One per Agent turn                                                  | usage                                                      |
+| Payback              | derived from `agent_turns` and Task outcomes                                                                                            | Control API                  | One per kind of work per date range                                 | Payback                                                    |
+| Agent blocker        | `baseline_repair_blockers`                                                                                                              | Scheduler                    | One per pull request head commit and failure                        | blocker                                                    |
+| Review gate          | `review_runs.gates`                                                                                                                     | Controller                   | Three per Review run                                                | gate                                                       |
+| Review outcome       | `review_runs.outcome_tag`                                                                                                               | Controller                   | One per Review run                                                  | READY, PENDING, or BLOCKED                                 |
+| Running label        | `wolfstar-agent-running` label                                                                                                          | GitHub                       | One per Item with a Running Task other than Review or Repair        | none                                                       |
+| Review finding       | `review_runs.findings`                                                                                                                  | Adversarial review           | N per Review run                                                    | issue                                                      |
+| Auto merge           | `wolfstar-agent-auto-merge` label                                                                                                       | GitHub                       | One per pull request                                                | auto-merge                                                 |
+| Publication          | `review_publications`                                                                                                                   | Journal                      | N to 1 Review run                                                   | automated review                                           |
+| Approval             | `pull_request_approvals` or `tasks.kind = issue_work`                                                                                   | Controller                   | N to 1 Revision                                                     | approval                                                   |
+| Legacy issue cutoff  | `issue_cutoff`                                                                                                                          | Configuration                | One per service                                                     | none                                                       |
+| Action required      | `tasks.state_tag`                                                                                                                       | Scheduler                    | One Task state                                                      | action required                                            |
+| Incident             | `incidents`                                                                                                                             | Controller                   | N to 1 Repository mapping, Task, or the service                     | incident                                                   |
+| Recovery             | `incidents.recovery`                                                                                                                    | Controller                   | One per Incident                                                    | Retry in, Retry due, Retries exhausted, or Action required |
+| Process finding      | `process_findings`                                                                                                                      | Supervision                  | N per workflow                                                      | none                                                       |
 
 ### GitHub terms adopted unchanged
 
 Never paraphrase these. They are GitHub's words for GitHub's concepts, and a reader who
 knows GitHub already knows them.
 
-| GitHub term                 | Means                                                 | Never say                     |
-| --------------------------- | ----------------------------------------------------- | ----------------------------- |
-| pull request                | a pull request                                        | PR in prose, merge request    |
-| issue                       | an issue                                              | ticket, bug report, card      |
-| draft                       | a pull request not ready for review                   | WIP, unfinished               |
-| base branch, base SHA       | what the pull request merges into                     | target branch, destination    |
-| head ref, head SHA          | the pull request's own branch and tip commit          | source branch, commit id      |
-| stack, stacked pull request | a pull request based on another pull request's head   | chain, dependent PR, child PR |
-| default branch              | the repository's default branch                       | main, master, trunk           |
-| fork                        | a fork                                                | copy, mirror                  |
-| mergeable state             | GitHub's `clean`, `dirty`, `unknown` verdict          | merge status, conflict flag   |
-| merge conflict              | a merge conflict                                      | collision, clash              |
-| check run, check suite      | one GitHub check and its group                        | CI job, test run, build       |
-| conclusion                  | a check's `success`, `failure`, `timed_out`, … result | check status, result code     |
-| status                      | a check's `queued`, `in_progress`, `completed` phase  | state, phase                  |
-| required check              | a check branch protection requires                    | required test, blocking check |
-| branch protection, ruleset  | GitHub's merge requirements                           | merge rules, guard            |
-| review                      | a GitHub pull request review                          | code review, approval         |
-| review comment              | a comment anchored to a diff line                     | inline comment, annotation    |
-| comment                     | an issue or pull request comment                      | note, message                 |
-| label                       | a GitHub label                                        | tag, flag                     |
-| installation                | a GitHub App installation on an account               | app grant, connection         |
-| auto-merge                  | GitHub's own merge-when-ready feature                 | automerge, self merge         |
-| merge queue                 | GitHub's merge queue feature                          | queue, unqualified            |
-| workflow, job, step         | GitHub Actions units                                  | pipeline, stage               |
-| re-run                      | GitHub's re-run of a workflow or check                | retry, replay                 |
-| runner                      | the machine one job runs on                           | executor, box, build agent    |
+| GitHub term                 | Means                                                   | Never say                     |
+| --------------------------- | ------------------------------------------------------- | ----------------------------- |
+| pull request                | a pull request                                          | PR in prose, merge request    |
+| issue                       | an issue                                                | ticket, bug report, card      |
+| draft                       | a pull request not ready for review                     | WIP, unfinished               |
+| base branch, base SHA       | the branch a pull request merges into and its commit    | target branch, destination    |
+| head branch, head SHA       | the branch with the proposed changes and its tip commit | source branch, commit id      |
+| stack, stacked pull request | a pull request based on another pull request's head     | chain, dependent PR, child PR |
+| default branch              | the repository's default branch                         | main, master, trunk           |
+| fork                        | a fork                                                  | copy, mirror                  |
+| mergeable state             | GitHub's `clean`, `dirty`, `unknown` verdict            | merge status, conflict flag   |
+| merge conflict              | a merge conflict                                        | collision, clash              |
+| check run, check suite      | one GitHub check and its group                          | CI job, test run, build       |
+| conclusion                  | a check's `success`, `failure`, `timed_out`, … result   | check status, result code     |
+| status                      | a check's `queued`, `in_progress`, `completed` phase    | state, phase                  |
+| required check              | a check branch protection requires                      | required test, blocking check |
+| branch protection, ruleset  | GitHub's merge requirements                             | merge rules, guard            |
+| review                      | a GitHub pull request review                            | code review, approval         |
+| review comment              | a comment anchored to a diff line                       | inline comment, annotation    |
+| comment                     | an issue or pull request comment                        | note, message                 |
+| label                       | a GitHub label                                          | tag, flag                     |
+| installation                | a GitHub App installation on an account                 | app grant, connection         |
+| auto-merge                  | GitHub's own merge-when-ready feature                   | automerge, self merge         |
+| merge queue                 | GitHub's merge queue feature                            | queue, unqualified            |
+| workflow, job, step         | GitHub Actions units                                    | pipeline, stage               |
+| re-run                      | GitHub's re-run of a workflow or check                  | retry, replay                 |
+| runner                      | the machine one job runs on                             | executor, box, build agent    |
 
 Collisions
 
@@ -116,6 +118,7 @@ Collisions
 - "Auto" names a Selection mode. GitHub's merge feature is always written "auto-merge", hyphenated.
 - "Automatic" names an Agent selection state and is always written in full. "Auto" alone always means the Selection mode. The two decide different things: `Auto` decides which pull requests to act on, `Automatic` decides which Agent provider answers.
 - "Dismiss" is this service's Dismissal. GitHub's own Dismiss applies to alerts, which this service does not touch, so the two never appear together.
+- "signal" alone names nothing. Code calls one Agent feedback row an `AgentFeedbackSignal`. An Implicit signal is a separate record, and never Agent feedback.
 - "approval" means this service's local Approval. A GitHub pull request review is always "review" or "approving review".
 - "check" means a GitHub check run. This service's own conditions are always "Review gate", never bare "check".
 - "job" means a GitHub Actions job. This service's unit of work is a Task.
@@ -303,6 +306,15 @@ A skipped instant remains a Routine run. This keeps missed work visible.
 
 An unchanged run is a Completed Routine run with no Agent turn. Its evidence contains `unchanged since run`.
 
+### ready-digest
+
+One weekly run log comment that lists each open pull request whose current head has a READY Review and passing CI, oldest READY first.
+
+The controller writes it from its own Review records and posts it to the run log. It starts no Agent turn.
+A repository GitHub does not report as public shows its name and number only, because the run log is public.
+
+Write `ready-digest` for the Routine and "ready digest" in prose. Never shorten it to "digest": that word names a SHA-256 here.
+
 ### Queue
 
 The ordered dashboard view of active Tasks and actionable Items.
@@ -475,6 +487,12 @@ A Batch owns no Item, like a Routine, so it holds its own lease. Only Routine-fi
 
 Use Batch. Do not use group, bundle, orchestration, or wave. The Agent that plans it is the Batch planning turn, never an orchestrator. A unit's Agent is an Agent, never a sub agent or worker.
 
+### Release note draft
+
+One Agent's proposed introduction for a published package release. The release comment shows it as a quoted code block for Wolfstar to review. Wolfstar's tick on that comment adds it to the GitHub release.
+
+The Agent follows Brundlefly `release-notes`. Use Release note draft. Do not use summary, changelog, or announcement for it.
+
 ### Issue triage
 
 One agent Task that assesses one exact issue state.
@@ -511,7 +529,7 @@ The path rule decides first. One changed path outside the prose set requires Rev
 
 A prose-only pull request reuses the stored decision for the same head commit. Otherwise it asks the Classification service, which answers from the title and changed paths with a confidence. A skip needs confidence at or above its floor; any uncertainty or failure requires Review.
 
-`wolfstar-agent-review-required` records the automatic route to Review. `wolfstar-agent-review-skipped` records a skipped Review.
+`wolfstar-agent-review-skipped` records a skipped Review. A route to Review writes no label, because the canonical comment says that Review runs. `wolfstar-agent-review-required` stays defined only so the controller removes it from older pull requests.
 
 `path_rule_shadow: true` turns on path rule shadow mode. If every changed file of a head is in the prose set and Review still runs, the controller records one `review_run` workflow event, `path_rule_shadow`, for that head. Review is unchanged. The event counts what the path rule alone would skip.
 
@@ -525,7 +543,7 @@ Every caller keeps its deterministic floor, and a Classification failure takes t
 
 `wolfstar-agent-review` is the manual override. The service consumes it after it records Approval.
 
-The final Review outcome replaces the route label. The canonical comment records every Review gate and the next action.
+The final Review outcome replaces the skip label. The canonical comment records every Review gate and the next action.
 
 ### Take Ownership
 
@@ -558,6 +576,8 @@ One GitHub check run, named `wolfstar-agent-kit / Review`, that mirrors one Revi
 It concludes `success` only when the Review outcome is READY, and `neutral` for every other outcome. It never concludes `failure`, so branch protection reads no verdict from it. A trusted foreign review reports no check run. A stopped Review closes its check run as `neutral`, so a closed Review never reads as stalled. A user-token repository reports no check run, because the check run belongs to the App bot's identity.
 
 The CI Review gate skips every check run this service's own GitHub App wrote, so a Review never gates on itself.
+
+Wolfstar's re-run of the Review check run requests a fresh Review of its head commit. GitHub cannot request a review from a regular App bot, so this re-run takes that place.
 
 Do not use agent check, review status check, or status check. Do not require it in branch protection.
 
@@ -595,6 +615,7 @@ Work whose outcome the Journal does not record reads Measure first. So does work
 Dollars come from the dated rates in `payback.rates`. Break-even minutes also need `payback.hourly_value`.
 Each kind gets one verdict: Keep, Tune, Cut, or Measure first. A verdict recommends a change; Wolfstar decides it.
 Cut needs spend of at least 15 minutes of Wolfstar's time in the range. Cheaper work with nothing to show reads Keep.
+Each kind also counts the Implicit signals in the range, on pull requests the service opened. A signal counts for the work that opened the pull request, and for Review when it names a Review run.
 
 Do not use ROI, value score, impact score, cost-benefit, efficiency, or worth.
 
@@ -614,6 +635,28 @@ One explicit human judgment about one Review run: Useful, Noisy, or Wrong.
 Noisy and Wrong need a reason. Useful may include a reason.
 
 Use Agent feedback. Do not use rating, vote, or reaction.
+
+### Implicit signal
+
+One action a person took on GitHub on agent work. The service reads it from state it already observes, so it needs no click.
+
+The service records each one once. There are four kinds:
+
+- Human commit: a head the service did not publish replaced the head of a READY Review run.
+- Closed unmerged: a person closed the pull request without a merge.
+- Merged untouched: the pull request merged, and the service published every head after the first.
+- Logged finding pickup: a person asked an agent to fix one Logged Review finding.
+
+Only pull requests the service opened or reviewed get one.
+A contributor's pull request gets no human commit, close, or merge signal. A Logged finding pickup still counts there.
+Only a close or merge that GitHub confirmed counts.
+The service never reads the commit author. Sessions on the service host commit as the GitHub App.
+So a head with no Publication command counts as a human commit. A person's rebase or base branch merge counts too.
+On a pull request Wolfstar opened, a human commit is often planned work. The agent-feedback Routine reads human commits and closes only on pull requests the service opened.
+
+An Implicit signal records an action, not a judgment. It is never Agent feedback, and it never changes a Payback verdict.
+
+Use Implicit signal. Do not use implicit feedback, passive feedback, behavior signal, or outcome signal.
 
 ### Review gate
 
@@ -635,7 +678,7 @@ Use `READY`, `PENDING`, or `BLOCKED`. Only `READY` shows confidence.
 
 One GitHub label, `wolfstar-agent-running`, that says an Agent holds a Running Task on this issue or pull request now.
 
-A scheduler adds it when it takes the lease and removes it when it gives the lease up. It shares one mutually exclusive set with the Review outcome labels, so a settled verdict removes it and a new Agent removes a stale verdict.
+A scheduler adds it when it takes the lease and removes it when it gives the lease up. Review and Repair Tasks never stamp it, because their canonical comment already says that they run. A settled verdict removes it. A fresh Review removes the verdict of an earlier head itself.
 
 An Item with no Running Task carries no Running label, whatever GitHub still shows. A process that died mid-Task leaves the label behind, and a startup sweep answers that from the Journal.
 
@@ -727,8 +770,9 @@ Use instead of error, problem, outage, or alert in dashboard copy.
 
 What the controller will do about one Incident without being asked.
 
-Recovery names a scheduled retry deadline, the next Controller operation, exhausted retries, or a required action.
-A past deadline reads `Retry due`. It does not claim that a retry is running.
+Recovery shows when the Service will retry or whether you need to act.
+If the retry deadline has passed, the dashboard shows `Retry due`.
+If the Service will check on its next operation, it says so in plain words.
 
 ### Merge risk
 
@@ -802,39 +846,40 @@ Evidence that a skill, policy, or workflow should change.
 
 ## Banned
 
-| Never                                                                              | Use instead                                     | Why                                                                                              |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| subject, work item, entity                                                         | Item                                            | One concept, and Item follows GitHub Projects                                                    |
-| worker, for the thing that answers a turn                                          | Agent                                           | Two words for the running agent. `worker_id` keeps the word, because there it means Lease holder |
-| attempt as a noun, pass                                                            | Review run                                      | Named after GitHub's check run                                                                   |
-| rating, vote, reaction                                                             | Agent feedback                                  | One explicit judgment about one Review run                                                       |
-| annotation                                                                         | Review finding                                  | GitHub anchors annotations to a line; findings are prose                                         |
-| needs attention, stuck, human required                                             | Action required                                 | GitHub's own check conclusion                                                                    |
-| waiting, in progress                                                               | PENDING                                         | GitHub's own check status and review state                                                       |
-| failed, as a Review outcome                                                        | BLOCKED                                         | GitHub's own mergeable state                                                                     |
-| job                                                                                | Task                                            | `job` is a GitHub Actions unit and must keep that meaning                                        |
-| scheduled task, cron task                                                          | Routine                                         | A Task belongs to an Item. A Routine answers a clock.                                            |
-| bot                                                                                | Agent                                           | Reads as a GitHub App, which the agent is not                                                    |
-| ticket, card                                                                       | issue                                           | GitHub's word                                                                                    |
-| PR in prose                                                                        | pull request                                    | GitHub's word                                                                                    |
-| target branch, destination                                                         | base branch                                     | GitHub's word                                                                                    |
-| source branch, commit id                                                           | head ref, head SHA                              | GitHub's word                                                                                    |
-| CI job, build, test run                                                            | check run                                       | GitHub's word                                                                                    |
-| merge status, conflict flag                                                        | mergeable state                                 | GitHub's word                                                                                    |
-| automerge, self merge                                                              | auto-merge                                      | GitHub's spelling of its own feature                                                             |
-| error, problem, outage, alert                                                      | Incident                                        | One concept                                                                                      |
-| agent config, model config, model override                                         | Agent selection                                 | One concept                                                                                      |
-| opt-in, allowlist, gating, triage mode                                             | Selection mode                                  | One concept                                                                                      |
-| skip, ignore, mute, snooze, delete                                                 | Dismissal                                       | GitHub's own word for the same decision                                                          |
-| config default, unset, no override, clear                                          | Follow configuration                            | One Agent selection state, and one label                                                         |
-| auto provider, failover, load balancing, fallback mode                             | Automatic selection                             | One Agent selection state                                                                        |
-| quota, headroom, budget, safety margin                                             | Reserve                                         | One concept                                                                                      |
-| reasoning variant, thinking level, effort level                                    | Reasoning effort                                | Codex's own name for the setting                                                                 |
-| PR Owner, PR ownership, deployment ownership                                       | Take Ownership                                  | One workflow                                                                                     |
-| risk level, merge tier, skip review, review waiver, review exemption               | Auto merge, or Merge risk for the routing value | Auto merge never affects whether review runs                                                     |
-| restart queue, drain mode                                                          | Restart request                                 | Queue and Pause already name different service concepts                                          |
-| upgrade, refresh, sync                                                             | Service update                                  | These words name different package and data operations                                           |
-| journal, lease, fence, mutation, publication, revision, snapshot, item, agent role | rewrite the sentence                            | Internal machinery, never user-visible                                                           |
+| Never                                                                              | Use instead                                                        | Why                                                                                              |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| subject, work item, entity                                                         | Item                                                               | One concept, and Item follows GitHub Projects                                                    |
+| worker, for the thing that answers a turn                                          | Agent                                                              | Two words for the running agent. `worker_id` keeps the word, because there it means Lease holder |
+| attempt as a noun, pass                                                            | Review run                                                         | Named after GitHub's check run                                                                   |
+| rating, vote, reaction                                                             | Agent feedback                                                     | One explicit judgment about one Review run                                                       |
+| implicit feedback, passive feedback, behavior signal, outcome signal               | Implicit signal                                                    | Agent feedback is an explicit judgment. An Implicit signal is an action, never a judgment        |
+| annotation                                                                         | Review finding                                                     | GitHub anchors annotations to a line; findings are prose                                         |
+| needs attention, stuck, human required                                             | Action required                                                    | GitHub's own check conclusion                                                                    |
+| waiting, in progress                                                               | PENDING                                                            | GitHub's own check status and review state                                                       |
+| failed, as a Review outcome                                                        | BLOCKED                                                            | GitHub's own mergeable state                                                                     |
+| job                                                                                | Task                                                               | `job` is a GitHub Actions unit and must keep that meaning                                        |
+| scheduled task, cron task                                                          | Routine                                                            | A Task belongs to an Item. A Routine answers a clock.                                            |
+| bot                                                                                | Agent                                                              | Reads as a GitHub App, which the agent is not                                                    |
+| ticket, card                                                                       | issue                                                              | GitHub's word                                                                                    |
+| PR in prose                                                                        | pull request                                                       | GitHub's word                                                                                    |
+| target branch, destination                                                         | base branch                                                        | GitHub's word                                                                                    |
+| source branch, commit id                                                           | head ref, head SHA                                                 | GitHub's word                                                                                    |
+| CI job, build, test run                                                            | check run                                                          | GitHub's word                                                                                    |
+| merge status, conflict flag                                                        | mergeable state                                                    | GitHub's word                                                                                    |
+| automerge, self merge                                                              | auto-merge                                                         | GitHub's spelling of its own feature                                                             |
+| error, problem, outage, alert                                                      | Incident                                                           | One concept                                                                                      |
+| agent config, model config, model override                                         | Agent selection                                                    | One concept                                                                                      |
+| opt-in, allowlist, gating, triage mode                                             | Selection mode                                                     | One concept                                                                                      |
+| skip, ignore, mute, snooze, delete                                                 | Dismissal                                                          | GitHub's own word for the same decision                                                          |
+| config default, unset, no override, clear                                          | Follow configuration                                               | One Agent selection state, and one label                                                         |
+| auto provider, failover, load balancing, fallback mode                             | Automatic selection                                                | One Agent selection state                                                                        |
+| quota, headroom, budget, safety margin                                             | Reserve                                                            | One concept                                                                                      |
+| reasoning variant, thinking level, effort level                                    | Reasoning effort                                                   | Codex's own name for the setting                                                                 |
+| PR Owner, PR ownership, deployment ownership                                       | Take Ownership                                                     | One workflow                                                                                     |
+| risk level, merge tier, skip review, review waiver, review exemption               | Auto merge, or Merge risk for the routing value                    | Auto merge never affects whether review runs                                                     |
+| restart queue, drain mode                                                          | Restart request                                                    | Queue and Pause already name different service concepts                                          |
+| upgrade, refresh, sync                                                             | Service update                                                     | These words name different package and data operations                                           |
+| journal, lease, fence, mutation, publication, revision, snapshot, item, agent role | Name the issue, pull request, commit, or action the reader can see | These words name internal Service details in this context                                        |
 
 ## Open questions
 

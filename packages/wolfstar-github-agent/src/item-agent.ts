@@ -2,7 +2,7 @@ import type { AgentActivityLog } from './agent-activity.ts'
 import type { RepositoryMemory } from './agent-context.ts'
 import type { AgentLabelState } from './agent-label.ts'
 import type { AgentRuntime, AgentRuntimeSource } from './agent-profile.ts'
-import type { AgentPhase, AgentPhaseTag } from './agent-progress.ts'
+import type { AgentPhase } from './agent-progress.ts'
 import type { AgentTokenUsage } from './agent-provider.ts'
 import type { CiGateCause } from './ci-gate-pending.ts'
 import type {
@@ -22,7 +22,7 @@ import type { PullRequestCommand } from './repository-policy.ts'
 import type { Result } from './result.ts'
 import type { ReviewReasoningEffort, ReviewReasoningEffortPolicy } from './review-effort.ts'
 import type { ReviewStatusController } from './review-status-controller.ts'
-import type { JournalStore } from './store.ts'
+import type { JournalStore, QueuedReviewHistory } from './store.ts'
 import type {
   ClaimedAdversarialReviewTask,
   ClaimedAgentTask,
@@ -42,8 +42,9 @@ import type { RoutineGitHubEvidenceSource } from './worker-github-evidence.ts'
 import type { AgentWorkspaceManager } from './worktree.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { findRepositoryMemory, GITHUB_MEDIA_LINES, repositoryMemoryLine, TOOLCHAIN_LINES } from './agent-context.ts'
+import { reviewVerdictLabel } from './agent-label.ts'
 import { agentProfile } from './agent-profile.ts'
-import { agentPhase, formatPhaseDuration } from './agent-progress.ts'
+import { agentPhase } from './agent-progress.ts'
 import { runParsedAgentTurn } from './agent-turn.ts'
 import { APPROVAL_LABELS } from './approval-labels.ts'
 import { REVIEW_REPAIR_REFUSALS } from './failure.ts'
@@ -52,6 +53,7 @@ import { currentGitHubChecks } from './github-agent-source.ts'
 import { mediaEvidenceLines, snapshotMedia } from './github-media.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
 import { combineMergeRisk, describeMergeRisk, mergeRiskFloor } from './merge-risk.ts'
+import { queuedReviewHistoryLine } from './queue-position-sweep.ts'
 import { repairRoundLabel } from './repair-rounds.ts'
 import { acceptedPullRequestCommands, canRepairBaseline, canRepairPullRequestHead } from './repository-policy.ts'
 import { err, ok } from './result.ts'
@@ -162,6 +164,7 @@ export interface ReviewWorkerOptions extends Omit<ItemAgentOptions, 'workspaces'
     | 'storedReviewForHead'
     | 'supersedeReviewRun'
     | 'updateAgentProgress'
+    | 'priorReviewHistory'
   >
   workspaces: Pick<AgentWorkspaceManager, 'prepareIssue' | 'prepareReview' | 'verifyReview'>
 }
@@ -1203,35 +1206,32 @@ export function reviewOutcome(gates: ReviewGates): ReviewOutcomeName {
 }
 
 /**
- * What the Review does after each phase.
+ * The canonical comment while a Review runs.
  *
- * Keyed on the phase, never on its percentage. Reading a phase back out of a
- * number needed thresholds that drifted from the ladder, and an unlisted
- * percentage silently picked the wrong line.
+ * It holds still from the first phase to the last. It used to name the phase,
+ * a percentage, and a timestamp, so one Review rewrote it three or four
+ * times, and a Review that stopped left `REVIEWING · 35%` behind. Live
+ * progress belongs to the Dashboard.
+ *
+ * A new head used to wipe the last verdict until this Review finished. The
+ * history line keeps the verdict a person already read in view
+ * (unjs/unhead#1086, 2026-11-17).
  */
-const reviewNextAction: Record<AgentPhaseTag, string> = {
-  Loaded: 'Create a Git worktree.',
-  WorktreeReady: 'Review the diff.',
-  ReadingDiff: 'Finish checking the changed files and docs.',
-  CheckingDocs: 'Finish checking the changed files and docs.',
-  Editing: 'Verify findings or fixes.',
-  Verifying: 'Finish the checks, then write up the findings.',
-  Reported: 'Finish the review.',
-  Reporting: 'Check the head commit and CI.',
-  Checked: 'Post the review comment.',
-  Committed: 'Post the review comment.',
-}
-
-function progressComment(headSha: string, baseSha: string, phase: AgentPhase, at: string): string {
-  const workflow = JSON.stringify({ _tag: 'Reviewing', headSha, baseSha, progress: phase.percent })
-  return `${AUTOMATED_REVIEW_MARKER}
-<!-- reviewed-sha: ${headSha} -->
-<!-- workflow-state: ${workflow} -->
-### 🤖 REVIEWING · ${phase.percent}% · ${phase.label}${formatPhaseDuration(phase.since, at)}
-
-${automatedDisclosure({ kind: 'review', updatedAt: updatedAtLabel(at) })}
-
-Next: ${reviewNextAction[phase._tag]}`
+export function progressComment(headSha: string, baseSha: string, history: QueuedReviewHistory): string {
+  const workflow = JSON.stringify({ _tag: 'Reviewing', headSha, baseSha })
+  const prior = queuedReviewHistoryLine(history)
+  return [
+    AUTOMATED_REVIEW_MARKER,
+    `<!-- reviewed-sha: ${headSha} -->`,
+    `<!-- workflow-state: ${workflow} -->`,
+    '### 🤖 REVIEWING',
+    '',
+    automatedDisclosure({ kind: 'review' }),
+    '',
+    '> [!NOTE]',
+    `> The Review of \`${headSha.slice(0, 12)}\` is running. This comment changes when it finishes.`,
+    ...(prior === null ? [] : ['', prior]),
+  ].join('\n')
 }
 
 function baselineWaitingComment(headSha: string, baseSha: string, at: string): string {
@@ -1273,6 +1273,7 @@ export function terminalComment(
   mergeRisk?: MergeRisk,
   repository?: string,
   commands: readonly PullRequestCommand[] = [],
+  ownership?: RepositoryMapping['ownership'],
 ): string {
   const result = reviewOutcome(gates)
   const heading = result === 'READY' && confidence !== undefined ? `${result} · ${confidence}/100` : result
@@ -1300,18 +1301,39 @@ export function terminalComment(
     // comment keeps the shape it always had.
     ...(mergeRisk === undefined ? [] : [`- **Merge risk:** ${describeMergeRisk(mergeRisk)}`]),
   ]
-  const findingLines = findings.map((finding) => {
+  const visibleFindings: string[] = []
+  const loggedFindings: string[] = []
+  for (const finding of findings) {
     const summary = cleanLine(finding.summary)
-    if (finding._tag === 'Fixed') return `- **Fixed:** ${summary}`
+    if (finding._tag === 'Fixed') {
+      visibleFindings.push(`- **Fixed:** ${summary}`)
+      continue
+    }
     const sentence = `${summary}${/[.!?]$/.test(summary) ? '' : '.'}`
     const link = reviewFindingCodeLink(repository, headSha, finding)
-    if (finding._tag === 'Logged')
-      return `- **Logged (${finding.impact}/100):** ${sentence}${link} ${reviewFindingFollowUp(finding)}`
+    if (finding._tag === 'Logged') {
+      const destination = ownership === 'owned' ? loggedFindings : visibleFindings
+      destination.push(`- **Logged (${finding.impact}/100):** ${sentence}${link} ${reviewFindingFollowUp(finding)}`)
+      continue
+    }
     const score = finding.impact === undefined ? '' : ` (${finding.impact}/100)`
-    return finding.resolution === 'Dismissal'
-      ? `- **Dismissal recommended${score}:** ${sentence}${link} Next: ${cleanLine(finding.nextAction)}`
-      : `- **Open${score}:** ${sentence}${link} Next: ${cleanLine(finding.nextAction)}`
-  })
+    visibleFindings.push(
+      finding.resolution === 'Dismissal'
+        ? `- **Dismissal recommended${score}:** ${sentence}${link} Next: ${cleanLine(finding.nextAction)}`
+        : `- **Open${score}:** ${sentence}${link} Next: ${cleanLine(finding.nextAction)}`,
+    )
+  }
+  const loggedSection =
+    loggedFindings.length === 0
+      ? []
+      : [
+          '',
+          '<details>',
+          `<summary>Logged findings (${loggedFindings.length})</summary>`,
+          ...loggedFindings.flatMap((line) => ['', line]),
+          '',
+          '</details>',
+        ]
   const checkLines = reportedChecks.map((line) => `- **Reported:** ${cleanLine(line)}`)
   const next = result === 'PENDING' ? ['', 'Next: The controller updates this comment when a Review gate changes.'] : []
   const commandLine = gates.merge._tag === 'Passed' ? pullRequestCommandFooter(commands) : undefined
@@ -1324,7 +1346,9 @@ export function terminalComment(
     disclosure,
     '',
     ...gateLines,
-    ...[...findingLines, ...checkLines].flatMap((line) => ['', line]),
+    ...visibleFindings.flatMap((line) => ['', line]),
+    ...loggedSection,
+    ...checkLines.flatMap((line) => ['', line]),
     ...next,
     ...(commandLine === undefined ? [] : ['', commandLine]),
   ].join('\n')
@@ -1353,7 +1377,7 @@ function saveAgentProgress(options: ItemAgentOptions, task: ClaimedAgentTask, ph
  * turn for a bar nobody had read yet. Only the first still stops the turn.
  */
 async function reportReviewProgress(
-  options: ItemAgentOptions,
+  options: ReviewWorkerOptions,
   task: ClaimedAdversarialReviewTask,
   publicationPhase: 'snapshot' | 'review',
   phase: AgentPhase,
@@ -1361,10 +1385,11 @@ async function reportReviewProgress(
 ): Promise<Result<void, string>> {
   const saved = saveAgentProgress(options, task, phase)
   if (saved._tag === 'Err') return saved
+  const history = options.store.priorReviewHistory(task.revisionId)
   const posted = await options.status.publish(
     task,
     publicationPhase,
-    progressComment(task.pullRequest.headSha, task.pullRequest.baseSha, phase, options.now().toISOString()),
+    progressComment(task.pullRequest.headSha, task.pullRequest.baseSha, history),
     signal,
   )
   if (posted._tag === 'Err' && !signal.aborted) options.onProgressPublishFailure?.(task, posted.error)
@@ -1652,7 +1677,7 @@ async function projectReviewRun(
     return ok({ evidence: mergedEvidence, resolution: { _tag: 'Reviewed', reviewRunId: run.id } })
 
   if (!gatesChanged && run.gatePublication._tag === 'Published') {
-    await stampAgentLabel(options, task, storedOutcomeName(run), signal)
+    await stampAgentLabel(options, task, reviewVerdictLabel(storedOutcomeName(run)), signal)
     return ok({ evidence: run.id, resolution: { _tag: 'Reviewed', reviewRunId: run.id } })
   }
 
@@ -1673,6 +1698,7 @@ async function projectReviewRun(
     run.mergeRisk?.combined,
     task.repository,
     commands,
+    task.repositoryMapping.ownership,
   )
   const durablePublication = options.status.stageTerminal !== undefined
   const staged = !durablePublication
@@ -1682,7 +1708,7 @@ async function projectReviewRun(
     : (options.status.stageTerminal?.(task, body, outcome, run.id, gates) ??
       err('The terminal Review status could not be staged.'))
   if (staged._tag === 'Err') return staged
-  if (!durablePublication) await stampAgentLabel(options, task, outcome, signal)
+  if (!durablePublication) await stampAgentLabel(options, task, reviewVerdictLabel(outcome), signal)
 
   return ok({ evidence: run.id, resolution: { _tag: 'Reviewed', reviewRunId: run.id } })
 }
@@ -1739,29 +1765,25 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         )
       }
 
+      // A fresh Review answers a head no verdict covers yet, so the verdict of
+      // an earlier head comes off now. The Running label used to do this, and a
+      // Review no longer stamps one.
       let freshReviewSession = false
       if (manualReview) {
-        const routed = await options.github.stampAgentLabel(
+        await stampAgentLabel(options, task, 'NO_VERDICT', signal)
+        const consumed = await options.github.consumeApprovalLabel(
           task.repositoryMapping,
+          'pull_request',
           task.pullRequestNumber,
-          'ADVERSARIAL_REVIEW_REQUIRED',
+          APPROVAL_LABELS.review,
           signal,
         )
-        if (routed._tag === 'Ok') {
-          const consumed = await options.github.consumeApprovalLabel(
-            task.repositoryMapping,
-            'pull_request',
-            task.pullRequestNumber,
-            APPROVAL_LABELS.review,
-            signal,
-          )
-          if (consumed._tag === 'Err') options.onProgressPublishFailure?.(task, consumed.error)
-        }
+        if (consumed._tag === 'Err') options.onProgressPublishFailure?.(task, consumed.error)
         freshReviewSession = true
       } else if (task.rerun._tag === 'NotRequested') {
         // No Pull request triage decision reached the planner for this Task,
         // so the safe direction runs: a full Review.
-        await stampAgentLabel(options, task, 'ADVERSARIAL_REVIEW_REQUIRED', signal)
+        await stampAgentLabel(options, task, 'NO_VERDICT', signal)
         freshReviewSession = true
       }
       const markedBaselineRepair = snapshot.value.pullRequest.purpose._tag === 'BaselineRepair'
@@ -1804,7 +1826,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
                   )
               : options.status.stageTerminal(task, waitingBody, 'WAITING')
           if (waiting._tag === 'Err') return waiting
-          await stampAgentLabel(options, task, 'PENDING', signal)
+          await stampAgentLabel(options, task, reviewVerdictLabel('WAITING'), signal)
           return ok({
             evidence: `Waiting for Baseline repair ${baseline.taskId}.`,
             resolution: { _tag: 'WaitingForBaselineRepair', taskId: baseline.taskId },

@@ -28,7 +28,7 @@ catalogs:
       specifier: ^0.3.0
       version: 0.3.0
     '@harlan-zw/octorun':
-      specifier: github:harlan-zw/octorun#f1eaeb53b31acab80540bee45e84918c7dc17f1e
+      specifier: github:harlan-zw/octorun#a9d0a092d46c90ce2e215f3adc00c8dcb0d26250
       version: 0.1.0
     '@iconify-json/octicon':
       specifier: ^1.2.39
@@ -293,7 +293,7 @@ importers:
     dependencies:
       '@harlan-zw/octorun':
         specifier: 'catalog:'
-        version: https://codeload.github.com/harlan-zw/octorun/tar.gz/f1eaeb53b31acab80540bee45e84918c7dc17f1e
+        version: https://codeload.github.com/harlan-zw/octorun/tar.gz/a9d0a092d46c90ce2e215f3adc00c8dcb0d26250
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -1389,8 +1389,8 @@ packages:
     resolution: {integrity: sha512-XEPrZeKr3D/901ZnVfv5aXn7UMjER7XXkR1/M+LnzoEYwNfJBr/CPYk0q7/C82GxZmP30FqQCQv5hcq//e4b8A==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
 
-  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/f1eaeb53b31acab80540bee45e84918c7dc17f1e':
-    resolution: {gitHosted: true, integrity: sha512-7UK6vMqeYkLy14aB7/NEG38Oc9nesEEUaYY0QN9ehq1cwSUTCSSN2ctgGkYFLBN/4yjdK/Gw3obcRAr7f2yviQ==, tarball: https://codeload.github.com/harlan-zw/octorun/tar.gz/f1eaeb53b31acab80540bee45e84918c7dc17f1e}
+  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/a9d0a092d46c90ce2e215f3adc00c8dcb0d26250':
+    resolution: {gitHosted: true, integrity: sha512-P/oJoWGiBf6hw46wHCVen2uVoGlpUvDuPwGVb2BCEQuZtQRl0yTG4DGPANkIjxtaqJ+V+PndMdx2CMyhOzMisg==, tarball: https://codeload.github.com/harlan-zw/octorun/tar.gz/a9d0a092d46c90ce2e215f3adc00c8dcb0d26250}
     version: 0.1.0
     engines: {node: '>=24.0.0'}
     hasBin: true
@@ -9156,7 +9156,7 @@ snapshots:
     dependencies:
       ohash: 2.0.12
 
-  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/f1eaeb53b31acab80540bee45e84918c7dc17f1e':
+  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/a9d0a092d46c90ce2e215f3adc00c8dcb0d26250':
     dependencies:
       yaml: 2.9.1
 

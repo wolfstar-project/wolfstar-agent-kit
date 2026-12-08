@@ -19,11 +19,11 @@ export function issueTriageComment(input: IssueTriageResult): string {
         ]),
   ]
   return `${AUTOMATED_ISSUE_TRIAGE_MARKER}
-### 🤖 ISSUE TRIAGE
+### 🤖 Issue triage
 
 ${automatedDisclosure({ kind: 'triage', disclaimer: `It is not Wolfstar's personal assessment or commitment.` })}
 
-- **Route:** ${issueTriageStateLabel(input._tag)}
+- **Triage result:** ${issueTriageStateLabel(input._tag)}
 - **Difficulty:** ${input.difficulty}/5
 - **Impact:** ${input.impact}/5
 - **Reproduction:** ${input.hasReproduction ? 'Yes' : 'No'}

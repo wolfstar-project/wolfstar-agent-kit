@@ -48,6 +48,7 @@ describe('buildPayback', () => {
       turns: [turn({ taskId: 'a', role: 'issue_work' }), turn({ taskId: 'b', role: 'issue_work' })],
       tasks: [task('a'), task('b', { pullRequest: 'Open' })],
       routineRuns: [],
+      signals: [],
       pricing,
     })
 
@@ -72,6 +73,7 @@ describe('buildPayback', () => {
       ],
       tasks: ['closed-1', 'closed-2', 'closed-3'].map((taskId) => task(taskId, { pullRequest: 'Closed' })),
       routineRuns: ['quiet-1', 'quiet-2', 'quiet-3', 'quiet-4'].map((runId) => routineRun(runId)),
+      signals: [],
       pricing,
     })
 
@@ -98,6 +100,7 @@ describe('buildPayback', () => {
         ),
       ],
       routineRuns: [],
+      signals: [],
       pricing,
     })
 
@@ -126,6 +129,7 @@ describe('buildPayback', () => {
         task('blocked', { state: 'ActionRequired', published: false, pullRequest: 'Open' }),
       ],
       routineRuns: [],
+      signals: [],
       pricing,
     })
 
@@ -148,6 +152,7 @@ describe('buildPayback', () => {
         routineRun('run-2', { mode: 'report' }),
         routineRun('run-3', { candidates: { merged: 1, open: 0, closed: 0 } }),
       ],
+      signals: [],
       pricing,
     })
 
@@ -182,6 +187,7 @@ describe('buildPayback', () => {
           candidates: { merged: 0, open: 0, closed: 2 },
         }),
       ],
+      signals: [],
       pricing,
     })
 
@@ -216,6 +222,7 @@ describe('buildPayback', () => {
         ),
         ...quiet.map((runId) => routineRun(runId, { work: { _tag: 'Routine', name: 'agent-retro' } })),
       ],
+      signals: [],
       pricing,
     })
 
@@ -241,6 +248,7 @@ describe('buildPayback', () => {
         ...['quiet-1', 'quiet-2', 'quiet-3', 'quiet-4'].map((runId) => routineRun(runId)),
         routineRun('failed', { state: 'Failed' }),
       ],
+      signals: [],
       pricing,
     })
 
@@ -255,6 +263,7 @@ describe('buildPayback', () => {
       ),
       tasks: [],
       routineRuns: ['quiet-1', 'quiet-2', 'quiet-3', 'quiet-4', 'quiet-5'].map((runId) => routineRun(runId)),
+      signals: [],
       pricing,
     })
 
@@ -268,6 +277,7 @@ describe('buildPayback', () => {
       ),
       tasks: [],
       routineRuns: ['quiet-1', 'quiet-2', 'quiet-3', 'quiet-4', 'quiet-5'].map((runId) => routineRun(runId)),
+      signals: [],
       pricing: { ...pricing, hourlyValue: null },
     })
 
@@ -287,6 +297,7 @@ describe('buildPayback', () => {
         routineRun('quiet-1'),
         routineRun('quiet-2'),
       ],
+      signals: [],
       pricing,
     })
 
@@ -310,6 +321,7 @@ describe('buildPayback', () => {
         task(taskId, { pullRequest: 'Closed' }),
       ),
       routineRuns: [],
+      signals: [],
       pricing,
     })
 
@@ -324,6 +336,7 @@ describe('buildPayback', () => {
       ],
       tasks: [task('review-1', { state: null }), task('run-1', { state: null })],
       routineRuns: [],
+      signals: [],
       pricing,
     })
 
@@ -338,6 +351,7 @@ describe('buildPayback', () => {
       turns: [turn({ taskId: 'a', role: 'issue_work', provider: 'opencode', model: 'zai-coding-plan/glm-5.3' })],
       tasks: [task('a')],
       routineRuns: [],
+      signals: [],
       pricing: { rates: {}, ratesCheckedOn: null, hourlyValue: null },
     })
 
@@ -355,6 +369,7 @@ describe('buildPayback', () => {
       turns: [turn({ taskId: 'a', role: 'review_fix', usage: { _tag: 'Unavailable' }, outcome: 'Failed' })],
       tasks: [task('a', { state: 'Failed', published: false, pullRequest: 'None' })],
       routineRuns: [],
+      signals: [],
       pricing,
     })
 
@@ -365,6 +380,57 @@ describe('buildPayback', () => {
         cost: { _tag: 'Unpriced', models: [] },
       }),
     )
+  })
+})
+
+describe('payback implicit signals', () => {
+  it('counts signals only on pull requests the service opened, for the opening work and for Review, and keeps the verdict', () => {
+    const turns = [
+      turn({ taskId: 'a', role: 'issue_work' }),
+      turn({ taskId: 'r', role: 'adversarial_review' }),
+      turn({ taskId: 'c', role: 'conflict_resolution' }),
+    ]
+    const tasks = [task('a'), task('c')]
+    const without = buildPayback({ turns, tasks, routineRuns: [], signals: [], pricing })
+    const report = buildPayback({
+      turns,
+      tasks,
+      routineRuns: [],
+      signals: [
+        { kind: 'MergedUntouched', openedBy: 'issue_work', reviewed: true },
+        { kind: 'HumanCommit', openedBy: 'issue_work', reviewed: true },
+        { kind: 'ClosedUnmerged', openedBy: 'issue_work', reviewed: false },
+        { kind: 'LoggedFindingPickedUp', openedBy: 'review_fix', reviewed: true },
+        { kind: 'MergedUntouched', openedBy: 'baseline_repair', reviewed: false },
+        // Wolfstar's own pull requests: the service only reviewed them.
+        { kind: 'HumanCommit', openedBy: null, reviewed: true },
+        { kind: 'ClosedUnmerged', openedBy: null, reviewed: true },
+        { kind: 'LoggedFindingPickedUp', openedBy: null, reviewed: true },
+      ],
+      pricing,
+    })
+
+    const signals = (role: string) =>
+      report.kinds.find((kind) => kind.work._tag === 'Role' && kind.work.role === role)?.signals
+    expect(signals('issue_work')).toEqual({
+      humanCommit: 1,
+      closedUnmerged: 1,
+      mergedUntouched: 1,
+      loggedFindingPickedUp: 0,
+    })
+    expect(signals('adversarial_review')).toEqual({
+      humanCommit: 1,
+      closedUnmerged: 0,
+      mergedUntouched: 1,
+      loggedFindingPickedUp: 1,
+    })
+    expect(signals('conflict_resolution')).toEqual({
+      humanCommit: 0,
+      closedUnmerged: 0,
+      mergedUntouched: 0,
+      loggedFindingPickedUp: 0,
+    })
+    expect(report.kinds.map((kind) => kind.verdict)).toEqual(without.kinds.map((kind) => kind.verdict))
   })
 })
 

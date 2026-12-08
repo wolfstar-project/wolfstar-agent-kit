@@ -201,6 +201,7 @@ describe('subject Workers', () => {
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
         recordReviewRun: (input) => {
           attempt = input
           return { _tag: 'Inserted', reviewRunId: input.id }
@@ -246,9 +247,9 @@ describe('subject Workers', () => {
     // Five, not six. The phase before the verdict is saved and never published,
     // because the terminal comment replaces it within seconds.
     expect(comments).toHaveLength(5)
-    expect(comments[0]).toContain('REVIEWING · 10% · Pull request loaded')
-    expect(comments[2]).toContain('REVIEWING · 75% · Running tests and checks')
-    expect(comments[3]).toContain('REVIEWING · 85% · Preparing the review comment')
+    // Every phase publishes one body, so GitHub records one edit for the whole Review.
+    expect(new Set(comments.slice(0, 4)).size).toBe(1)
+    expect(comments[0]).toContain('### 🤖 REVIEWING\n')
     expect(comments[4]).toContain('READY · 96/100')
     expect(comments.join('\n')).not.toContain('Head commit and CI checked')
     expect(stamped).toEqual(['READY'])
@@ -272,6 +273,7 @@ describe('subject Workers', () => {
     async (storedTag) => {
       const pullRequest = pullRequestItem({ mergeState: 'clean' })
       let workspaceCreated = false
+      const stamped: string[] = []
       const capture: ProviderCapture = { requests: [] }
       const worker = createReviewWorker({
         runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider([], capture)),
@@ -283,7 +285,10 @@ describe('subject Workers', () => {
           clearAgentLabels: () => Promise.reject(new Error('Unexpected label clear.')),
           clearRunningLabel: () => Promise.reject(new Error('Unexpected Running label clear.')),
           listRunningLabelledItems: () => Promise.reject(new Error('Unexpected Running label read.')),
-          stampAgentLabel: () => Promise.resolve(ok(undefined)),
+          stampAgentLabel: (_repository, _number, state) => {
+            stamped.push(state)
+            return Promise.resolve(ok(undefined))
+          },
           findOpenPullRequestForBranch: () => Promise.reject(new Error('Unexpected pull request lookup.')),
           getFailedJobContext: () => Promise.reject(new Error('Unexpected job log read.')),
           getIssueTriageSnapshot: () => Promise.reject(new Error('Unexpected issue request.')),
@@ -349,6 +354,7 @@ describe('subject Workers', () => {
           saveWorkerSession: () => undefined,
           ...agentTurnLedger,
           updateAgentProgress: () => true,
+          priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
           recordReviewRun: () => {
             throw new Error('A second review must not be recorded.')
           },
@@ -395,6 +401,8 @@ describe('subject Workers', () => {
       expect(result).toEqual(err('Stopped at the worktree on purpose.'))
       expect(capture.requests).toEqual([])
       expect(workspaceCreated).toBe(true)
+      // A fresh Review takes the verdict of an earlier head off, and writes no route label.
+      expect(stamped).toEqual(['NO_VERDICT'])
     },
   )
 
@@ -519,6 +527,7 @@ describe('subject Workers', () => {
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
       },
       status: {
         publish: (_task, phase, body) => {
@@ -706,6 +715,7 @@ describe('subject Workers', () => {
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
       },
       status: {
         publish: () =>
@@ -849,6 +859,7 @@ describe('subject Workers', () => {
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
       },
       status: {
         publish: (_task, _phase, body) => {
@@ -1032,6 +1043,7 @@ describe('subject Workers', () => {
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
       },
       status: {
         publish: () =>
@@ -1170,6 +1182,7 @@ describe('subject Workers', () => {
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1319,6 +1332,7 @@ describe('subject Workers', () => {
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1461,6 +1475,7 @@ describe('subject Workers', () => {
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1602,6 +1617,7 @@ describe('subject Workers', () => {
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
       },
       status: {
         publish: (_task, phase, body) => {

@@ -28,3 +28,10 @@ routines:
     timezone: Australia/Melbourne
     mode: propose
     enabled: true
+  - name: ready-digest
+    on:
+      schedule:
+        - cron: '30 6 * * 1'
+    timezone: Australia/Melbourne
+    mode: report
+    enabled: true

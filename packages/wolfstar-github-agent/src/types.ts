@@ -363,7 +363,7 @@ export type IssueTriageRerunResult =
       }
     }
 
-export type ReviewRerunSource = 'dashboard' | 'github_comment' | 'repair_dispute'
+export type ReviewRerunSource = 'dashboard' | 'github_comment' | 'github_check_run' | 'repair_dispute'
 
 export type ReviewRerunRejection =
   | { _tag: 'ItemNotFound' }
@@ -1070,6 +1070,12 @@ export type RoutineReportCommandState = 'Pending' | 'Running' | 'Published' | 'F
  * propose it again. A Routine that repeats a rejected change every day costs
  * more trust than a wrong fix.
  */
+/** A Candidate whose filed issue is still Proposed, so a Routine knows the work it already owns. */
+export interface OpenCandidateIssue {
+  fingerprint: string
+  issueNumber: number
+}
+
 export type CandidateResult =
   | { _tag: 'Proposed'; pullRequest: number | null }
   | { _tag: 'Merged'; pullRequest: number }
@@ -1414,14 +1420,6 @@ export interface AgentProgress {
   /** Internal phase rank for monotonic updates and next-step selection. Never show it as completion. */
   percent: number
   label: string
-  /**
-   * When this phase started, so a reader can tell a slow agent from a dead one.
-   *
-   * Progress only ever moves forward, so a long phase reports nothing after its
-   * first line and the comment freezes. A frozen comment and a wedged agent
-   * looked identical on the pull request. Absent before the phase is known.
-   */
-  since?: string
 }
 
 /**
@@ -1475,6 +1473,7 @@ export type DashboardAgent = ActiveAgent | ReviewAgent
 export type CodexAgentModel =
   | 'gpt-6-astra'
   | 'gpt-6.1-sol'
+  | 'gpt-6.2-sol'
   | 'gpt-6-sol'
   | 'gpt-6-luna'
   | 'gpt-5.6-sol'

@@ -108,7 +108,16 @@ export const AGENT_MODELS = {
     'claude-sonnet-5',
     'claude-fable-5',
   ],
-  codex: ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-luna', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'],
+  codex: [
+    'gpt-6.1-sol',
+    'gpt-6.2-sol',
+    'gpt-6-astra',
+    'gpt-6-luna',
+    'gpt-6-sol',
+    'gpt-5.6-sol',
+    'gpt-5.6-terra',
+    'gpt-5.6-luna',
+  ],
   opencode: [
     'zai-coding-plan/glm-5.3-flash',
     'zai-coding-plan/glm-5.3',
