@@ -94,6 +94,14 @@ claim_session=$(bash "$claim" new-session)
 bash "$claim" acquire --path "$claimed" --session "$claim_session" >/dev/null
 bash "$claim" acquire --path "$durably_claimed" --session "$claim_session" --durable >/dev/null
 
+# Local branches that no worktree holds: one already integrated, one with unmerged work.
+git -C "$repository" branch merged-local main
+git -C "$repository" checkout --quiet -b lone-unmerged
+printf '%s\n' lone > "$repository/lone.txt"
+git -C "$repository" add lone.txt
+git -C "$repository" commit --quiet -m lone
+git -C "$repository" checkout --quiet main
+
 dry_run=$(WORKTREE_SWEEP_WT="$test_root/bin/sweep-wt" WORKTREE_SWEEP_JQ="$(command -v jq)" \
   bash "$sweep" --days 0 "$test_root")
 
@@ -104,6 +112,23 @@ grep -F -- "kept"$'\t'"$claimed"$'\t'"reason=claimed" <<< "$dry_run" >/dev/null
 grep -F -- "kept"$'\t'"$durably_claimed"$'\t'"reason=claimed" <<< "$dry_run" >/dev/null
 grep -F -- "kept"$'\t'"$running"$'\t'"reason=active-process" <<< "$dry_run" >/dev/null
 grep -F -- "kept"$'\t'"$desktop_session"$'\t'"reason=desktop-session" <<< "$dry_run" >/dev/null
+grep -F -- "branch-ready"$'\t'"$repository"$'\t'"branch=merged-local" <<< "$dry_run" >/dev/null
+grep -F -- "branch-kept"$'\t'"$repository"$'\t'"branch=lone-unmerged"$'\t'"reason=not-integrated" <<< "$dry_run" >/dev/null
+grep -E -- 'branch=(main|integrated|unintegrated)([[:space:]]|$)' <<< "$dry_run" | grep -E -- '^branch-' >/dev/null && {
+  printf '%s\n' 'The sweep offered the default branch or a branch a worktree holds.' >&2
+  exit 1
+}
+# The default branch stays even when the primary checkout sits on another branch.
+git -C "$repository" checkout --quiet -b holder
+holder_run=$(WORKTREE_SWEEP_WT="$test_root/bin/sweep-wt" WORKTREE_SWEEP_JQ="$(command -v jq)" \
+  bash "$sweep" --days 0 "$test_root")
+git -C "$repository" checkout --quiet main
+git -C "$repository" branch --quiet -D holder
+grep -F -- "branch-ready"$'\t'"$repository"$'\t'"branch=merged-local" <<< "$holder_run" >/dev/null
+if grep -E -- '^branch-.*branch=main([[:space:]]|$)' <<< "$holder_run" >/dev/null; then
+  printf '%s\n' 'The sweep offered the default branch.' >&2
+  exit 1
+fi
 
 WORKTREE_SWEEP_WT="$test_root/bin/sweep-wt" WORKTREE_SWEEP_JQ="$(command -v jq)" \
   bash "$sweep" --apply --days 0 "$test_root" >/dev/null
@@ -118,6 +143,12 @@ kill "$running_pid"
 wait "$running_pid" 2>/dev/null || true
 running_pid=''
 test -d "$desktop_session"
+if git -C "$repository" show-ref --verify --quiet refs/heads/merged-local; then
+  printf '%s\n' 'The sweep kept an integrated branch.' >&2
+  exit 1
+fi
+git -C "$repository" show-ref --verify --quiet refs/heads/lone-unmerged
+git -C "$repository" show-ref --verify --quiet refs/heads/main
 git -C "$repository" show-ref --verify --quiet refs/heads/unintegrated
 if git -C "$repository" show-ref --verify --quiet refs/remotes/origin/unintegrated; then
   printf '%s\n' 'The sweep pushed an unintegrated branch.' >&2

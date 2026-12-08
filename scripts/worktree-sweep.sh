@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
+# Removes clean, integrated Git worktrees older than a number of days, and the
+# integrated local branches that no worktree has checked out.
+#
+# Usage: worktree-sweep.sh [--apply] [--days DAYS] [ROOT]
+#
+# A branch goes only when no worktree has it checked out, it is not the default
+# branch, it is old enough, and the same proof as for a worktree shows it
+# integrated. The ref is deleted against the exact commit that was checked, so a
+# branch that moved in between stays. Without --apply the script only reports:
+# `ready` names a worktree it would remove, and `branch-ready` a branch.
+# worktree-sweep.ps1 is the Windows twin and applies the same rules.
 
 set -uo pipefail
 
@@ -59,6 +70,8 @@ old_count=0
 ready_count=0
 removed_count=0
 kept_count=0
+branch_ready_count=0
+branch_removed_count=0
 error_count=0
 declare -A seen_repositories=()
 declare -A target_patch_ids=()
@@ -231,6 +244,95 @@ record_error() {
   ((error_count += 1))
 }
 
+# Lists every branch a worktree has checked out, the primary checkout and prunable
+# entries included, because git refuses to delete a branch that any entry names.
+checked_out_branches_for() {
+  local field
+  while IFS= read -r -d '' field; do
+    [[ $field == 'branch refs/heads/'* ]] && printf '%s\n' "${field#branch refs/heads/}"
+  done < <(git -C "$1" worktree list --porcelain -z 2>/dev/null)
+}
+
+# Names of the branches the sweep never deletes: the one the sweep compares
+# against, the one origin/HEAD names, the one origin reports as its default when
+# origin/HEAD is unset, and the usual names. A repository whose default is
+# `develop` or `trunk` stays safe even when its primary checkout sits elsewhere.
+default_branch_names_for() {
+  local repository=$1 target=$2 remote_head symref
+  printf '%s\n' main master
+  target=${target#refs/remotes/origin/}
+  target=${target#refs/heads/}
+  [[ -z $target ]] || printf '%s\n' "$target"
+  remote_head=$(git -C "$repository" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null || true)
+  if [[ -n $remote_head ]]; then
+    printf '%s\n' "${remote_head#refs/remotes/origin/}"
+  else
+    # Asking origin takes one request, and a failure only means no extra name.
+    symref=$(GIT_TERMINAL_PROMPT=0 timeout --signal=TERM --kill-after=5s 30s \
+      git -C "$repository" -c credential.interactive=never ls-remote --symref origin HEAD 2>/dev/null |
+      sed -n 's#^ref:[[:space:]]*refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$#\1#p' | head -n 1) || symref=''
+    [[ -z $symref ]] || printf '%s\n' "$symref"
+  fi
+}
+
+# Deletes integrated local branches that no worktree has checked out. The
+# worktree pass runs first, because `wt remove` can delete the branch itself and
+# a removal frees its branch for this pass. The default branch always stays.
+sweep_branches() {
+  local repository=$1 target=$2 slug=$3 common_git_dir name line ref head committed branch touched reflog written age
+  local -A checked_out=() protected=()
+  local -a lines=()
+
+  while IFS= read -r name; do checked_out[$name]=1; done < <(checked_out_branches_for "$repository")
+  while IFS= read -r name; do protected[$name]=1; done < <(default_branch_names_for "$repository" "$target")
+  common_git_dir=$(git -C "$repository" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return
+  mapfile -t lines < <(git -C "$repository" for-each-ref --format='%(refname)%09%(objectname)%09%(committerdate:unix)' refs/heads/)
+
+  for line in "${lines[@]}"; do
+    IFS=$'\t' read -r ref head committed <<< "$line"
+    [[ $ref == refs/heads/* && $head =~ ^[0-9a-f]{40}$ && $committed =~ ^[0-9]+$ ]] || continue
+    branch=${ref#refs/heads/}
+    [[ -z ${checked_out[$branch]+present} && -z ${protected[$branch]+present} ]] || continue
+    # A branch cut from main carries main's old commit date, so the age also
+    # counts from the last write to the branch's own reflog.
+    touched=$committed
+    reflog="$common_git_dir/logs/refs/heads/$branch"
+    if [[ -f $reflog ]]; then
+      written=$(stat -c %Y -- "$reflog" 2>/dev/null || printf '0\n')
+      ((written > touched)) && touched=$written
+    fi
+    age=$(((now - touched) / 86400))
+    ((age >= stale_days)) || continue
+    git check-ref-format "refs/heads/$branch" >/dev/null 2>&1 || continue
+
+    if ! is_integrated "$repository" "$head" "$target" && ! is_github_integrated "$repository" "$head" "$branch" "$slug"; then
+      printf 'branch-kept\t%s\tbranch=%s\treason=not-integrated\n' "$repository" "$branch"
+      continue
+    fi
+    ((branch_ready_count += 1))
+    if [[ $apply == false ]]; then
+      printf 'branch-ready\t%s\tbranch=%s\tage_days=%d\tstate=integrated\n' "$repository" "$branch" "$age"
+      continue
+    fi
+    # The proof above can take a while, and a person may have checked the branch
+    # out since. Read the checkouts again, right before the delete.
+    if checked_out_branches_for "$repository" | grep -Fxq -- "$branch"; then
+      printf 'branch-kept\t%s\tbranch=%s\treason=checked-out\n' "$repository" "$branch"
+      ((branch_ready_count -= 1))
+      continue
+    fi
+    # The expected old value makes git refuse when the branch moved after the proof.
+    if git -C "$repository" update-ref -d "refs/heads/$branch" "$head" 2>/dev/null; then
+      # update-ref leaves the branch's upstream settings behind.
+      git -C "$repository" config --remove-section "branch.$branch" >/dev/null 2>&1 || true
+      ((branch_removed_count += 1))
+      printf 'branch-removed\t%s\tbranch=%s\n' "$repository" "$branch"
+    else
+      record_error "$repository" "branch-delete-failed:$branch"
+    fi
+  done
+}
+
 inspect_repository() {
   local repository=$1 field path='' head='' branch='' locked=false primary=true
   local target created age status current_head removal i slug proof
@@ -263,7 +365,6 @@ inspect_repository() {
     esac
   done < <(git -C "$repository" worktree list --porcelain -z 2>/dev/null)
 
-  ((${#paths[@]})) || return
   # Local-only repositories have no remote integration evidence to refresh.
   if ! git -C "$repository" remote get-url origin >/dev/null 2>&1; then
     for path in "${paths[@]}"; do
@@ -399,6 +500,8 @@ inspect_repository() {
       [[ -n $removal ]] && printf '%s\n' "$removal" >&2
     fi
   done
+
+  sweep_branches "$repository" "$target" "$slug"
 }
 
 while IFS= read -r -d '' git_dir; do
@@ -413,7 +516,8 @@ done < <(
     \( -type d -name .git -print0 \)
 )
 
-printf 'summary\trepos=%d\tworktrees=%d\told=%d\tready=%d\tremoved=%d\tkept=%d\terrors=%d\n' \
-  "$repo_count" "$worktree_count" "$old_count" "$ready_count" "$removed_count" "$kept_count" "$error_count"
+printf 'summary\trepos=%d\tworktrees=%d\told=%d\tready=%d\tremoved=%d\tkept=%d\tbranches_ready=%d\tbranches_removed=%d\terrors=%d\n' \
+  "$repo_count" "$worktree_count" "$old_count" "$ready_count" "$removed_count" "$kept_count" \
+  "$branch_ready_count" "$branch_removed_count" "$error_count"
 
 ((error_count == 0))
