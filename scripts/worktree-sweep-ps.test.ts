@@ -197,6 +197,18 @@ git -C "$repository" worktree remove "$path" && git -C "$repository" branch -D "
     expect(git(repository, 'branch', '--list', 't3/finished')).toContain('t3/finished')
   })
 
+  it('never offers the default branch, even when the primary checkout sits on another branch', () => {
+    git(repository, 'checkout', '--quiet', '-b', 'holder')
+    try {
+      const { stdout } = run(['--days', '0', join(root, 'projects')])
+      expect(stdout).not.toContain('branch=main')
+      expect(stdout).toContain(`branch-ready\t${repository}\tbranch=feature/merged`)
+    } finally {
+      git(repository, 'checkout', '--quiet', 'main')
+      git(repository, 'branch', '-D', 'holder')
+    }
+  })
+
   it('removes only what the dry run named', () => {
     const { stdout, status } = run(['--apply', '--days', '0', join(root, 'projects')])
 

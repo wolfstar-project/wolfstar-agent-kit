@@ -511,6 +511,25 @@ function Invoke-RepositorySweep([string]$Repository, [bool]$Apply, [int]$StaleDa
   Invoke-BranchSweep $Repository $Apply $StaleDays $target $slug $commonGitDir
 }
 
+# Names of the branches the sweep never deletes: the one the sweep compares
+# against, the one origin/HEAD names, the one origin reports as its default when
+# origin/HEAD is unset, and the usual names. A repository whose default is
+# `develop` or `trunk` stays safe even when its primary checkout sits elsewhere.
+function Get-DefaultBranchNames([string]$Repository, [string]$Target) {
+  $names = [System.Collections.Generic.List[string]]::new()
+  foreach ($name in $script:DefaultBranchNames) { $names.Add($name) }
+  if ($Target) { $names.Add(($Target -replace '^refs/(remotes/origin|heads)/', '')) }
+  $remoteHead = Get-GitLine $Repository @('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD')
+  if ($remoteHead) {
+    $names.Add(($remoteHead -replace '^refs/remotes/origin/', ''))
+  } else {
+    # Asking origin takes one request, and a failure only means no extra name.
+    $remote = Invoke-Native -File 'git' -TimeoutSeconds 30 -Arguments @('-C', $Repository, 'ls-remote', '--symref', 'origin', 'HEAD')
+    if ($remote.ExitCode -eq 0 -and $remote.Stdout -match '(?m)^ref:\s+refs/heads/(\S+)\s+HEAD') { $names.Add($Matches[1]) }
+  }
+  return @($names)
+}
+
 # Deletes integrated local branches that no worktree has checked out. The
 # worktree pass runs first, because `wt remove` can delete the branch itself and
 # a removal frees its branch for this pass. The default branch always stays.
@@ -518,7 +537,7 @@ function Invoke-BranchSweep([string]$Repository, [bool]$Apply, [int]$StaleDays, 
   # Removal can free a branch, so read the checkouts again.
   $script:CheckedOut = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
   [void](Read-Worktrees $Repository)
-  $defaultBranch = $Target -replace '^refs/(remotes/origin|heads)/', ''
+  $protectedBranches = Get-DefaultBranchNames $Repository $Target
   $listed = Invoke-Git $Repository (@('for-each-ref', '--format=%(refname)%09%(objectname)%09%(committerdate:unix)') + $script:BranchPrefixes)
   if ($listed.ExitCode -ne 0) { return }
   foreach ($line in ($listed.Stdout -split "`n")) {
@@ -527,7 +546,7 @@ function Invoke-BranchSweep([string]$Repository, [bool]$Apply, [int]$StaleDays, 
     $branch = $fields[0].Substring(11); $head = $fields[1]
     if ($head -notmatch '^[0-9a-f]{40}$' -or $fields[2] -notmatch '^[0-9]+$') { continue }
     if ($script:CheckedOut.Contains($branch)) { continue }
-    if ($branch -ceq $defaultBranch -or $script:DefaultBranchNames -ccontains $branch) { continue }
+    if ($protectedBranches -ccontains $branch) { continue }
     # A branch cut from main carries main's old commit date, so the age also
     # counts from the last write to the branch's own reflog.
     $touched = [long]$fields[2]
