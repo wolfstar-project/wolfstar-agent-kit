@@ -1,15 +1,17 @@
 import type { LoggedFindingPickup } from './logged-finding-pickup.ts'
-import type { PackageReleaseCommand, PackageReleaseRequest } from './package-release.ts'
+import type { PackageReleaseCommand, PackageReleaseRequest, ReleaseNoteApproval } from './package-release.ts'
 import type { Result } from './result.ts'
 import type { ReviewApproval } from './review-approval.ts'
 import type { ReviewCancellation } from './review-cancel.ts'
+import type { ReviewCheckRerun } from './review-check-rerun.ts'
 import { Buffer } from 'node:buffer'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { H3 } from 'h3'
 import { loggedFindingPickup } from './logged-finding-pickup.ts'
-import { packageReleaseCommand, releaseRequest } from './package-release.ts'
+import { packageReleaseCommand, releaseNoteApproval, releaseRequest } from './package-release.ts'
 import { reviewApproval } from './review-approval.ts'
 import { reviewCancellation } from './review-cancel.ts'
+import { reviewCheckRerun } from './review-check-rerun.ts'
 
 /**
  * Events that change something this service acts on.
@@ -152,11 +154,19 @@ export interface WebhookAppOptions {
     actorLogin: (repository: string) => string | null
     apply: (request: ReviewCancellation & { requestId: string }) => void
   }
+  /** `appId` returns null where this service publishes no Review check run. */
+  reviewCheckRerun?: {
+    allowedAuthor: string
+    appId: (repository: string) => number | null
+    apply: (request: ReviewCheckRerun & { requestId: string }) => void
+  }
   packageRelease?: {
     allowedAuthor: string
     actorLogin: (repository: string) => string | null
     apply: (request: PackageReleaseRequest & { requestId: string }) => void
     command?: (command: PackageReleaseCommand) => void
+    /** Wolfstar ticked the apply control below a Release note draft. */
+    approveNote?: (request: ReleaseNoteApproval & { requestId: string }) => void
   }
   loggedFindingPickup?: {
     allowedAuthor: string
@@ -229,6 +239,15 @@ export function createWebhookApp(options: WebhookAppOptions): H3 {
       ) {
         options.packageRelease.apply({ ...release, requestId: delivery })
       }
+      const noteApproval = releaseNoteApproval(name, payload)
+      if (
+        noteApproval !== null &&
+        options.packageRelease?.approveNote !== undefined &&
+        noteApproval.requestedBy.toLowerCase() === options.packageRelease.allowedAuthor.toLowerCase() &&
+        options.packageRelease.actorLogin(hint.repository)?.toLowerCase() === noteApproval.commentAuthor.toLowerCase()
+      ) {
+        options.packageRelease.approveNote({ ...noteApproval, requestId: delivery })
+      }
       const pickup = loggedFindingPickup(name, payload)
       if (
         pickup !== null &&
@@ -259,6 +278,15 @@ export function createWebhookApp(options: WebhookAppOptions): H3 {
           cancellation.commentAuthor.toLowerCase()
       ) {
         options.reviewCancellation.apply({ ...cancellation, requestId: delivery })
+      }
+      const rerun = reviewCheckRerun(name, payload)
+      if (
+        rerun !== null &&
+        options.reviewCheckRerun !== undefined &&
+        rerun.requestedBy.toLowerCase() === options.reviewCheckRerun.allowedAuthor.toLowerCase() &&
+        options.reviewCheckRerun.appId(hint.repository) === rerun.appId
+      ) {
+        options.reviewCheckRerun.apply({ ...rerun, requestId: delivery })
       }
       options.logger.info(`Webhook: ${name} on ${hint.repository}.`)
       options.onHint(hint.repository, name)

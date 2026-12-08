@@ -230,6 +230,7 @@ describe('selection mode route', () => {
         listAgentTurns: () => [],
         listPaybackTasks: () => [],
         listPaybackRoutineRuns: () => [],
+        listPaybackSignals: () => [],
         pauseAgents: (at: string) => ({ _tag: 'Paused' as const, pausedAt: at }),
         recordAgentFeedback: () => ({ _tag: 'Rejected', reason: { _tag: 'ReviewRunNotFound' } }),
         requestRestart: (input) => ({

@@ -73,6 +73,7 @@ const agentControls = {
   listAgentTurns: () => [],
   listPaybackTasks: () => [],
   listPaybackRoutineRuns: () => [],
+  listPaybackSignals: () => [],
 }
 
 afterEach(() => vi.useRealTimers())
@@ -1763,51 +1764,60 @@ describe('dashboard HTTP app', () => {
     expect(cancellations).toEqual([])
   })
 
-  it('queues one review rerun from the dashboard', async () => {
-    const requests: unknown[] = []
-    const revisionId = 'a'.repeat(64)
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns: () => [],
-        requestReviewRerun(input) {
-          requests.push(input)
-          return { _tag: 'Queued', taskId: 'b'.repeat(64) }
+  it.each([undefined, 'c'.repeat(40)])(
+    'queues one review rerun from the dashboard with stopped head %s',
+    async (resumeStoppedHead) => {
+      const requests: unknown[] = []
+      const revisionId = 'a'.repeat(64)
+      const app = createAgentApp({
+        allowedOrigin,
+        dashboardPassword,
+        dashboardRoot,
+        now,
+        store: {
+          ...agentControls,
+          approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
+          approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
+          cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+          getDashboardSnapshot: () => dashboardSnapshot(),
+          listReviewRuns: () => [],
+          requestReviewRerun(input) {
+            requests.push(input)
+            return { _tag: 'Queued', taskId: 'b'.repeat(64) }
+          },
         },
-      },
-    })
+      })
 
-    const response = await app.request(`http://${allowedHost}/api/reviews/rerun`, {
-      method: 'POST',
-      headers: {
-        authorization: authorization,
-        'content-type': 'application/json',
-        host: allowedHost,
-        origin: allowedOrigin,
-      },
-      body: JSON.stringify({ repository: 'wolfstar-project/example', pullRequestNumber: 24, revisionId }),
-    })
+      const response = await app.request(`http://${allowedHost}/api/reviews/rerun`, {
+        method: 'POST',
+        headers: {
+          authorization: authorization,
+          'content-type': 'application/json',
+          host: allowedHost,
+          origin: allowedOrigin,
+        },
+        body: JSON.stringify({
+          repository: 'wolfstar-project/example',
+          pullRequestNumber: 24,
+          revisionId,
+          resumeStoppedHead,
+        }),
+      })
 
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ _tag: 'Queued', taskId: 'b'.repeat(64) })
-    expect(requests).toEqual([
-      expect.objectContaining({
-        repository: 'wolfstar-project/example',
-        pullRequestNumber: 24,
-        revisionId,
-        source: 'dashboard',
-        requestedBy: 'dashboard',
-      }),
-    ])
-  })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ _tag: 'Queued', taskId: 'b'.repeat(64) })
+      expect(requests).toEqual([
+        expect.objectContaining({
+          repository: 'wolfstar-project/example',
+          pullRequestNumber: 24,
+          revisionId,
+          ...(resumeStoppedHead === undefined ? {} : { resumeStoppedHead }),
+          source: 'dashboard',
+          requestedBy: 'dashboard',
+        }),
+      ])
+    },
+  )
 
   it('stops live updates before the store closes', async () => {
     vi.useFakeTimers()

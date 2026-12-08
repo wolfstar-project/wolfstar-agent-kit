@@ -1,7 +1,19 @@
-import type { PackageReleaseRecord, PackageReleaseState, PackageReleaseStore } from './package-release-store.ts'
+import type {
+  PackageReleaseRecord,
+  PackageReleaseState,
+  PackageReleaseStore,
+  ReleaseNote,
+  ReleaseNotePullRequest,
+} from './package-release-store.ts'
 import type { PackageReleaseOffer, PackageReleasePlan } from './package-release.ts'
 import type { RepositoryMapping } from './types.ts'
-import { PACKAGE_RELEASE_MARKER, renderManualMajorRelease, renderPackageRelease } from './package-release.ts'
+import { parseRateLimit } from './github-rate-limit.ts'
+import {
+  PACKAGE_RELEASE_MARKER,
+  RELEASE_NOTE_APPLY_LABEL,
+  renderManualMajorRelease,
+  renderPackageRelease,
+} from './package-release.ts'
 import { canReleasePackages } from './repository-policy.ts'
 import { automatedDisclosure } from './review-comment.ts'
 import { cleanLine } from './text.ts'
@@ -25,9 +37,62 @@ export interface PackageReleaseSource {
       state: Extract<PackageReleaseState, { _tag: 'Publishing' }>
     },
   ) => Promise<string | Extract<PackageReleaseState, { _tag: 'Blocked' }> | null>
+  /** Merged pull requests in the published range, read before the release completes. */
+  releaseNoteContext: (
+    record: PackageReleaseRecord & {
+      plan: Extract<PackageReleasePlan, { _tag: 'Available' }>
+      state: Extract<PackageReleaseState, { _tag: 'Publishing' }>
+    },
+  ) => Promise<ReleaseNotePullRequest[]>
+  /** Adds an approved draft above the release body once, and returns the release URL. */
+  applyReleaseNote: (input: { tag: string; text: string }) => Promise<string>
 }
 
-export function packageReleaseStatus(record: PackageReleaseRecord): string {
+/**
+ * Shows an Agent's draft as a quoted code block.
+ *
+ * The comment may use Wolfstar's token, so the draft must not render as his
+ * Markdown. A code block shows mentions, issue references, links, and HTML as
+ * plain text. Its fence is longer than any backtick run in the draft, so the
+ * draft cannot close it. Every line is quoted, so none can start a release
+ * control. Every line terminator becomes a newline first, because a multiline
+ * pattern also breaks on `\r` and U+2028. An escaped comment opener keeps the
+ * release marker unique.
+ */
+function quoteReleaseNote(text: string): string {
+  const lines = text
+    .replace(/\r\n?|[\u0085\u2028\u2029]/g, '\n')
+    .replace(/<!--/g, '&lt;!--')
+    .trim()
+    .split('\n')
+  const longestBackticks = Math.max(
+    0,
+    ...lines.flatMap((line) => [...line.matchAll(/`+/g)].map((run) => run[0].length)),
+  )
+  const fence = '`'.repeat(Math.max(3, longestBackticks + 1))
+  return [`${fence}markdown`, ...lines, fence].map((line) => (line.trim() === '' ? '>' : `> ${line}`)).join('\n')
+}
+
+function releaseNoteStatus(note: ReleaseNote | null): string {
+  if (note === null) return ''
+  switch (note.state._tag) {
+    case 'Queued':
+    case 'Running':
+      return '\n\nDrafting a release note.'
+    case 'Drafted':
+      return `\n\nRelease note draft for review. The GitHub release is unchanged.\n\n${quoteReleaseNote(note.state.text)}\n\n- [ ] ${RELEASE_NOTE_APPLY_LABEL}`
+    case 'Approved':
+      return `\n\nRelease note draft approved. Adding it to the GitHub release.\n\n${quoteReleaseNote(note.state.text)}\n\n- [x] ${RELEASE_NOTE_APPLY_LABEL}`
+    case 'Applied':
+      return `\n\nAdded this draft to the [GitHub release](${note.state.url}).\n\n${quoteReleaseNote(note.state.text)}`
+    case 'ApplyFailed':
+      return `\n\nCould not add this draft to the GitHub release: ${cleanLine(note.state.reason)}\nCopy it by hand if you still want it.\n\n${quoteReleaseNote(note.state.text)}`
+    case 'Failed':
+      return `\n\nNo release note draft: ${cleanLine(note.state.reason)}`
+  }
+}
+
+export function packageReleaseStatus(record: PackageReleaseRecord, note: ReleaseNote | null = null): string {
   if (record.state._tag === 'Available') return renderPackageRelease(record.plan)
   if (record.state._tag === 'AwaitingMerge') return renderPackageRelease(record.plan, true)
   const details: Record<Exclude<PackageReleaseState['_tag'], 'Available' | 'AwaitingMerge'>, string> = {
@@ -39,7 +104,7 @@ export function packageReleaseStatus(record: PackageReleaseRecord): string {
     Publishing: 'Waiting for GitHub Actions and npm publication.',
     Completed:
       record.state._tag === 'Completed'
-        ? `Published [${record.plan.packageName}@${record.plan.version}](${record.state.url}).`
+        ? `Published [${record.plan.packageName}@${record.plan.version}](${record.state.url}).${releaseNoteStatus(note)}`
         : '',
     Blocked: record.state._tag === 'Blocked' ? `Action required: ${record.state.reason}` : '',
   }
@@ -55,6 +120,8 @@ export async function reconcilePackageReleases(options: {
   mayPublish: () => boolean
   now: () => number
   signal: AbortSignal
+  /** Receives a failed comment write on a published release, which never stops the pass. */
+  logger: { error: (message: string) => void }
 }): Promise<{ _tag: 'Completed' } | { _tag: 'Paused' }> {
   const { repository, store, now, signal } = options
   if (!options.webhookReady || !canReleasePackages(repository)) return { _tag: 'Completed' }
@@ -79,7 +146,10 @@ export async function reconcilePackageReleases(options: {
     return { ...record, state, plan }
   }
   const report = async (record: PackageReleaseRecord): Promise<void> => {
-    const body = packageReleaseStatus(record)
+    const body = packageReleaseStatus(
+      record,
+      record.state._tag === 'Completed' ? store.getReleaseNote(record.repository, record.plan.version) : null,
+    )
     if (record.body === body) return
     assertLease()
     const commentId = await source.comment(record.pullRequestNumber, body, record.commentId)
@@ -133,10 +203,105 @@ export async function reconcilePackageReleases(options: {
         if (merged !== null) record = transition(record, merged)
       }
       if (record.state._tag === 'Publishing' && record.plan._tag === 'Available') {
-        const url = await source.publish({ ...record, plan: record.plan, state: record.state })
-        if (url !== null) record = transition(record, typeof url === 'string' ? { _tag: 'Completed', url } : url)
+        const publishing = { ...record, plan: record.plan, state: record.state }
+        const url = await source.publish(publishing)
+        if (typeof url === 'string') {
+          // The draft is optional. A failed read leaves it to the git range and
+          // never holds a published release. Pause and shutdown still stop the pass.
+          const pullRequests = await source.releaseNoteContext(publishing).then(
+            (entries) => ({ _tag: 'Available' as const, entries }),
+            (error: unknown) => {
+              if (error === paused || signal.aborted) throw error
+              return {
+                _tag: 'Unavailable' as const,
+                reason: cleanLine(error instanceof Error ? error.message : 'The pull request read failed.'),
+              }
+            },
+          )
+          record = transition(record, { _tag: 'Completed', url })
+          store.queueReleaseNote({
+            repository: record.repository,
+            pullRequestNumber: record.pullRequestNumber,
+            packageName: publishing.plan.packageName,
+            version: publishing.plan.version,
+            tag: publishing.state.tag,
+            previousTag: publishing.plan.previousTag,
+            sha: publishing.state.sha,
+            pullRequests,
+          })
+        } else if (url !== null) {
+          record = transition(record, url)
+        }
       }
-      await report(record)
+      const note =
+        record.state._tag === 'Completed' ? store.getReleaseNote(record.repository, record.plan.version) : null
+      if (note?.state._tag === 'Approved') {
+        // Wolfstar ticked the draft on this exact comment. A refused edit settles
+        // with its reason. Any other failure logs and retries next pass. Neither
+        // stops offers for this repository.
+        assertLease()
+        const approved = {
+          repository: record.repository,
+          version: record.plan.version,
+          number: record.pullRequestNumber,
+        }
+        await source.applyReleaseNote({ tag: note.tag, text: note.state.text }).then(
+          (url) => {
+            assertLease()
+            if (
+              !store.markReleaseNoteApplied(
+                { repository: approved.repository, version: approved.version, url },
+                fence,
+                now(),
+              )
+            )
+              throw new Error('The release note state changed.')
+          },
+          (error: unknown) => {
+            if (error === paused || signal.aborted) throw error
+            const reason = cleanLine(error instanceof Error ? error.message : String(error))
+            options.logger.error(
+              `${repository.github}#${approved.number}: the approved release note could not be added: ${reason}`,
+            )
+            // A refused edit fails the same way on every retry. GitHub sends rate
+            // limits as 403 or 429, and a 401 can clear after a token refresh.
+            const status =
+              typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
+                ? error.status
+                : null
+            if (
+              status !== null &&
+              status >= 400 &&
+              status < 500 &&
+              status !== 401 &&
+              status !== 429 &&
+              parseRateLimit(error) === null
+            ) {
+              assertLease()
+              store.failReleaseNoteApply(
+                { repository: approved.repository, version: approved.version, reason },
+                fence,
+                now(),
+              )
+            }
+          },
+        )
+      }
+      if (record.state._tag === 'Completed' && record.body.startsWith(packageReleaseStatus(record).trimEnd())) {
+        // The comment already announces the release, so only its draft line can
+        // change. A failed write logs and retries next pass, and never stops
+        // offers for this repository. A failed Published write still throws,
+        // so it stays a Service Incident until the announcement lands.
+        const completed = record
+        await report(completed).catch((error: unknown) => {
+          if (error === paused || signal.aborted) throw error
+          options.logger.error(
+            `${repository.github}#${completed.pullRequestNumber}: the published release comment could not change: ${error instanceof Error ? error.message : String(error)}`,
+          )
+        })
+      } else {
+        await report(record)
+      }
     }
     if (
       store

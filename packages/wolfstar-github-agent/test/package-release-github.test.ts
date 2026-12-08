@@ -62,6 +62,7 @@ it('stops a release comment retry when Pause arrives during authentication refre
   }
   const run = () =>
     reconcilePackageReleases({
+      logger: { error: () => undefined },
       repository: mapping,
       webhookReady: true,
       store,
@@ -132,6 +133,7 @@ it('stops the Octokit request when Pause arrives during credential acquisition',
   }
   try {
     const result = await reconcilePackageReleases({
+      logger: { error: () => undefined },
       repository: mapping,
       webhookReady: true,
       store,
@@ -573,6 +575,7 @@ it('keeps one manual release comment across restarts and replaces it when a patc
   const database = new DatabaseSync(':memory:')
   const run = () =>
     reconcilePackageReleases({
+      logger: { error: () => undefined },
       repository: mapping,
       webhookReady: true,
       mayPublish: () => true,
@@ -696,6 +699,7 @@ it.each(['failure', 'cancelled', 'timed_out'])(
     }
     const run = () =>
       reconcilePackageReleases({
+        logger: { error: () => undefined },
         webhookReady: true,
         repository: mapping,
         mayPublish: () => true,
@@ -776,6 +780,7 @@ it('recreates a deleted release comment so one pass still advances the record', 
     }),
   ).toBe(true)
   await reconcilePackageReleases({
+    logger: { error: () => undefined },
     webhookReady: true,
     repository: mapping,
     mayPublish: () => true,
@@ -898,6 +903,7 @@ it('releases a preselected pull request only after merge and passing default bra
   const store = createPackageReleaseStore(db)
   const run = () =>
     reconcilePackageReleases({
+      logger: { error: () => undefined },
       webhookReady: true,
       repository: mapping,
       mayPublish: () => true,
@@ -982,4 +988,125 @@ it('writes a maintained repository release with the user credential even when th
     { method: 'POST', path: '/repos/nuxt-modules/example/issues/24/comments', authorization: 'token user-token' },
   ])
   expect(appTokens.getToken).not.toHaveBeenCalled()
+})
+
+it('reads merged pull requests named in the published range for the release note draft', async () => {
+  const tokens = {
+    getToken: async () => ({ _tag: 'Ok' as const, value: { token: 'test', expiresAt: '2099-01-01' } }),
+    invalidate: () => {},
+  }
+  const paths: string[] = []
+  const commit = (message: string) => ({ sha: 'c'.repeat(40), commit: { message } })
+  const pulls: Record<string, unknown> = {
+    20: {
+      number: 20,
+      title: 'fix: handle input',
+      body: `Handles empty input.${'x'.repeat(5000)}`,
+      merged_at: '2026-11-17T00:00:00Z',
+    },
+    21: { number: 21, title: 'perf: cache reads', body: null, merged_at: '2026-11-17T00:00:00Z' },
+    23: { number: 23, title: 'chore(release): prepare v1.0.1', body: 'Release.', merged_at: '2026-11-17T00:00:00Z' },
+  }
+  const source = createPackageReleaseSource({
+    repository: mapping,
+    actors: { repository: { login: 'wolfstar-github-agent[bot]', tokens }, user: { login: 'unused', tokens } },
+    template: async () => '',
+    assertLease: () => {},
+    review: () => ({ _tag: 'None' }),
+    signal: new AbortController().signal,
+    now: () => new Date(),
+    createClient: (clientOptions) =>
+      new Octokit({
+        ...clientOptions,
+        retry: { enabled: false },
+        throttle: { enabled: false },
+        request: {
+          fetch: async (input: string | URL | Request, init?: RequestInit) => {
+            const path = new URL(new Request(input, init).url).pathname
+            paths.push(path)
+            if (path.endsWith(`/compare/v1.0.0...${'d'.repeat(40)}`))
+              return Response.json({
+                commits: [
+                  commit('fix: handle input (#20)\n\nBody'),
+                  commit('perf: cache reads (#21)'),
+                  commit('docs: typo'),
+                  commit('fix: see issue (#22)'),
+                  commit('chore(release): prepare v1.0.1 (#23)'),
+                ],
+              })
+            const number = /\/pulls\/(\d+)$/.exec(path)?.[1]
+            if (number !== undefined)
+              return number in pulls
+                ? Response.json(pulls[number])
+                : Response.json({ message: 'Not Found' }, { status: 404 })
+            throw new Error(`Unexpected request ${path}`)
+          },
+        },
+      }),
+  })
+  const pullRequests = await source.releaseNoteContext({
+    ...record,
+    state: { _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) },
+  })
+  expect(pullRequests.map((pull) => pull.number)).toEqual([20, 21])
+  expect(pullRequests[0]?.body).toHaveLength(4000)
+  expect(pullRequests[1]).toEqual({ number: 21, title: 'perf: cache reads', body: '' })
+})
+
+it('adds an approved draft above the generated release notes once', async () => {
+  const tokens = {
+    getToken: async () => ({ _tag: 'Ok' as const, value: { token: 'test', expiresAt: '2099-01-01' } }),
+    invalidate: () => {},
+  }
+  let body = '### Bug Fixes\n\n- handle input'
+  const writes: Array<{ path: string; body: unknown }> = []
+  const source = createPackageReleaseSource({
+    repository: mapping,
+    actors: { repository: { login: 'wolfstar-github-agent[bot]', tokens }, user: { login: 'unused', tokens } },
+    template: async () => '',
+    assertLease: () => {},
+    review: () => ({ _tag: 'None' }),
+    signal: new AbortController().signal,
+    now: () => new Date(),
+    createClient: (clientOptions) =>
+      new Octokit({
+        ...clientOptions,
+        retry: { enabled: false },
+        throttle: { enabled: false },
+        request: {
+          fetch: async (input: string | URL | Request, init?: RequestInit) => {
+            const request = new Request(input, init)
+            const path = new URL(request.url).pathname
+            if (request.method === 'GET' && path.endsWith('/releases/tags/v1.0.1'))
+              return Response.json({
+                id: 7,
+                body,
+                html_url: 'https://github.com/wolfstar-project/example/releases/tag/v1.0.1',
+                draft: false,
+                prerelease: false,
+              })
+            if (request.method === 'PATCH' && path.endsWith('/releases/7')) {
+              const update = (await request.json()) as { body: string }
+              writes.push({ path, body: update.body })
+              body = update.body
+              return Response.json({ id: 7 })
+            }
+            throw new Error(`Unexpected request ${request.method} ${path}`)
+          },
+        },
+      }),
+  })
+  expect(await source.applyReleaseNote({ tag: 'v1.0.1', text: 'Empty input no longer throws.' })).toBe(
+    'https://github.com/wolfstar-project/example/releases/tag/v1.0.1',
+  )
+  expect(await source.applyReleaseNote({ tag: 'v1.0.1', text: 'Empty input no longer throws.' })).toBe(
+    'https://github.com/wolfstar-project/example/releases/tag/v1.0.1',
+  )
+  expect(writes).toHaveLength(1)
+  expect(
+    body.startsWith(
+      'Empty input no longer throws.\n\n> Release notes prepared by [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit).',
+    ),
+  ).toBe(true)
+  expect(body.endsWith('### Bug Fixes\n\n- handle input')).toBe(true)
 })

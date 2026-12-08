@@ -19,7 +19,12 @@ export function agentActorLogin(appSlug: string | undefined): string {
 
 /** Show advice without implying that a Logged finding requires Repair. */
 export function reviewFindingFollowUp(finding: Extract<ReviewFinding, { _tag: 'Logged' }>): string {
-  const action = finding.nextAction === undefined ? '' : cleanText(finding.nextAction).replaceAll(/\s+/g, ' ')
+  const action =
+    finding.nextAction === undefined
+      ? ''
+      : cleanText(finding.nextAction)
+          .replaceAll(/\s+/g, ' ')
+          .replace(/^(?:optional follow-up[.:]\s*)+/i, '')
   return action === '' ? 'Optional follow-up.' : `Optional follow-up: ${action}`
 }
 

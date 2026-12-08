@@ -4,6 +4,7 @@ import type { Result } from './result.ts'
 import type { BaselineRepairQueueResult, JournalStore, ReviewGateRefresh } from './store.ts'
 import type { RepositoryMapping, ReviewGates, ReviewOutcomeName } from './types.ts'
 import { createHash } from 'node:crypto'
+import { reviewVerdictLabel } from './agent-label.ts'
 import { ciGatePendingMessage, readCiGate } from './ci-gate-pending.ts'
 import { hasHeadCiFinding, headCiFinding } from './head-ci-finding.ts'
 import { refreshControllerGates, repairPreflight, reviewOutcome, terminalComment } from './item-agent.ts'
@@ -165,6 +166,7 @@ export async function refreshReviewGates(
       review.mergeRisk?.combined,
       review.repository,
       commands,
+      mapping.ownership,
     )
     // A red default branch holds this review PENDING until someone repairs
     // it. No review lease exists here, so this is the only place that can
@@ -240,10 +242,15 @@ export async function refreshReviewGates(
         return err(
           `${review.repository}#${review.pullRequestNumber}: The Review authority changed before its label write.`,
         )
-      const stamped = await options.github.stampAgentLabel(mapping, review.pullRequestNumber, outcome, signal, () =>
-        hasCurrentRefreshAuthority(options, review)
-          ? ok(undefined)
-          : err('The Review authority changed before its label write.'),
+      const stamped = await options.github.stampAgentLabel(
+        mapping,
+        review.pullRequestNumber,
+        reviewVerdictLabel(outcome),
+        signal,
+        () =>
+          hasCurrentRefreshAuthority(options, review)
+            ? ok(undefined)
+            : err('The Review authority changed before its label write.'),
       )
       if (stamped._tag === 'Err') return err(`${review.repository}#${review.pullRequestNumber}: ${stamped.error}`)
       const unsettled = [gates.merge, gates.ci].find((gate) => gate._tag !== 'Passed')

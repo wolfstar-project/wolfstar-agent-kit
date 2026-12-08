@@ -60,6 +60,20 @@ describe('agent selection parsing', () => {
     })
   })
 
+  it('accepts GPT 6.2 Sol from Codex', () => {
+    const parsed = parseAgentSelection({
+      _tag: 'Pinned',
+      provider: 'codex',
+      model: 'gpt-6.2-sol',
+      reasoningEffort: 'high',
+    })
+
+    expect(parsed).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Pinned', provider: 'codex', model: 'gpt-6.2-sol', reasoningEffort: 'high' },
+    })
+  })
+
   it('accepts GLM 5.3 Flash from OpenCode Go', () => {
     const parsed = parseAgentSelection({
       _tag: 'Pinned',

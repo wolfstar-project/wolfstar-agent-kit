@@ -4,19 +4,19 @@ Local service for Wolfstar's selected [GitHub](https://github.com) repositories.
 
 Current:
 
-- GitHub App repository discovery with strict local checkout checks
+- finds repositories from the GitHub App installation and checks their local Git checkouts
 - [SQLite](https://sqlite.org) state and review history
-- saved review results, findings, checks, and exact GitHub comments
-- outside contributor issue approvals tied to the current issue state
+- review history with findings, check results, and GitHub comments
+- approval for outside contributors' issues applies to the current version of the issue
 - review and fix approvals tied to the current head commit
 - approved issue work resumes the triage agent session and opens a pull request ready for review
 - completed issue triage posts one self identified comment and updates it on reruns
-- read only Review, followed by a fresh Repair Agent with every material finding
-- fresh Review of every published Repair head SHA
+- read-only Review, followed by a fresh Repair Agent that receives every finding it must fix
+- a new Review after each push from Repair
 - separate Baseline repair pull requests when default branch CI fails
 - fixed cutoff date for old issues
 - bounded GitHub polling with retry backoff
-- optional GitHub webhooks on their own port, which hint a reconciliation instead of carrying state
+- optional GitHub webhooks on a separate port request a fresh read from GitHub
 - authenticated [H3](https://h3.dev) and [srvx](https://srvx.h3.dev) dashboard
 - safe merge conflict commits and pushes
 - two agent providers: [Codex](https://developers.openai.com/codex/sdk/) and [opencode](https://opencode.ai). Set `agent.provider` to `codex` or `opencode`
@@ -27,12 +27,12 @@ Current:
 - `Automatic` Agent selection picks the provider with capacity left, and keeps a reserve of each published window for your own terminal
 - opencode answers on the GLM Coding Plan with `zai-coding-plan/glm-5.3-flash`, and the service reads that plan's live quota
 - one global limit of three active agents across reviews, issue work, and pull request fixes
-- durable dashboard cancellation for active and queued tasks
+- cancel running or queued Tasks from the dashboard
 - read-only public issue watches outside the GitHub App installation
 - conflict fixes push only when the pull request head commit still matches
 - repair commits push only when the approved head commit still matches
 
-Still to build: Claude reviews, PR conformance, and deployment ownership.
+Still to build: Claude reviews, pull request conformance, and deployment ownership.
 
 ## Run
 
@@ -118,7 +118,7 @@ server:
 
 Open `/sessions` at the public address, or select Sessions from the Board.
 Public terminals use the public browser session and run on Hogwild.
-The proxy must forward terminal HTTP and WebSocket paths with the trusted ingress headers.
+The proxy must forward terminal HTTP and [WebSocket](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket) paths with the trusted ingress headers.
 Desktop session routes and pull request diffs remain private.
 Terminal diffs show only the authenticated Agent session's Worktree.
 
@@ -173,8 +173,10 @@ Only owned repositories and writable head branches accept change requests.
 Pause, Dismissal, Stop Review, and write controls still apply.
 The canonical comment of a finished Review ends with the commands that pull request accepts.
 
-Pull request triage uses `wolfstar-agent-review-required` or `wolfstar-agent-review-skipped`.
-The final Review replaces that route with one outcome label: `ready`, `pending`, or `blocked`.
+A skipped pull request carries `wolfstar-agent-review-skipped`.
+A fresh Review removes the verdict label of earlier heads. When it finishes, it stamps `ready` or `blocked`.
+A Review that waits on CI writes no label. `pending` marks only a Review that waits on a Baseline repair.
+Review and Repair write no `wolfstar-agent-running` label. The canonical comment says that they run.
 The canonical comment lists every Review gate and the next action.
 After GitHub merges or closes the pull request, the comment records that state and Agent labels clear.
 
@@ -187,9 +189,9 @@ History stores each completed Review duration and Agent provider token usage. Ol
 
 If default branch CI already fails, Repair leaves the reviewed pull request unchanged. One Baseline repair Agent fixes that exact default branch commit in a separate pull request.
 
-Each Worker runs like a normal local agent session inside its own Git worktree. The controller creates each worktree from its mapped checkout with `wt`, so the global Worktrunk path template applies. Workers inherit the global agent context, installed skills, environment, provider login, and authenticated `gh` client. They may read past GitHub issues and pull requests. The controller still owns comments and pushes.
+Each Agent runs in its own Git worktree. The Service uses `wt` to create the worktree from the repository's configured checkout. Each Agent inherits the Agent instructions, installed Skills, environment, provider login, and authenticated `gh` client. Agents can read past GitHub issues and pull requests. The Service posts comments and pushes commits.
 
-Switching the Agent provider starts new sessions. A saved session belongs to the provider that created it, so no Worker resumes a session from the other provider.
+Switching the Agent provider starts new sessions. Only the provider that created a saved session can resume it.
 
 `agent.provider` names the Agent provider the service starts with. A switch from the dashboard or the tray overrides it and survives a restart.
 
@@ -535,6 +537,19 @@ If version changes already merged, it uses that checked commit directly.
 The existing tag workflow builds and publishes. The controller verifies the workflow, [npm](https://npmjs.com) versions, and GitHub release.
 Progress and failures stay in the release comment. Retries retain the original version.
 
+After the GitHub release publishes, an Agent writes a Release note draft for it.
+The Agent follows the installed Brundlefly `release-notes` Skill.
+It reads the exact range between the two tags and the merged pull requests that the commits name.
+If that pull request read fails, the Agent drafts from the tag range alone. The release still completes.
+The draft appears as a quoted code block in the release comment, with one checkbox below it.
+Tick **Add this draft to the GitHub release** to add it above the generated changelog. Nothing changes until you tick it.
+The tick binds to that exact comment. Only a signed webhook from the authenticated Wolfstar account counts.
+The release body gets the draft, a disclosure line, and a hidden marker, so a retry adds nothing.
+If GitHub refuses the edit, the comment shows the reason and the Service stops retrying it.
+A draft with an angle bracket or a code fence is refused and drafted again, so it cannot hide the disclosure.
+A Service restart waits for a running draft to finish.
+A failed draft retries up to three times. The comment then states the failure, and the release stays published.
+
 The first adapter supports one jointly versioned npm package group per repository.
 List every synchronized JSON version file. Public package manifests must appear in `version_files`.
 It does not execute the repository's release script or arbitrary shell commands.
@@ -644,12 +659,27 @@ The controller counts the numbers from Routine runs, Review runs, and shadow wor
 The Agent receives those numbers as Service evidence. It never reads the live database.
 Each trial reports the last 7 days and the trial to date. The `daily-checkin` trial also reports the days before it started.
 Each rule reads met, not met, needs Wolfstar, or not measurable yet. A rule that needs a person's judgement stays with Wolfstar.
-The suggested verdict is Keep, Kill, or Continue. It recommends; Wolfstar decides.
+The suggested verdict is Keep, Kill, Continue, or Revise. It recommends; Wolfstar decides.
+A measurement trial is never killed. If it ends under its keep rule, it reads Revise and names what needs work.
 A trial that waits for its first shadow event reports that it has not started, never a zero share.
 Discussion route issues appear as links without titles, because a mapped repository can be private and the run log is public.
 
 The Routine proposes no change and requests no issue. It discards any Candidate the Agent returns.
 Enable it with `mode: report` only after Hogwild runs a controller that defines it. An older controller rejects the unknown name.
+
+## Weekly ready-digest
+
+The `ready-digest` Routine comments every Monday on its run log issue.
+It lists each open pull request whose current head has a READY Review and passing CI, oldest READY first.
+Each line gives the repository, number, title, and days since READY.
+The controller reads its own Review records. It starts no Agent turn and reads nothing from GitHub.
+A repository that GitHub does not report as public shows no title, because the run log is public.
+References and titles sit in code spans, so the ready digest adds no timeline event to a pull request and notifies nobody.
+
+Only `wolfstar-project/wolfstar-agent-kit` may enable it. Enable it with `mode: report` only after Hogwild runs a controller that defines it.
+
+The `ready-digest` trial reads the same records at each weekly run. It counts open pull requests READY with passing CI for more than 3 days, and the age of the oldest.
+Its keep rule compares that count with the first run, recorded in `src/trials.ts`.
 
 ## Weekly performance review
 

@@ -16,7 +16,7 @@ import { getRoutine } from '../src/routines/index.ts'
 import { openJournalStore } from '../src/store.ts'
 import { collectRoutineGitHubEvidence } from '../src/worker-github-evidence.ts'
 import { createWorkerTaskScheduler } from '../src/worker-task-scheduler.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { issueItem, repositoryMapping } from './fixtures.ts'
 
 const routineScanPrompt = (input: RoutineScanInput) => getRoutine(input.name).scanPrompt(input)
 
@@ -67,6 +67,7 @@ function workerFor(
   runtime?: AgentRuntimeSource,
 ) {
   return createRoutineScanWorker({
+    github: { getIssue: async (_repository, number) => ok(issueItem({ number })) },
     serviceEvidence: store,
     writeCheckinEvidence: async (input) => {
       writtenEvidence?.push(input)
@@ -138,6 +139,7 @@ describe('building the scan prompt', () => {
           capture,
         )
         const worker = createRoutineScanWorker({
+          github: { getIssue: async (_repository, number) => ok(issueItem({ number })) },
           now,
           store,
           logger: { error: () => undefined, info: () => undefined },
@@ -1427,9 +1429,12 @@ describe('trial report scan', () => {
   })
 
   it('refuses a scan outside the kit before reading any evidence', () => {
-    expect(getRoutine('trial-report').prepare('wolfstar-project/example', { listAgentFeedback: () => [] })._tag).toBe(
-      'Err',
-    )
+    expect(
+      getRoutine('trial-report').prepare('wolfstar-project/example', {
+        listAgentFeedback: () => [],
+        listImplicitSignals: () => [],
+      })._tag,
+    ).toBe('Err')
   })
 
   it('refuses an answer without a report', () => {
@@ -1529,6 +1534,7 @@ describe('running a daily check-in only when the site changed', () => {
     capture: { prompts: string[]; requests: AgentTurnRequest[]; prepared: number },
   ) {
     return createRoutineScanWorker({
+      github: { getIssue: async (_repository, number) => ok(issueItem({ number })) },
       writeCheckinEvidence: async () => undefined,
       githubEvidence: { collect },
       logger: { error: () => undefined, info: () => undefined },

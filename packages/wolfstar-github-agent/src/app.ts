@@ -77,6 +77,7 @@ export interface AgentAppOptions {
     | 'getStats'
     | 'listAgentTurns'
     | 'listPaybackRoutineRuns'
+    | 'listPaybackSignals'
     | 'listPaybackTasks'
     | 'listReviewRuns'
     | 'listWorkflowEvents'
@@ -313,6 +314,7 @@ interface ReviewRerunRequest {
   repository: string
   pullRequestNumber: number
   revisionId: string
+  resumeStoppedHead?: string
 }
 
 function cancelTaskRequest(value: unknown): CancelTaskRequest | undefined {
@@ -327,7 +329,18 @@ function reviewRerunRequest(value: unknown): ReviewRerunRequest | undefined {
   if (typeof body.repository !== 'string' || !/^[^/]+\/[^/]+$/.test(body.repository)) return undefined
   if (!Number.isSafeInteger(body.pullRequestNumber) || (body.pullRequestNumber as number) < 1) return undefined
   if (typeof body.revisionId !== 'string' || !/^[a-f\d]{64}$/.test(body.revisionId)) return undefined
-  return body as unknown as ReviewRerunRequest
+  const resumeStoppedHead = body.resumeStoppedHead
+  if (
+    resumeStoppedHead !== undefined &&
+    (typeof resumeStoppedHead !== 'string' || !/^[a-f\d]{40}$/.test(resumeStoppedHead))
+  )
+    return undefined
+  return {
+    repository: body.repository,
+    pullRequestNumber: body.pullRequestNumber as number,
+    revisionId: body.revisionId,
+    ...(resumeStoppedHead === undefined ? {} : { resumeStoppedHead }),
+  }
 }
 
 function stopReviewRequest(
@@ -1000,6 +1013,7 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       turns: options.store.listAgentTurns(range.value),
       tasks: options.store.listPaybackTasks(range.value),
       routineRuns: options.store.listPaybackRoutineRuns(range.value),
+      signals: options.store.listPaybackSignals(range.value),
       pricing: options.paybackPricing ?? { rates: {}, ratesCheckedOn: null, hourlyValue: null },
     })
   })

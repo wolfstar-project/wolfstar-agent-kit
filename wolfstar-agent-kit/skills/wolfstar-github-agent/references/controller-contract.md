@@ -15,8 +15,10 @@ If every changed path is prose, reuse the stored decision for the same head comm
 Classification skips only clearly judgment-free prose, formatting, or comment-only changes, and a skip needs confidence at or above 0.7. Uncertainty or failure requires Review.
 Store the decision source in the reason. A stored reason starts with `rule: ` or `model: `.
 Stamp `wolfstar-agent-review-skipped` when Review is skipped.
-Stamp `wolfstar-agent-review-required` when Pull request triage requires Review.
-Replace that route label with exactly one Review outcome label when Review finishes.
+Write no label when Pull request triage requires Review. The canonical comment says that Review runs.
+When a fresh Review starts, remove the verdict and route labels of earlier heads.
+When Review finishes, stamp `wolfstar-agent-ready` or `wolfstar-agent-blocked`. A `PENDING` outcome writes no label. Stamp `wolfstar-agent-pending` only while Review waits on a Baseline repair.
+Never stamp `wolfstar-agent-running` for Review or Repair. Their canonical comment reports that work.
 
 Treat `wolfstar-agent-review` as a manual override that always requires adversarial Review for the exact current head commit. For an outside contributor, create one fixed, self-identified instruction comment. Name the exact head commit. Require `wolfstar-agent-review` before review.
 If signed webhooks are ready, offer `Review and repair` in the paused comment.
@@ -258,11 +260,12 @@ Record duration and Agent provider token usage for every completed Review run. S
 Carry Approval to the exact commit published by that approved repair. Do not carry it to any other new head commit.
 
 Publish each completed App-authenticated Review as a native GitHub `COMMENT` review.
+Show Logged findings as expandable optional follow-ups in the review entry.
 Link it to the canonical comment so the bot appears in GitHub's Reviewers sidebar.
 Reuse one native review per head commit. Update it when Review runs again.
 Never submit it through Wolfstar's user token.
 
-When a pull request review starts, create its single marked bot comment. Edit it in place as phases change. Never add separate progress comments.
+When a pull request review starts, create its single marked bot comment. Edit it in place when Review or Repair starts and when it finishes. Keep it steady between them, and show live progress in the Dashboard. While a new head is reviewed, name the outcome of the last Review of an earlier head. Never add separate progress comments.
 
 Treat GitHub as the durable workflow record. Publish each Review gate, the next action, and the exact head and base commits.
 
@@ -275,6 +278,15 @@ Before trusting a locally inferred close, read that exact pull request from GitH
 Treat trusted marked comments as status only. Complete queued Review only when stored Review evidence matches the current head commit, target branch, and repository policy. If Wolfstar requests a rerun, dispatch fresh Review. Use local Task ownership to decide whether an Agent still runs.
 
 Allow Wolfstar to rerun the current head commit from the dashboard or with the exact pull request comment `@wolfstar-agent rerun`. The App bot's own logins and the slash form `/wolfstar-agent rerun` also queue it, because GitHub's mention picker does not offer regular GitHub App bots the way it offers `@claude` or `@coderabbitai`; `@wolfstar-agent` is an Organization that authenticates nothing and exists as the summon handle. Reject GitHub rerun commands from every other author. Store the command identity before queueing work. Repeated polls must not queue it twice.
+
+Treat Wolfstar's Re-run click on the `wolfstar-agent-kit / Review` check run as the same rerun request.
+GitHub cannot request a review from a regular App bot, so this click replaces a reviewer request.
+Accept it only from a signed `check_run.rerequested` delivery.
+Require Wolfstar as the sender, this App's id, and the exact check run name.
+Queue Review only for an open pull request whose stored head is the clicked commit.
+If the head has moved, queue nothing.
+Use the delivery id as the request identity, so a redelivery never queues twice.
+Polling cannot recover a missed click. Redeliver it from the App's webhook log.
 
 If GitHub closes the pull request unmerged, revoke its running task. Stop the agent within five seconds.
 
@@ -346,6 +358,15 @@ This release authority does not permit merging unrelated pull requests.
 Publish a tag through the controller, then verify the existing GitHub Actions workflow and npm version.
 Keep progress in one self-identified release comment. Resume the same version after failures.
 Workers gain no GitHub or npm publication authority.
+After publication, queue one Release note draft for that version. Draft it in a fresh Agent turn from the exact tag range.
+The Agent holds no GitHub write credential. The controller reads only its answer.
+If the pull request read fails, draft from the tag range alone. Never hold a published release for a draft.
+Show the draft as a quoted code block in the release comment, so it renders no mention or reference.
+Add a draft to the GitHub release only after Wolfstar ticks its apply control on that exact comment.
+Use the release credential. Prepend the draft once, with its disclosure and marker, and keep the generated changelog.
+A failed draft or a failed edit never blocks, reopens, or stops the published release.
+Settle an edit that GitHub refuses with a 4xx. Retry 401, rate limits, and other failures.
+Refuse a draft with an angle bracket or a code fence. Count a running draft before a Service restart.
 
 Read the package README in the Service checkout for repository setup and adapter limits.
 Do not enable this adapter for custom version generators or non-npm publishing destinations.

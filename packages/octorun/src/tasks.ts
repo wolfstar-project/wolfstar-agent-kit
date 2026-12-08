@@ -43,7 +43,7 @@ export function createKitTaskTypes(): TaskType[] {
           repository: context.event.repository.fullName,
           number: context.event.target.number,
           namespace: 'change-summary',
-          body: `🤖 Octorun change summary written by an agent.\n\n${summary.text}`,
+          body: `🤖 An Octorun agent wrote this summary.\n\n${summary.text}`,
         })
         return result._tag === 'Err'
           ? { _tag: 'Failed', error: result.error }

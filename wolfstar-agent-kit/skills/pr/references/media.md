@@ -1,6 +1,6 @@
 # Pull request media
 
-A visible change carries its screenshots in the pull request description, in a `### 🖼️ Screenshots` section. Hand-check results go in the Agent comment instead; see `pr` Step 5.
+A visible change carries its screenshots in the pull request description, in a `### 🖼️ Screenshots` section. Hand-check results go in the Agent comment instead; see [verification comments](../SKILL.md#verification-comments).
 
 A screenshot only counts once the pull request page shows it. A file saved in a thread, a project folder, `/tmp`, or a local path in the body is not evidence: the reviewer sees a broken image or a sentence about one. Never write "screenshots are in the thread" in place of the image.
 

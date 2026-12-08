@@ -29,6 +29,6 @@ const rows = computed(() => snapshot.value.githubRateLimits.map((hold) => github
       </li>
     </ul>
     <p v-else-if="snapshot.generatedAt.length === 0" class="mt-2 text-sm text-muted">Checking GitHub rate limits.</p>
-    <p v-else class="mt-2 text-sm text-muted">No controller GitHub requests paused.</p>
+    <p v-else class="mt-2 text-sm text-muted">The Service has no paused GitHub requests.</p>
   </section>
 </template>
