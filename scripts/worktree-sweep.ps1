@@ -18,11 +18,12 @@
 #   (node_modules, .nuxt, .output) nor a byte for byte copy of the same path in
 #   the primary checkout, such as an .env that Worktrunk seeded.
 #
-# It also deletes T3 Code's leftover local branches (`t3/*` and `t3code/*`).
-# T3 Code removes a worktree but keeps its branch, so they pile up. A branch goes
-# only when no worktree has it checked out, it is old enough, and the same proof
-# as for a worktree shows it integrated. The ref is deleted against the exact
-# commit that was checked, so a branch that moved in between stays.
+# It also deletes leftover local branches, whatever their name. T3 Code removes a
+# worktree but keeps its branch, and a merged pull request leaves its branch
+# behind, so they pile up. A branch goes only when no worktree has it checked out,
+# it is not the default branch, it is old enough, and the same proof as for a
+# worktree shows it integrated. The ref is deleted against the exact commit that
+# was checked, so a branch that moved in between stays.
 #
 # Without --apply the script only reports. `ready` names a worktree it would
 # remove, and `branch-ready` a branch.
@@ -33,7 +34,8 @@ $ErrorActionPreference = 'Stop'
 $script:RegenerableIgnored = @('node_modules', '.nuxt', '.output')
 $script:PrunedDirectories = @('node_modules', 'vendor', '.cache', '.local')
 $script:CopyLimit = 500
-$script:BranchPrefixes = @('refs/heads/t3/', 'refs/heads/t3code/')
+$script:BranchPrefixes = @('refs/heads/')
+$script:DefaultBranchNames = @('main', 'master')
 $script:Counts = $null
 $script:LogPath = $null
 $script:Now = 0
@@ -509,13 +511,14 @@ function Invoke-RepositorySweep([string]$Repository, [bool]$Apply, [int]$StaleDa
   Invoke-BranchSweep $Repository $Apply $StaleDays $target $slug $commonGitDir
 }
 
-# Deletes integrated T3 Code branches that no worktree has checked out. The
+# Deletes integrated local branches that no worktree has checked out. The
 # worktree pass runs first, because `wt remove` can delete the branch itself and
-# a removal frees its branch for this pass.
+# a removal frees its branch for this pass. The default branch always stays.
 function Invoke-BranchSweep([string]$Repository, [bool]$Apply, [int]$StaleDays, [string]$Target, [string]$Slug, [string]$CommonGitDir) {
   # Removal can free a branch, so read the checkouts again.
   $script:CheckedOut = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
   [void](Read-Worktrees $Repository)
+  $defaultBranch = $Target -replace '^refs/(remotes/origin|heads)/', ''
   $listed = Invoke-Git $Repository (@('for-each-ref', '--format=%(refname)%09%(objectname)%09%(committerdate:unix)') + $script:BranchPrefixes)
   if ($listed.ExitCode -ne 0) { return }
   foreach ($line in ($listed.Stdout -split "`n")) {
@@ -524,6 +527,7 @@ function Invoke-BranchSweep([string]$Repository, [bool]$Apply, [int]$StaleDays, 
     $branch = $fields[0].Substring(11); $head = $fields[1]
     if ($head -notmatch '^[0-9a-f]{40}$' -or $fields[2] -notmatch '^[0-9]+$') { continue }
     if ($script:CheckedOut.Contains($branch)) { continue }
+    if ($branch -ceq $defaultBranch -or $script:DefaultBranchNames -ccontains $branch) { continue }
     # A branch cut from main carries main's old commit date, so the age also
     # counts from the last write to the branch's own reflog.
     $touched = [long]$fields[2]

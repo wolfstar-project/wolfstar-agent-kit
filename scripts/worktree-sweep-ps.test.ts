@@ -159,7 +159,7 @@ git -C "$repository" worktree remove "$path" && git -C "$repository" branch -D "
     git(repository, 'branch', 't3code/finished', 'main')
     git(repository, 'branch', 't3/unmerged', 'main')
     git(repository, 'update-ref', 'refs/heads/t3/unmerged', commitOnly('unmerged-work'))
-    git(repository, 'branch', 'feature/not-t3', 'main')
+    git(repository, 'branch', 'feature/merged', 'main')
     paths.stray = addWorktree('t3/in-use')
     writeFileSync(join(paths.stray, 'draft.txt'), 'draft\n')
     git(repository, 'fetch', '--quiet', 'origin')
@@ -189,7 +189,8 @@ git -C "$repository" worktree remove "$path" && git -C "$repository" branch -D "
     expect(stdout).toContain(`branch-ready\t${repository}\tbranch=t3/finished`)
     expect(stdout).toContain(`branch-ready\t${repository}\tbranch=t3code/finished`)
     expect(stdout).toContain('branch=t3/unmerged\treason=not-integrated')
-    expect(stdout).not.toContain('feature/not-t3')
+    expect(stdout).toContain(`branch-ready\t${repository}\tbranch=feature/merged`)
+    expect(stdout).not.toContain('branch=main')
     expect(stdout).not.toContain('branch=t3/in-use')
     expect(status).toBe(0)
     for (const path of Object.values(paths)) expect(existsSync(path)).toBe(true)
@@ -202,7 +203,7 @@ git -C "$repository" worktree remove "$path" && git -C "$repository" branch -D "
     expect(stdout).toContain(`removed\t${paths.integrated}`)
     expect(stdout).toContain(`branch-removed\t${repository}\tbranch=t3/finished`)
     expect(stdout).toMatch(
-      /summary\trepos=1\tworktrees=\d+\told=\d+\tready=3\tremoved=3\tkept=\d+\tbranches_ready=2\tbranches_removed=2\terrors=0/,
+      /summary\trepos=1\tworktrees=\d+\told=\d+\tready=3\tremoved=3\tkept=\d+\tbranches_ready=3\tbranches_removed=3\terrors=0/,
     )
     expect(status).toBe(0)
 
@@ -221,7 +222,9 @@ git -C "$repository" worktree remove "$path" && git -C "$repository" branch -D "
     const branches = git(repository, 'branch', '--format=%(refname:short)').split('\n')
     expect(branches).not.toContain('t3/finished')
     expect(branches).not.toContain('t3code/finished')
-    expect(branches).toEqual(expect.arrayContaining(['t3/unmerged', 't3/in-use', 'feature/not-t3', 'unintegrated']))
+    expect(branches).not.toContain('feature/merged')
+    expect(branches).toContain('main')
+    expect(branches).toEqual(expect.arrayContaining(['t3/unmerged', 't3/in-use', 'unintegrated']))
   })
 
   it('keeps a worktree younger than the number of days', () => {
