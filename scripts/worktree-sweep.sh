@@ -251,6 +251,9 @@ checked_out_branches_for() {
   while IFS= read -r -d '' field; do
     [[ $field == 'branch refs/heads/'* ]] && printf '%s\n' "${field#branch refs/heads/}"
   done < <(git -C "$1" worktree list --porcelain -z 2>/dev/null)
+  # The last field is rarely a branch line, and a non-zero status would fail a
+  # pipeline under pipefail even when the caller found its match.
+  return 0
 }
 
 # Names of the branches the sweep never deletes: the one the sweep compares
@@ -279,7 +282,7 @@ default_branch_names_for() {
 # worktree pass runs first, because `wt remove` can delete the branch itself and
 # a removal frees its branch for this pass. The default branch always stays.
 sweep_branches() {
-  local repository=$1 target=$2 slug=$3 common_git_dir name line ref head committed branch touched reflog written age
+  local repository=$1 target=$2 slug=$3 common_git_dir name line ref head committed branch touched reflog written age current_checkouts
   local -A checked_out=() protected=()
   local -a lines=()
 
@@ -316,7 +319,8 @@ sweep_branches() {
     fi
     # The proof above can take a while, and a person may have checked the branch
     # out since. Read the checkouts again, right before the delete.
-    if checked_out_branches_for "$repository" | grep -Fxq -- "$branch"; then
+    current_checkouts=$(checked_out_branches_for "$repository")
+    if grep -Fxq -- "$branch" <<< "$current_checkouts"; then
       printf 'branch-kept\t%s\tbranch=%s\treason=checked-out\n' "$repository" "$branch"
       ((branch_ready_count -= 1))
       continue
