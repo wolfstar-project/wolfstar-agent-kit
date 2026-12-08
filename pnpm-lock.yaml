@@ -1390,7 +1390,7 @@ packages:
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
 
   '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/a9d0a092d46c90ce2e215f3adc00c8dcb0d26250':
-    resolution: {gitHosted: true, integrity: sha512-yv5pTK0RZTrsJtwWR2SAA3yqScZL1OBD817MnLlgwtuskzdf4txoqHeTdNotYaSDfYOjdU3OIBITSHAHLsXWkQ==, tarball: https://codeload.github.com/harlan-zw/octorun/tar.gz/a9d0a092d46c90ce2e215f3adc00c8dcb0d26250}
+    resolution: {gitHosted: true, integrity: sha512-P/oJoWGiBf6hw46wHCVen2uVoGlpUvDuPwGVb2BCEQuZtQRl0yTG4DGPANkIjxtaqJ+V+PndMdx2CMyhOzMisg==, tarball: https://codeload.github.com/harlan-zw/octorun/tar.gz/a9d0a092d46c90ce2e215f3adc00c8dcb0d26250}
     version: 0.1.0
     engines: {node: '>=24.0.0'}
     hasBin: true
