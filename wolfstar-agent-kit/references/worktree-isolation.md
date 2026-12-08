@@ -120,6 +120,8 @@ A task that never reaches its cleanup point leaves its worktree behind, and so d
 
 A worktree goes only when it is clean, older than the day limit, unclaimed, unlocked, on a branch, and its branch is integrated: an ancestor of the default branch, equal in patch, or the exact head of a merged pull request whose merge commit is on the destination. Everything else stays and the report names why. Removal always goes through `wt remove`, never with force.
 
+Both sweeps also delete local branches that no worktree has checked out, whatever their name, because T3 Code and merged pull requests leave them behind. A branch goes only when it is older than the day limit, is not the default branch, and passes the same integration proof. The default branch is the one `origin/HEAD` names, or the one `origin` reports when `origin/HEAD` is unset, plus `main` and `master`. The report prints `branch-ready` and `branch-kept` lines, and the summary counts `branches_ready` and `branches_removed`.
+
 The PowerShell sweep also keeps a worktree that holds an ignored file which is neither regenerable (`node_modules`, `.nuxt`, `.output`) nor a byte for byte copy of the primary checkout's file, because removal deletes ignored files and Git status does not list them. The bash sweep does not check this yet.
 
 Start with the report: `pnpm worktrees:sweep:windows D:\codes` prints `ready` and `kept` lines and removes nothing. `pnpm worktrees:task:update --root D:\codes` installs the daily task in dry-run mode, and `--apply` turns removal on.

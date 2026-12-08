@@ -18,7 +18,7 @@
 #   (node_modules, .nuxt, .output) nor a byte for byte copy of the same path in
 #   the primary checkout, such as an .env that Worktrunk seeded.
 #
-# It also deletes leftover local branches, whatever their name. T3 Code removes a
+# Like the bash script, it also deletes leftover local branches, whatever their name. T3 Code removes a
 # worktree but keeps its branch, and a merged pull request leaves its branch
 # behind, so they pile up. A branch goes only when no worktree has it checked out,
 # it is not the default branch, it is old enough, and the same proof as for a
