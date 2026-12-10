@@ -405,7 +405,7 @@ Conformance includes title, template, linked issue, change type, description, an
 
 AI may draft or edit a PR description. Every affected description ends with this visible disclosure:
 
-> 🤖 AI disclosure: [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) modified this description. [AI open source policy](https://harlanzw.com/blog/ai-in-open-source).
+> 🤖 AI disclosure: [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) modified this description. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source).
 
 Never hide disclosure in an HTML comment. Preserve it during later edits and block publication when it is missing.
 
@@ -421,7 +421,7 @@ analysis. GitHub remains the visible status surface.
 
 Its blockquoted identity line is exact:
 
-> [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated review. It is not a human review or approval. [AI open source policy](https://harlanzw.com/blog/ai-in-open-source). Human merge decision still required.
+> [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated review. It is not a human review or approval. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source). Human merge decision still required.
 
 The comment has one robot emoji. It shows one deterministic outcome: `READY`, `WAITING`, or `BLOCKED`.
 

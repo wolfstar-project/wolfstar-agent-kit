@@ -143,7 +143,7 @@ describe('review status controller', () => {
         `<!-- reviewed-sha: ${task.pullRequest.headSha} -->`,
         '### 🤖 REPAIR · round 1 of 3',
         '',
-        '> [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated repair update. [AI open source policy](https://harlanzw.com/blog/ai-in-open-source).',
+        '> [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated repair update. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source).',
         '',
         '> [!NOTE]',
         `> Repair is fixing the Review findings on \`${task.pullRequest.headSha.slice(0, 12)}\`. If it pushes a commit, a new Review reads that commit.`,
