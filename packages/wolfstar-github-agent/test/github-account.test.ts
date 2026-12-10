@@ -90,7 +90,7 @@ it('changes automated attribution while preserving evidence, markers, and comman
   const evidence = `<!-- wolfstar-agent-kit:issue-triage -->\nWolfstar Agent Kit owns this code.\n\`\`\`text\n${disclosure}\n\`\`\`\n`
   const result = githubAccountBody(evidence + disclosure, account)
   expect(result).toBe(
-    `${evidence}> [Brundlefly](https://github.com/wolfstar-project/brundlefly) posted this automated triage. [AI open source policy](https://harlanzw.com/blog/ai-in-open-source).`,
+    `${evidence}> [Brundlefly](https://github.com/wolfstar-project/brundlefly) posted this automated triage. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source).`,
   )
   expect(githubAccountBody(evidence + disclosure)).toBe(evidence + disclosure)
 })

@@ -29,7 +29,7 @@ export function reviewFindingFollowUp(finding: Extract<ReviewFinding, { _tag: 'L
 }
 
 const AGENT_LINK = '[Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit)'
-const POLICY_LINK = '[AI open source policy](https://harlanzw.com/blog/ai-in-open-source)'
+const POLICY_LINK = '[AI open source policy](https://redstar071.dev/blog/ai-in-open-source)'
 
 /** Links a finding to the code that was reviewed, even after the branch moves. */
 export function reviewFindingCodeLink(repository: string | undefined, headSha: string, finding: ReviewFinding): string {

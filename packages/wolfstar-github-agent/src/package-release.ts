@@ -319,7 +319,7 @@ export const RELEASE_NOTE_APPLY_LABEL = 'Add this draft to the GitHub release'
 /** Marks a GitHub release body that already holds an approved draft, so a retry adds nothing. */
 export const RELEASE_NOTE_MARKER = '<!-- wolfstar-agent-kit:release-note -->'
 export const RELEASE_NOTE_DISCLOSURE =
-  '> Release notes prepared by [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit). [AI open-source policy](https://harlanzw.com/blog/ai-in-open-source).'
+  '> Release notes prepared by [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit). [AI open-source policy](https://redstar071.dev/blog/ai-in-open-source).'
 
 export interface ReleaseNoteApproval {
   repository: string

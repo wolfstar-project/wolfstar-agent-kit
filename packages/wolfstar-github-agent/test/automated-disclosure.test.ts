@@ -11,7 +11,7 @@ describe('automatedDisclosure', () => {
       expect(line).toContain(
         '[Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated',
       )
-      expect(line).toContain('[AI open source policy](https://harlanzw.com/blog/ai-in-open-source).')
+      expect(line).toContain('[AI open source policy](https://redstar071.dev/blog/ai-in-open-source).')
       expect(line).toContain(`automated ${kind}.`)
     })
   })

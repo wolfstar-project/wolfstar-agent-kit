@@ -107,7 +107,7 @@ Use this nonterminal shape:
 
 ### 🤖 REVIEWING
 
-> [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated review. [AI open source policy](https://harlanzw.com/blog/ai-in-open-source).
+> [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated review. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source).
 
 > [!NOTE]
 > The Review of `SHORT_HEAD_SHA` is running. This comment changes when it finishes.
@@ -129,7 +129,7 @@ review body reports actionable findings, Logged findings, and fixes.
 
 ### 🤖 READY · 96/100
 
-> [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated review. It is not a human review or approval. [AI open source policy](https://harlanzw.com/blog/ai-in-open-source). Human merge decision still required.
+> [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated review. It is not a human review or approval. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source). Human merge decision still required.
 ```
 
 When Review found issues, show each finding once:
