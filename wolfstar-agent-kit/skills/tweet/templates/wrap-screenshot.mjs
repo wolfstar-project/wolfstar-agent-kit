@@ -139,7 +139,11 @@ function buildChrome() {
     <rect x="${winX}" y="${winY}" width="${winW}" height="${TITLE_BAR_HEIGHT}" fill="${theme.titleBar}"/>
     <line x1="${winX}" y1="${winY + TITLE_BAR_HEIGHT}" x2="${winX + winW}" y2="${winY + TITLE_BAR_HEIGHT}" stroke="${theme.border}" stroke-width="1"/>
     ${trafficLights}
-    ${CHROME === 'terminal' ? `<text x="${winX + winW / 2}" y="${winY + TRAFFIC_LIGHT_Y + 5}" text-anchor="middle" fill="${theme.titleColor}" font-family="SF Mono, Menlo, Consolas, monospace" font-size="13">${TITLE}</text>` : ''}
+    ${
+      CHROME === 'terminal'
+        ? `<text x="${winX + winW / 2}" y="${winY + TRAFFIC_LIGHT_Y + 5}" text-anchor="middle" fill="${theme.titleColor}" font-family="SF Mono, Menlo, Consolas, monospace" font-size="13">${TITLE}</text>`
+        : ''
+    }
     <image x="${winX + 1}" y="${winY + TITLE_BAR_HEIGHT}" width="${imgW}" height="${imgH}" href="data:image/png;base64,${imgB64}"/>`
 }
 

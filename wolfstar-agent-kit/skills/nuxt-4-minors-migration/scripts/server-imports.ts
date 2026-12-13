@@ -72,7 +72,14 @@ export function parseNitroImports(dts: string, typesDir: string): AutoImport[] {
       : stripExtension(rawFrom).replace(/\.d$/, '')
     for (const part of names.split(',')) {
       const [name, as = name] = part.trim().split(/\s+as\s+/)
-      if (name) entries.push({ name, as: as!, from, type: Boolean(typeKeyword) })
+      if (name) {
+        entries.push({
+          name,
+          as: as!,
+          from,
+          type: Boolean(typeKeyword),
+        })
+      }
     }
   }
   return entries
@@ -110,7 +117,10 @@ export function parseServerAliases(
     if (!key.endsWith('/*') || !target?.endsWith('/*') || SKIPPED_ALIAS.test(key)) continue
     const dir = resolve(tsconfigDir, target.slice(0, -2))
     if (dir === rootDir || rootDir.startsWith(`${dir}/`)) continue
-    aliases.push({ alias: key.slice(0, -2), target: dir })
+    aliases.push({
+      alias: key.slice(0, -2),
+      target: dir,
+    })
   }
   // Longest target first, so `#server` wins over a broader alias that also matches.
   return aliases.sort((a, b) => b.target.length - a.target.length)
@@ -151,7 +161,10 @@ export function resolveSpecifier(entry: AutoImport, importer: string, context: R
       : { _tag: 'Err', kind: 'module', reason: `no alias or package export reaches ${path}` }
   }
   const rel = relative(dirname(importer), path)
-  return { _tag: 'Ok', specifier: rel.startsWith('.') ? rel : `./${rel}` }
+  return {
+    _tag: 'Ok',
+    specifier: rel.startsWith('.') ? rel : `./${rel}`,
+  }
 }
 
 /**
@@ -172,8 +185,9 @@ export function findExportSubpath(
     const path = firstTarget(target)
     if (subpath.includes('*') || !path) continue
     const resolved = stripExtension(resolve(pkgRoot, path))
-    if (resolved === file || resolved === `${file}/index`)
+    if (resolved === file || resolved === `${file}/index`) {
       return subpath === '.' ? pkg.name : `${pkg.name}${subpath.slice(1)}`
+    }
   }
   return undefined
 }
@@ -254,7 +268,12 @@ export function addExplicitImports(
       continue
     }
     const type = entry.type || kind === 'type'
-    added.push({ name: entry.name, as: local, specifier: resolution.specifier, type })
+    added.push({
+      name: entry.name,
+      as: local,
+      specifier: resolution.specifier,
+      type,
+    })
     if (resolution.specifier === 'h3' || resolution.specifier === 'nitropack/runtime') {
       usesServerHelper = true
       if (!type && !PORTABLE_HELPERS.has(entry.name)) portable = false

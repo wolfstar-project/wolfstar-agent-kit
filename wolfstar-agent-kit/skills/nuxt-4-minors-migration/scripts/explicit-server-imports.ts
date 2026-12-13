@@ -174,7 +174,10 @@ function summarize(result: Extract<RunResult, { _tag: 'Ok' }>, write: boolean): 
 function main(): void {
   const { values } = parseArgs({
     options: {
-      root: { type: 'string', default: process.cwd() },
+      root: {
+        type: 'string',
+        default: process.cwd(),
+      },
       'server-dir': { type: 'string', multiple: true },
       'shared-dir': { type: 'string', multiple: true },
       write: { type: 'boolean', default: false },
