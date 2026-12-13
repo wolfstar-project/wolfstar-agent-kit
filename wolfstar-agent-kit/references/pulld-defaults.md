@@ -12,19 +12,26 @@ Label safety rules and protected paths stay in [auto-merge.md](auto-merge.md).
 
 ## Enable Pulld
 
-1. Deploy the relay Worker from `harlan-zw/pulld`, in `relay/`.
-2. Set `PULLD_DAEMON_TOKEN` and `PULLD_OIDC_ALLOWED_OWNERS=wolfstar-project` on the relay.
-3. On the host, run `pulld init --relay <relay-url>`.
-4. Create a GitHub App. Add `PULLD_APP_PRIVATE_KEY` and `PULLD_GITHUB_TOKEN` as repository secrets.
-5. Set `PULLD_RELAY_URL` as a repository or organization variable.
+The Wolfstar relay runs at `https://pulld-relay.redstar071.workers.dev`.
 
-Until step 5 is done, both Pulld workflows skip their job.
+1. Clone `harlan-zw/pulld`. The relay imports files from the repository root, so a partial copy of `relay/` does not build.
+2. In `relay/`, run `pnpm install`, then `pnpm exec wrangler login`.
+3. Run `pnpm run deploy`. Do not run `pnpm deploy`: that is a different pnpm command and fails outside a workspace.
+4. Set the relay secrets with `pnpm exec wrangler secret put`:
+   - `PULLD_DAEMON_TOKEN`: a random token, for example from `openssl rand -hex 32`.
+   - `PULLD_OIDC_ALLOWED_OWNERS`: `wolfstar-project`.
+5. Check `curl <relay-url>/health`. It returns `connectedWorkers: 0` until a daemon connects.
+6. On the host, run `pulld init --relay <relay-url>`, then `pulld start`.
+7. Add GitHub credentials. Use the GitHub App: set the `PULLD_APP_ID` variable and the `PULLD_APP_PRIVATE_KEY` secret. `PULLD_GITHUB_TOKEN` is optional and only changes which user the comments come from.
+8. Set `PULLD_RELAY_URL` as a repository or organization variable.
+
+Until step 8 is done, both Pulld workflows skip their job.
 
 ## GitHub Actions variables
 
 | Variable            | Value                                               | Used by                                                                  |
 | ------------------- | --------------------------------------------------- | ------------------------------------------------------------------------ |
-| `PULLD_RELAY_URL`   | The Wolfstar relay URL                              | `.github/workflows/pulld.yml`, `.github/workflows/pulld-automations.yml` |
+| `PULLD_RELAY_URL`   | `https://pulld-relay.redstar071.workers.dev`        | `.github/workflows/pulld.yml`, `.github/workflows/pulld-automations.yml` |
 | `PULLD_FLEET_REPOS` | Comma separated `wolfstar-project/...` repositories | Pulld fleet workflows and `pulld digest`                                 |
 
 ## Host profile
