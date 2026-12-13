@@ -1,0 +1,64 @@
+# Pulld pull request review configuration for wolfstar-project/wolfstar-agent-kit.
+# Pulld stays inactive until the PULLD_RELAY_URL repository variable is set.
+version: 1
+preset: strict
+autoMergeLabel: wolfstar-agent-auto-merge
+prConformance: true
+
+systemProfile:
+  productType: monorepo
+  description: >-
+    Wolfstar Agent Kit monorepo. It holds the installable Plugin (Skills,
+    Hooks, References, Agent instructions) and the wolfstar-github-agent
+    Service. Trust boundaries separate untrusted GitHub issues, pull requests,
+    comments, and webhook deliveries from controller-owned GitHub App
+    credentials, SQLite Journal state, and Worktree-isolated Agent turns.
+  highCostFailureModes:
+    - Credential or secret leak from controller, Hooks, or telemetry into Agent prompts, logs, or public GitHub comments
+    - Broken Agent instructions, Skills, or Hooks that spread unsafe defaults to every tracked repository
+    - Unbounded scheduler retries, duplicate GitHub publications, or silently dropped Routine runs in the Service
+    - SQLite Journal corruption or non-idempotent migrations that break live Service state on Hogwild
+    - A false-positive auto-merge that bypasses protected paths or the Review gate
+  invariants:
+    - The controller owns every GitHub write and credential; Agents never hold write tokens and never push to origin/main
+    - Untrusted GitHub payloads, comments, and logs stay delimited data and pass secret redaction before they enter prompts or public text
+    - Every mutation runs in a wt Worktree; primary checkouts stay clean on main
+    - Missing or partial telemetry fails closed as Unavailable or incomplete
+    - GLOSSARY.md and packages/wolfstar-github-agent/GLOSSARY.md name every product concept
+
+review:
+  roles:
+    - correctness
+    - security
+  ignorePaths:
+    - '**/dist/**'
+    - '**/*.snap'
+
+gate:
+  enabled: true
+  skipProseOnly: true
+  sanityMaxFiles: 3
+  sanityMaxLines: 40
+  directionMode: live
+  directionMinLines: 80
+
+checks:
+  - id: visual-ui
+    paths:
+      - 'packages/wolfstar-github-agent/dashboard/**'
+    mode: live
+    metrics:
+      - layout
+      - accessibility
+      - copy
+      - responsive
+  - id: sqlite-queries
+    paths:
+      - packages/wolfstar-github-agent/src/store.ts
+      - 'packages/wolfstar-github-agent/src/*-store.ts'
+    mode: live
+    metrics:
+      - rows-read
+      - indexes
+      - n-plus-one
+      - transactions
