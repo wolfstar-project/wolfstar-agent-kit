@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve, sep } from 'node:path'
+import { delimiter, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 function pnpm(cwd: string, args: string[], capture = false, executable = 'pnpm'): string {
@@ -15,6 +15,15 @@ function pnpm(cwd: string, args: string[], capture = false, executable = 'pnpm')
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error('Worktree dependency preparation failed.')
   return result.stdout ?? ''
+}
+
+/** A parent pnpm run reports a bare command name; look it up on the trusted PATH. */
+function resolveExecutable(reported: string): string | undefined {
+  if (reported.includes(sep)) return existsSync(reported) ? reported : undefined
+  return (process.env.PATH ?? '')
+    .split(delimiter)
+    .map((dir) => join(dir, reported))
+    .find((candidate) => existsSync(candidate))
 }
 
 function command(cwd: string, executable: string, args: string[]) {
@@ -53,8 +62,8 @@ export async function installWorktreeDependencies(primary: string, branch: strin
       join(preparation, 'package.json'),
       JSON.stringify({ private: true, packageManager, scripts: { executable: 'node -p "process.env.npm_execpath"' } }),
     )
-    const executable = pnpm(preparation, ['--silent', 'run', 'executable'], true).trim()
-    if (!existsSync(executable)) throw new Error('The trusted pnpm executable is missing.')
+    const executable = resolveExecutable(pnpm(preparation, ['--silent', 'run', 'executable'], true).trim())
+    if (!executable) throw new Error('The trusted pnpm executable is missing.')
     // Branch packageManager settings must not select another executable.
     const install = (cwd: string, args: string[]) =>
       pnpm(

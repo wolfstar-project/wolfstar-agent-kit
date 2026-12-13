@@ -19,6 +19,9 @@ function fixture() {
   git('init', '--quiet')
   git('config', 'user.name', 'Release test')
   git('config', 'user.email', 'release@example.com')
+  // A global tag.gpgsign or commit.gpgsign must not reach the fixture.
+  git('config', 'tag.gpgsign', 'false')
+  git('config', 'commit.gpgsign', 'false')
   for (const dir of ['wolfstar-agent-kit/.claude-plugin', 'wolfstar-agent-kit/.codex-plugin', '.claude-plugin'])
     mkdirSync(join(cwd, dir), { recursive: true })
   for (const dir of ['.claude-plugin', '.codex-plugin'])
