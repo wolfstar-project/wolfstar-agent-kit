@@ -74,7 +74,14 @@ export function createOrderFormService(deps: {
     }
   }
 
-  return { input, errors, submitting, addItem, removeItem, submit }
+  return {
+    input,
+    errors,
+    submitting,
+    addItem,
+    removeItem,
+    submit,
+  }
 }
 
 // Component-facing wrapper. Builds + provides in one call. The `submit` port
@@ -137,7 +144,11 @@ describe('OrderFormService', () => {
   })
 
   it('maps API field errors onto errors ref', async () => {
-    const submit = vi.fn().mockRejectedValue({ data: { fieldErrors: { items: 'too few' } } })
+    const submit = vi.fn().mockRejectedValue({
+      data: {
+        fieldErrors: { items: 'too few' },
+      },
+    })
     const form = createOrderFormService({ submit })
     form.addItem('SKU-1', 1)
     const result = await form.submit()

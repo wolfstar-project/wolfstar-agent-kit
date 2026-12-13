@@ -147,6 +147,7 @@ See `references/nuxt-module-structure.md` for directory layout and runtime rules
 See `references/` for detailed templates:
 
 - `../../references/code-comments.md` - the comment contract for any code this skill writes
+- `../../references/pulld-defaults.md`: Wolfstar's Pulld defaults (`autoMergeLabel`, relay URL, fleet list)
 - `references/pkg-package-json.md` - single repo and monorepo package.json templates
 - `references/catalogs.md` - pnpm workspace catalogs
 - `references/configs.md` - package config file templates (eslint, vitest, tsconfig, obuild)
@@ -184,6 +185,10 @@ See `references/` for detailed templates:
 8. [ ] Git hooks - `lint-staged` in devDeps, `pre-commit` runs `lint-staged`
 9. [ ] `AGENTS.md` - router shape, 30 to 80 lines. No `CLAUDE.md`, no `CONTEXT.md`. See `../../references/root-docs.md`
 10. [ ] Root Markdown - only the allowed set. Reference docs move to `docs/arch/`, open work to `docs/work/`
+
+### Pulld (when enabled)
+
+- [ ] `.pulld.yaml`: set `autoMergeLabel: wolfstar-agent-auto-merge` at the top level. See [Pulld defaults](../../references/pulld-defaults.md).
 
 ### Package-only (when in `*/pkg/*`)
 
@@ -245,42 +250,24 @@ Read for **all project types**:
 
 Based on the review, apply necessary updates using the appropriate checklist (Package or Site).
 
-### Phase 3: Parallel Verification
+### Phase 3: Verification
+
+Run `pnpm install` to completion before running lint or typecheck, so `node_modules` and generated types are ready.
 
 **Package** verification:
 
-```
-Bash(background): pnpm install
-Bash(background): pnpm lint
-Bash(background): pnpm typecheck
-```
-
-Then sequentially (depends on install):
-
-```
-Bash: pnpm build
-Bash: pnpm test --run
-```
+1. Run `pnpm install` to completion.
+2. Run `pnpm lint` and `pnpm typecheck` in parallel.
+3. Run `pnpm build`, then `pnpm test --run`.
 
 **Site** verification:
 
-```
-Bash(background): pnpm install
-Bash(background): pnpm lint
-Bash(background): pnpm typecheck  # Uses nuxt typecheck
-```
-
-Then sequentially:
-
-```
-Bash: pnpm build  # nuxi build
-```
+1. Run `pnpm install` to completion (this runs `postinstall` / `nuxt prepare`).
+2. Run `pnpm lint` and `pnpm typecheck` (`nuxt typecheck`) in parallel.
+3. Run `pnpm build` (`nuxi build`).
 
 **Nuxt module** verification:
 
-```
-Bash: pnpm dev:prepare && pnpm prepare:fixtures
-Bash(background): pnpm lint
-Bash(background): pnpm typecheck  # Uses nuxt typecheck
-Bash: pnpm test:run
-```
+1. Run `pnpm install && pnpm dev:prepare && pnpm prepare:fixtures` to completion.
+2. Run `pnpm lint` and `pnpm typecheck` (`nuxt typecheck`) in parallel.
+3. Run `pnpm test:run`.

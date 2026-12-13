@@ -29,7 +29,10 @@ export function migrateManifest(input: unknown): { manifest: JsonObject; warning
   peers.nuxt = nuxtRange
   if (peers['@nuxt/schema'] !== undefined) peers['@nuxt/schema'] = nuxtRange
   manifest.peerDependencies = peers
-  manifest.engines = { ...section(manifest, 'engines'), node: nodeRange }
+  manifest.engines = {
+    ...section(manifest, 'engines'),
+    node: nodeRange,
+  }
 
   const dependencies = section(manifest, 'dependencies')
   const devDependencies = section(manifest, 'devDependencies')
@@ -50,7 +53,9 @@ export function migrateManifest(input: unknown): { manifest: JsonObject; warning
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { apply: { type: 'boolean', default: false } },
+    options: {
+      apply: { type: 'boolean', default: false },
+    },
   })
   if (positionals.length !== 1) throw new Error('Pass one package.json path. Add --apply to write the reviewed change.')
   const file = resolve(positionals[0]!)
@@ -62,10 +67,16 @@ async function main(): Promise<void> {
     process.stdout.write(next)
     return
   }
-  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(file), encoding: 'utf8' }).trim()
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    cwd: dirname(file),
+    encoding: 'utf8',
+  }).trim()
   const common = resolve(
     dirname(file),
-    execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: dirname(file), encoding: 'utf8' }).trim(),
+    execFileSync('git', ['rev-parse', '--git-common-dir'], {
+      cwd: dirname(file),
+      encoding: 'utf8',
+    }).trim(),
   )
   if (dirname(common) === root) throw new Error('Create a task-owned Worktree before applying the change.')
   if (next === previous) return

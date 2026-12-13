@@ -17,7 +17,10 @@ toast.success('Saved')
 // Full form
 toast.error({ title: 'Failed to save', description: error.message })
 toast.warning({ title: 'Unsaved changes', description: 'Save before leaving.' })
-toast.info({ title: 'New version available', actions: [{ label: 'Reload', click: reload }] })
+toast.info({
+  title: 'New version available',
+  actions: [{ label: 'Reload', click: reload }],
+})
 ```
 
 Why the wrapper: direct `useToast().add({ color, icon, ... })` calls scatter status semantics across the codebase. A typed `.success / .info / .warning / .error` API keeps status meaning in one place, matches call-sites to intent, and makes find-all-errors-in-the-app a single grep.
@@ -123,13 +126,38 @@ const open = ref(false)
 
 ---
 
-## Tooltips
+## Tooltips, Info Popovers & Disclosures
+
+Use `<UTooltip>`, `UiTooltip`, or `UiHelpLabel` for one-line hints and caveats on self-explanatory headers, cards, or metric labels instead of filling `description` props:
 
 ```vue
 <UTooltip text="Copy to clipboard">
   <UButton icon="i-lucide-copy" variant="ghost" />
 </UTooltip>
 ```
+
+Use `<UPopover>` on a compact `?` icon trigger for non-obvious data caveats, formula definitions, and filter cutoffs instead of printing permanent paragraphs on the page:
+
+```vue
+<UPopover>
+  <UButton icon="i-lucide-help-circle" size="xs" variant="ghost" color="neutral" aria-label="About unattributed clicks" />
+  <template #content>
+    <p class="max-w-xs p-3 text-sm text-muted">
+      Gap between page clicks and query-attributed clicks. Google hides anonymized query text.
+    </p>
+  </template>
+</UPopover>
+```
+
+Collapse below-the-fold tool explainers (long reference, troubleshooting, or framework guides) behind a default-closed `UiDisclosure` instead of stacking open prose walls beneath a tool:
+
+```vue
+<UiDisclosure label="Troubleshooting & framework setup" :default-open="false">
+  <!-- Reference or framework notes -->
+</UiDisclosure>
+```
+
+Keep one CTA per tool or view. Never stack duplicate upgrade or Pro banners, and render feedback widgets only after a tool produces a result.
 
 ---
 

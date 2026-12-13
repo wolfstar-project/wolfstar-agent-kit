@@ -157,8 +157,12 @@ export default defineAppConfig({
         },
       },
     },
-    badge: { slots: { base: 'rounded-blob-sm' } },
-    input: { slots: { root: 'rounded-blob' } },
+    badge: {
+      slots: { base: 'rounded-blob-sm' },
+    },
+    input: {
+      slots: { root: 'rounded-blob' },
+    },
   },
 })
 ```
