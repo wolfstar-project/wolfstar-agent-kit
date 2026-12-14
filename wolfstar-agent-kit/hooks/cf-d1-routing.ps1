@@ -6,7 +6,9 @@
 . "$PSScriptRoot/command-text.ps1"
 if (Test-HookDisabled 'cf-d1-routing') { exit 0 }
 
-$command = Get-HookField (Read-HookInput) 'tool_input', 'command'
+$hookInput = Read-HookInput
+$command = Get-HookField $hookInput 'tool_input', 'command'
+if ($command -eq '') { $command = Get-HookField $hookInput 'tool_input', 'cmd' }
 if ($command -eq '') { exit 0 }
 if (-not ($command.Contains('\') -or $command.Contains('wrangler'))) { exit 0 }
 # Without cf there is nothing to send the agent to.
@@ -18,8 +20,7 @@ if ($command.Contains('CLOUDFLARE_API_TOKEN')) { exit 0 }
 if ($command -cmatch '(^|[^A-Za-z0-9_-])--preview([^A-Za-z0-9_-]|$)') { exit 0 }
 
 # Quoted spans drop out. A shell comment passes nothing to wrangler.
-$code = (ConvertTo-CommandCode $command) -split "`n" | ForEach-Object { $_ -replace '(^|\s)#.*$', '' }
-$code = ($code -join ';')
+$code = (((ConvertTo-CommandCode $command) -split ';') | ForEach-Object { $_ -replace '(^|\s)#.*$', '' }) -join ';'
 $leadItem = '[A-Za-z_][A-Za-z0-9_]*=\S*|env|command|exec|time|timeout\s+\S+|do|then|else|!'
 $runner = '(pnpm(\s+-\S+(\s+[^-\s]\S*)?)*(\s+(exec|dlx))?|pnpx|npx(\s+-\S+)*|bunx|bun\s+x|yarn)\s+'
 $callPattern = '^[\s(`]*((' + $leadItem + ')\s+)*(' + $runner + ')?(\S*/)?wrangler(@\S+)?\s+(\S+\s+)*d1\s+execute(\s|$)'

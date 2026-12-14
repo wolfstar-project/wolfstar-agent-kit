@@ -2,9 +2,9 @@
 // one stdin JSON to both scripts and compares the parsed stdout. The suite
 // needs pwsh 7 and bash with jq. CI must run it, so a missing pwsh there fails.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -189,6 +189,26 @@ const commands: Record<string, string[]> = {
 describe.skipIf(!available || !hasBash)('PowerShell hooks match their bash twins', { timeout: 180_000 }, () => {
   it.each(Object.keys(commands))('%s decides each command the same way', async (name) => {
     await expectSameAnswers(name, commands[name]!.map(bashInput))
+  })
+
+  it('cf-d1-routing decides each command the same way', async () => {
+    // The hook allows every call when cf is missing, so a stub cf keeps the cases real.
+    const bin = temporary()
+    writeFileSync(join(bin, 'cf'), '#!/bin/sh\nexit 0\n')
+    chmodSync(join(bin, 'cf'), 0o755)
+    const call = 'wrangler d1 execute db --remote --command "select 1"'
+    const inputs = [
+      call,
+      `pnpm exec ${call}`,
+      `${call} # note`,
+      `# note\n${call}`,
+      'wrangler d1 execute db --local --command "select 1"',
+      'wrangler d1 execute db --remote --file schema.sql',
+      `${call} --preview`,
+      'echo wrangler d1 execute db --remote --command x',
+      '',
+    ].map(bashInput)
+    await expectSameAnswers('cf-d1-routing', inputs, { PATH: `${bin}${delimiter}${process.env.PATH}` })
   })
 
   it('github-read-routing reads the cmd input key', async () => {

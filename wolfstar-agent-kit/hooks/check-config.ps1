@@ -108,11 +108,11 @@ function Add-HookSessionMark([string]$File, [string]$Text) {
 # Write-HookDeny and Write-HookRewrite call Write-HookHit. It lives here, not in a file of its own,
 # because the Windows installer copies only the scripts a hook dot-sources itself.
 
-# Returns the surface that ran this hook: claude, codex, opencode, or unknown.
+# Returns the surface that ran this hook: claude, codex, opencode, antigravity, or unknown.
 # Claude Code sets CLAUDE_PROJECT_DIR on hooks only. Codex user hooks inherit its process environment,
 # so a stdin turn_id marks them.
 function Get-HookSurface($HookInput) {
-  if ($env:WOLFSTAR_AGENT_HOOK_SURFACE -cin 'claude', 'codex', 'opencode') { return $env:WOLFSTAR_AGENT_HOOK_SURFACE }
+  if ($env:WOLFSTAR_AGENT_HOOK_SURFACE -cin 'claude', 'codex', 'opencode', 'antigravity') { return $env:WOLFSTAR_AGENT_HOOK_SURFACE }
   if ($env:CLAUDE_PROJECT_DIR) { return 'claude' }
   if ($env:PLUGIN_ROOT) { return 'codex' }
   if ($null -ne $HookInput -and $null -ne $HookInput.PSObject.Properties['turn_id']) { return 'codex' }
