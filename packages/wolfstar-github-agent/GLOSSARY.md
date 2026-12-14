@@ -30,6 +30,8 @@ did not cover it.
 | ready-digest         | compiled Routine definition                                                                                                             | Scheduler                    | One weekly Routine, kit only                                        | ready-digest                                               |
 | Lease holder         | `tasks.worker_id`                                                                                                                       | Scheduler                    | One per Running Task                                                | none                                                       |
 | Queue                | derived dashboard state                                                                                                                 | Controller                   | Orders active Tasks and actionable Items                            | queue                                                      |
+| Timeline             | `/api/timeline`, read from `workflow_events`, `routine_runs`, and the delivery tables                                                   | Dashboard                    | Places Tasks, deliveries, and Routine runs on one time axis         | Timeline                                                   |
+| Delivery             | webhook listener; `delivery_counts` per minute, `item_deliveries` per Item                                                              | Controller                   | N per repository, 0 to N per Item                                   | delivery                                                   |
 | Stats                | derived from Journal records                                                                                                            | Dashboard                    | N completed records per date range                                  | Stats                                                      |
 | Control API          | authenticated HTTP routes                                                                                                               | Controller                   | One per service, used by the dashboard and CLI                      | Control API                                                |
 | Agent slots          | `agent_slots`                                                                                                                           | Controller                   | One count per host, 1 to N Agents                                   | Agent slots                                                |
@@ -69,7 +71,13 @@ did not cover it.
 | Review outcome       | `review_runs.outcome_tag`                                                                                                               | Controller                   | One per Review run                                                  | READY, PENDING, or BLOCKED                                 |
 | Running label        | `wolfstar-agent-running` label                                                                                                          | GitHub                       | One per Item with a Running Task other than Review or Repair        | none                                                       |
 | Review finding       | `review_runs.findings`                                                                                                                  | Adversarial review           | N per Review run                                                    | issue                                                      |
+| Logged finding       | `review_runs.findings`, `_tag = Logged`                                                                                                 | Adversarial review           | N per Review run, impact 80 or below                                | follow-up                                                  |
+| Finding scope        | `details.scope` on a Logged finding                                                                                                     | Controller                   | One per Logged finding, or none when unknown                        | In this change, Already in the base branch                 |
+| Follow-up issue      | `follow_up_issues`                                                                                                                      | Controller                   | One per pull request and finding, or one per merged head            | issue                                                      |
+| Status line          | first visible line of every comment                                                                                                     | Controller                   | One per comment                                                     | none                                                       |
+| Stuck                | canonical comment Status line                                                                                                           | Controller                   | One comment state                                                   | Stuck                                                      |
 | Auto merge           | `wolfstar-agent-auto-merge` label                                                                                                       | GitHub                       | One per pull request                                                | auto-merge                                                 |
+| Protected path       | `isProtectedPath`, fixed in code                                                                                                        | Controller                   | Any one changed holds Auto merge for that head commit               | protected path                                             |
 | Publication          | `review_publications`                                                                                                                   | Journal                      | N to 1 Review run                                                   | automated review                                           |
 | Approval             | `pull_request_approvals` or `tasks.kind = issue_work`                                                                                   | Controller                   | N to 1 Revision                                                     | approval                                                   |
 | Legacy issue cutoff  | `issue_cutoff`                                                                                                                          | Configuration                | One per service                                                     | none                                                       |
@@ -113,7 +121,8 @@ knows GitHub already knows them.
 
 Collisions
 
-- "issue" means a GitHub Item alone. "Review issue" means a Review finding in review copy.
+- "issue" means a GitHub Item alone. "Review issue" means a Review finding in review copy. A comment that lists issues to fix before merge means Open Review findings.
+- "Stuck" names one canonical comment state alone. Dashboard copy keeps Action required, and an Agent blocker stays an Agent blocker.
 - "queue" unqualified means this service's dashboard Queue. GitHub's feature is always "merge queue".
 - "Auto" names a Selection mode. GitHub's merge feature is always written "auto-merge", hyphenated.
 - "Automatic" names an Agent selection state and is always written in full. "Auto" alone always means the Selection mode. The two decide different things: `Auto` decides which pull requests to act on, `Automatic` decides which Agent provider answers.
@@ -323,6 +332,24 @@ GitHub ships a **merge queue**, which this is not. Always write "merge queue" in
 
 Use `Queue` for this view. Do not use backlog or inbox.
 
+### Timeline
+
+The dashboard view that places Agent work, deliveries, and Routine runs on one time axis, with now near the right edge.
+
+GitHub calls the event history of one issue or pull request its timeline. The Timeline applies the same idea to every watched repository.
+
+Use Timeline for this view. Never call the view a canvas, river, feed, or stream. Code may name its drawing surface canvas.
+
+### Delivery
+
+One GitHub webhook delivery the Service accepted.
+
+GitHub uses the same word: Recent Deliveries, and the `X-GitHub-Delivery` header. A delivery only asks for an earlier poll or runs a direct command. Polling still reads GitHub.
+
+The Timeline keeps a count per repository, event, action, and minute for 90 days, and never the payload. It keeps a delivery that opens, pushes to, or closes a pull request, opens an issue, or runs a comment command for 30 days, on its Item.
+
+Use delivery. Never use webhook event, hook, payload, or notification.
+
 ### Stats
 
 The dashboard view of completed work and its useful outcomes for one date range.
@@ -525,7 +552,7 @@ Use Discussion route. Do not use question route or chat route. Shadow mode and l
 
 One routing decision for one exact pull request head commit, made at observation time before any Task is queued.
 
-The path rule decides first. One changed path outside the prose set requires Review without a model call. Agent instruction files and `.github/**` count as behaviour, not prose.
+The path rule decides first. One changed path outside the prose set requires Review without a model call. Every Protected path counts as behaviour, not prose.
 
 A prose-only pull request reuses the stored decision for the same head commit. Otherwise it asks the Classification service, which answers from the title and changed paths with a confidence. A skip needs confidence at or above its floor; any uncertainty or failure requires Review.
 
@@ -615,7 +642,7 @@ Work whose outcome the Journal does not record reads Measure first. So does work
 Dollars come from the dated rates in `payback.rates`. Break-even minutes also need `payback.hourly_value`.
 Each kind gets one verdict: Keep, Tune, Cut, or Measure first. A verdict recommends a change; Wolfstar decides it.
 Cut needs spend of at least 15 minutes of Wolfstar's time in the range. Cheaper work with nothing to show reads Keep.
-Each kind also counts the Implicit signals in the range, on pull requests the service opened. A signal counts for the work that opened the pull request, and for Review when it names a Review run.
+Each kind also counts the Implicit signals in the range, on pull requests the service opened. A signal counts for the work that opened the pull request, and for Review when it names a Review run. A revert also counts for Review on a pull request a person opened, because it is a defect Review missed.
 
 Do not use ROI, value score, impact score, cost-benefit, efficiency, or worth.
 
@@ -640,16 +667,20 @@ Use Agent feedback. Do not use rating, vote, or reaction.
 
 One action a person took on GitHub on agent work. The service reads it from state it already observes, so it needs no click.
 
-The service records each one once. There are four kinds:
+The service records each one once. There are five kinds:
 
 - Human commit: a head the service did not publish replaced the head of a READY Review run.
 - Closed unmerged: a person closed the pull request without a merge.
 - Merged untouched: the pull request merged, and the service published every head after the first.
 - Logged finding pickup: a person asked an agent to fix one Logged Review finding.
+- Reverted: a later merged pull request in the same repository reverted this merged pull request.
 
 Only pull requests the service opened or reviewed get one.
-A contributor's pull request gets no human commit, close, or merge signal. A Logged finding pickup still counts there.
+A contributor's pull request gets no human commit, close, or merge signal. A Logged finding pickup and a revert still count there.
 Only a close or merge that GitHub confirmed counts.
+A revert names its pull request in one of three ways: the `Reverts OWNER/REPOSITORY#N` line from GitHub's Revert button, a title that starts with revert and names one pull request, or the `This reverts commit SHA` line from `git revert`.
+The service sees a revert only when it observed the reverting pull request while it was open.
+A revert counts against a Review run only when that run answered the merged head.
 The service never reads the commit author. Sessions on the service host commit as the GitHub App.
 So a head with no Publication command counts as a human commit. A person's rebase or base branch merge counts too.
 On a pull request Wolfstar opened, a human commit is often planned work. The agent-feedback Routine reads human commits and closes only on pull requests the service opened.
@@ -674,6 +705,8 @@ Use `READY`, `PENDING`, or `BLOCKED`. Only `READY` shows confidence.
 
 `PENDING` and `BLOCKED` are GitHub's own words: `PENDING` is a check status and a review state, `blocked` is a mergeable state. Do not use waiting, in progress, or failed.
 
+Comments write the outcome in sentence case on the Status line: Ready, Pending, Blocked. Labels, the Journal, and the dashboard keep the capitals.
+
 ### Running label
 
 One GitHub label, `wolfstar-agent-running`, that says an Agent holds a Running Task on this issue or pull request now.
@@ -692,11 +725,53 @@ Use `Fixed` after repair. Use `Open` with the next action while unresolved.
 
 GitHub's `annotation` is anchored to a file and line on a check run. A Review finding is prose, so it is not an annotation. Never use annotation for it.
 
+### Logged finding
+
+One Review finding at impact 80 or below. It never blocks Review or starts automatic Repair.
+
+Comments call it a follow-up. They fold follow-ups under the verdict and list each one on one line with its score, title, and location. The proof and fix go on the line under it, unless the follow-up's thread beside the code shows them. A follow-up below 40/100 is counted and never listed or threaded.
+
+Use follow-up in comments and Logged finding in code and the Journal. Do not use nit, suggestion, or optional follow-up.
+
+A tick on a follow-up routes by its Finding scope: Repair on this branch before merge, or a Follow-up issue. Do not use after-merge follow-up pull request; a new tick never opens one.
+
+### Finding scope
+
+Where one Logged finding sits in the diff the Review covered. `change` means a line this pull request added or changed. `existing` means code already on the base branch.
+
+The controller computes it from the exact base and head comparison when it records the Review run. An Agent never supplies it. Unknown means the diff could not place the line, and every run recorded before Finding scope existed reads as unknown.
+
+Comments group follow-ups as In this change, Already in the base branch by its real name, and Not matched to the diff. An unknown scope never routes a tick to Repair.
+
+Do not call it the Auto merge scope, which is a repository policy.
+
+### Follow-up issue
+
+The issue a follow-up tick files, labelled `wolfstar-agent-follow-up`. Issue triage picks it up without an Approval, because Wolfstar's tick asked for it.
+
+One finding gets at most one per pull request, matched by its fingerprint. On a merged pull request, one `File these as one issue` tick files one issue for every unfixed follow-up of the reviewed head.
+
+### Status line
+
+The first visible line of every comment this service writes: a dot, the outcome in bold, and one fact only that comment knows.
+
+The dot says who holds the work. ⚪ means the agent has it. 🟢 means READY. 🟠 means Wolfstar or the author must act. 🟣 means merged or published.
+
+A notification preview shows this line alone. It never restates what GitHub's merge box shows, such as CI status or a merge conflict, unless a failed gate is the only reason for Blocked.
+
+### Stuck
+
+The canonical comment state for a Task that will not run again until Wolfstar acts.
+
+A Review whose attempts are spent, a Review that stopped on a provider failure, and a Review that waits on a Baseline repair all read Stuck. The line after it names the cause. The raw provider error stays in the Dashboard.
+
+Use Stuck on the Status line alone. Dashboard copy says Action required, and an Agent blocker keeps its own name.
+
 ### Pull request diagram
 
 One PR Lens picture of an Issue work change, drawn from a graph document the Agent authors.
 
-The Agent writes `.pr-lens/graph.json` in its worktree when the change touches three or more modules, crosses a boundary, or has a sequence a reviewer must follow. The controller validates and draws the top view, uploads it as a GitHub user attachment with Wolfstar's CLI login, and places it in the description above the AI disclosure. A document that does not validate is logged and the pull request opens without a picture.
+The Agent writes `.pr-lens/graph.json` in its worktree only when the change moves data or control across modules, services, or stores and has no visible result. A change whose result shows in a page or component gets none. The controller attaches only this diagram, so such a pull request opens without a picture. The controller validates and draws the top view, uploads it as a GitHub user attachment with Wolfstar's CLI login, and places it in the description above the AI disclosure. A document that does not validate is logged and the pull request opens without a picture.
 
 Use Pull request diagram. Do not use lens, graph, picture, image, or architecture diagram for the published result. The Agent's input is the graph document.
 
@@ -766,6 +841,8 @@ An intentional shutdown never creates an Incident. Reaching a Reserve never crea
 
 Use instead of error, problem, outage, or alert in dashboard copy.
 
+A `private_detail` Incident, shown as Private detail, records that the publish boundary removed a local path, a private host, or a raw provider error from a public body before the write.
+
 ### Recovery
 
 What the controller will do about one Incident without being asked.
@@ -783,6 +860,16 @@ It routes the merge and never the Review. A Review runs on every tracked pull re
 Two independent answers produce it. The controller computes a floor from the changed paths and their counts, and the Review Agent returns a claim from the diff. The more dangerous of the two wins, so `Contained` needs both to agree.
 
 Use Merge risk. Do not use risk level, merge tier, risk score, or risk rating.
+
+### Protected path
+
+A changed path that Auto merge never merges, in any scope. The label never overrides it. A `Contained` Merge risk never overrides it either.
+
+It covers agent instruction files, every file under `.github/`, `CODEOWNERS`, `.gitattributes`, and `.gitmodules`. The list is fixed in code, so a repository cannot change it. Merge risk always marks a Protected path `Sensitive`.
+
+A repository's `sensitive_paths` is a different list. It marks Merge risk `Sensitive`, and the label can still override that. The terminal's `protectedPaths` setting is unrelated: it names local paths the terminal sandbox hides.
+
+Use Protected path. Do not use protected file or locked path.
 
 ### Benchmark
 
@@ -857,6 +944,8 @@ Evidence that a skill, policy, or workflow should change.
 | needs attention, stuck, human required                                             | Action required                                                    | GitHub's own check conclusion                                                                    |
 | waiting, in progress                                                               | PENDING                                                            | GitHub's own check status and review state                                                       |
 | failed, as a Review outcome                                                        | BLOCKED                                                            | GitHub's own mergeable state                                                                     |
+| canvas, river, feed, stream, as the view's name                                    | Timeline                                                           | One view, named after GitHub's own timeline                                                      |
+| webhook event, hook, payload, notification                                         | Delivery                                                           | GitHub's word for one webhook send                                                               |
 | job                                                                                | Task                                                               | `job` is a GitHub Actions unit and must keep that meaning                                        |
 | scheduled task, cron task                                                          | Routine                                                            | A Task belongs to an Item. A Routine answers a clock.                                            |
 | bot                                                                                | Agent                                                              | Reads as a GitHub App, which the agent is not                                                    |
@@ -877,6 +966,7 @@ Evidence that a skill, policy, or workflow should change.
 | reasoning variant, thinking level, effort level                                    | Reasoning effort                                                   | Codex's own name for the setting                                                                 |
 | PR Owner, PR ownership, deployment ownership                                       | Take Ownership                                                     | One workflow                                                                                     |
 | risk level, merge tier, skip review, review waiver, review exemption               | Auto merge, or Merge risk for the routing value                    | Auto merge never affects whether review runs                                                     |
+| protected file, locked path                                                        | Protected path                                                     | One concept. A repository's `sensitive_paths` only routes Merge risk                             |
 | restart queue, drain mode                                                          | Restart request                                                    | Queue and Pause already name different service concepts                                          |
 | upgrade, refresh, sync                                                             | Service update                                                     | These words name different package and data operations                                           |
 | journal, lease, fence, mutation, publication, revision, snapshot, item, agent role | Name the issue, pull request, commit, or action the reader can see | These words name internal Service details in this context                                        |

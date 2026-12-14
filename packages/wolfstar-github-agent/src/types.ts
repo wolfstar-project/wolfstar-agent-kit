@@ -2,6 +2,7 @@ import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
 import type { AutoMergePolicy } from './auto-merge.ts'
 import type { PullRequestPurpose } from './baseline-repair-state.ts'
 import type { DesktopBroker } from './desktop-broker.ts'
+import type { FindingScope } from './finding-scope.ts'
 import type { GitHubRateLimitHold } from './github-rate-limit.ts'
 import type { AgentSlotLimits, HostCapacity } from './host-capacity.ts'
 import type { MergeRisk, MergeRiskPolicy } from './merge-risk.ts'
@@ -268,10 +269,12 @@ export interface GitHubIssueItem extends GitHubItemBase {
   /** Title, body, non-controller comments, and human labels at observation time. */
   contentDigest: string
   /**
-   * True when a Routine filed this issue as one Candidate's proposal.
+   * True when this service filed the issue: a Routine's Candidate proposal,
+   * or an unchanged follow-up verified against its publication receipt.
    *
    * An allowlist that lists only human authors would otherwise drop the issue
-   * again before triage ever read it, because the agent filed it.
+   * again before triage ever read it, because the agent filed it. The name
+   * predates follow-up issues and is kept, because stored Revisions carry it.
    */
   routineFiled: boolean
   /** True when this is a Routine run log, including one filed by another controller. */
@@ -431,6 +434,12 @@ export type ReviewFinding =
         identity: string
         location: { path: string; line: number | null }
         proof: string
+        /**
+         * Whether this pull request added the finding's line, computed by the
+         * controller from the reviewed diff. Absent means unknown, which
+         * covers every run recorded before it existed.
+         */
+        scope?: FindingScope
       }
     }
   | {
@@ -549,6 +558,16 @@ export interface ReviewRun {
    * existed, and every provider that names no effort.
    */
   reasoningEffort?: CodexReasoningEffort | null
+  /**
+   * What this Review exercised, in one clause the Agent wrote.
+   *
+   * Only the Review knows it, so the canonical comment reads
+   * `Checked … Not checked: …`. Absent or null covers every run recorded
+   * before the field existed, and the comment falls back to a plain line.
+   */
+  checked?: string | null
+  /** The largest part this Review did not exercise. Null when it skipped nothing. */
+  notChecked?: string | null
 }
 
 /**
@@ -691,7 +710,7 @@ export interface ClaimedReviewFixTask extends ReviewFixTask {
   repositoryMapping: RepositoryMapping
   pullRequest: GitHubPullRequestItem
   rounds: { number: number; limit: number; prior: RepairRound[] }
-  pickup?: { _tag: 'LoggedFinding'; finding: Extract<ReviewFinding, { _tag: 'Logged' }> }
+  pickup?: { _tag: 'LoggedFinding'; finding: Extract<ReviewFinding, { _tag: 'Logged' }>; target?: 'head' }
   request?: { _tag: 'OwnerComment'; instruction: string; requestedBy: string; requestId: string }
 }
 
@@ -976,6 +995,59 @@ export interface ClaimedCandidateIssueCommand extends CandidateIssueCommand {
   workerId: string
 }
 
+/** What a Routine run concluded, when its Routine states a verdict. */
+export interface RoutineVerdict {
+  severity: 'GREEN' | 'AMBER' | 'RED'
+  coverage: 'complete' | 'incomplete'
+}
+
+/**
+ * The fields one run log entry prints, written when the report is staged.
+ *
+ * The run log used to print the Agent's whole report, up to 15,000 characters
+ * a week. The public entry now prints counts and owners. The full report stays
+ * in the private archive that the Dashboard shows.
+ */
+export type RunLogEntry =
+  | {
+      _tag: 'Scanned'
+      /** Every Candidate the Agent returned, including the ones the controller dropped. */
+      found: number
+      /** Candidates this run recorded first. */
+      fresh: number
+      /** Candidates an earlier run of the same Routine recorded. */
+      known: number
+      outsideScope: number
+      /** Null when the Routine sets no file limit. */
+      oversized: { limit: number; count: number } | null
+      /** New and known Candidates, in the order the Agent returned them. */
+      fingerprints: string[]
+      verdict: RoutineVerdict | null
+    }
+  /** The controller writes this list from its own Review records. */
+  | { _tag: 'ReadyDigest'; total: number; list: string }
+  | { _tag: 'Failed'; reason: string }
+
+/** What the controller did with the issue one Candidate asked for. */
+export type CandidateIssueState =
+  | { _tag: 'NotRequested' }
+  | { _tag: 'Requested' }
+  | { _tag: 'Refused' }
+  | { _tag: 'Filed'; number: number }
+
+/** One Candidate a run reported, read again when its run log entry is written. */
+export interface ReportedCandidate {
+  /**
+   * The title the Agent wrote, or null when it wrote none.
+   *
+   * Readers elsewhere fall back to the claim. The run log must not: a
+   * report-mode claim never reaches GitHub.
+   */
+  title: string | null
+  result: CandidateResult
+  issue: CandidateIssueState
+}
+
 /** One request to write what a Routine run did to its tracking issue. */
 export interface RoutineReportCommand {
   id: string
@@ -983,15 +1055,23 @@ export interface RoutineReportCommand {
   runId: string
   repository: string
   routineName: RoutineName
+  /** The private archive of the run. The Dashboard shows it; only the daily check-in publishes it. */
   body: string
-  verdict: { severity: 'GREEN' | 'AMBER' | 'RED'; coverage: 'complete' | 'incomplete' } | null
+  verdict: RoutineVerdict | null
+  entry: RunLogEntry
 }
 
 /** One leased report, with the tracking issue it belongs to when one exists. */
-export interface ClaimedRoutineReportCommand extends RoutineReportCommand {
+export interface ClaimedRoutineReportCommand extends Omit<RoutineReportCommand, 'entry'> {
   repositoryMapping: RepositoryMapping
   trackingIssueNumber: number | null
+  scheduledFor: string
+  /** Null for a report staged before run log entries had fields. Its archive body publishes instead. */
+  entry: RunLogEntry | null
+  /** The run's own new Candidates. The daily check-in lists them. */
   candidates: Candidate[]
+  /** Every Candidate the entry names, new or known, with its issue. */
+  reported: ReportedCandidate[]
   fence: number
   workerId: string
 }
@@ -1390,6 +1470,8 @@ export type MutationWorkerOutcome =
   | { _tag: 'Superseded'; reason: string; usage?: AgentTokenUsage }
 
 export type ClaimedPublicationCommand = PublicationCommand & {
+  /** Durable selected finding authority, distinct from general Review Repair approval. */
+  selectedFinding?: true
   workerId: string
   fence: number
   leaseExpiresAt: string
@@ -1627,7 +1709,8 @@ export type AgentSelection =
 
 export type QueueState =
   | { _tag: 'Active'; work: AgentRole }
-  | { _tag: 'ActionRequired'; reason: string }
+  /** `work` names the Task kind that stopped, when one did. */
+  | { _tag: 'ActionRequired'; reason: string; work?: AgentRole }
   | { _tag: 'AwaitingApproval'; kind: PullRequestApprovalKind | IssueApprovalWork }
   | { _tag: 'Queued'; work: AgentRole }
   | { _tag: 'Pending'; reason: string }
@@ -1708,6 +1791,12 @@ export type IncidentKind =
    * this Incident is the one place the red base reads as work for a person.
    */
   | 'baseline_repair_action_required'
+  /**
+   * A body bound for GitHub carried a private path or link, and the
+   * controller removed it before publishing. Nothing leaked, but a template
+   * or an Agent answer wrote it, so a person finds and fixes that source.
+   */
+  | 'private_detail'
   | 'unknown'
 
 /** What the controller will do about an Incident without being asked. */

@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import {
   classifyPullRequestPaths,
   createPullRequestTriageController,
+  isProtectedPath,
   proseOnlyQuestions,
   triageDecider,
 } from '../src/pull-request-triage.ts'
@@ -170,6 +171,8 @@ describe('classifyPullRequestPaths', () => {
     ['a Claude command', ['CHANGELOG.md', '.claude/commands/ship.md'], '.claude/commands/ship.md'],
     ['a Codex prompt', ['LICENSE', '.codex/prompts/review.md'], '.codex/prompts/review.md'],
     ['a Markdown file under .github', ['.github/PULL_REQUEST_TEMPLATE.md'], '.github/PULL_REQUEST_TEMPLATE.md'],
+    ['Review instructions', ['README.md', 'REVIEW.md'], 'REVIEW.md'],
+    ['code owners under docs', ['docs/guide.md', 'docs/CODEOWNERS'], 'docs/CODEOWNERS'],
     ['a code file under a nested docs directory', ['src/docs/parser.ts'], 'src/docs/parser.ts'],
     ['a fixture under a nested docs directory', ['test/docs/fixture.json'], 'test/docs/fixture.json'],
     ['no changed files', [], undefined],
@@ -194,6 +197,41 @@ describe('classifyPullRequestPaths', () => {
         'docs/assets/diagram.svg',
       ]),
     ).toEqual({ _tag: 'ProseOnly' })
+  })
+})
+
+describe('isProtectedPath', () => {
+  it.each([
+    '.github/workflows/ci.yml',
+    '.github/CODEOWNERS',
+    'CODEOWNERS',
+    'docs/CODEOWNERS',
+    '.gitattributes',
+    'packages/engine/.gitattributes',
+    '.gitmodules',
+    'REVIEW.md',
+    'packages/engine/REVIEW.md',
+    'CLAUDE.md',
+    'packages/engine/AGENTS.md',
+    'skills/pr/SKILL.md',
+    'GLOSSARY.md',
+    '.claude/settings.json',
+    '.codex/config.toml',
+    'agent-context/repository.md',
+  ])('protects %s', (path) => {
+    expect(isProtectedPath(path)).toBe(true)
+  })
+
+  it.each([
+    'src/index.ts',
+    'README.md',
+    'docs/guide.md',
+    'src/codeowners.ts',
+    'packages/engine/CODEOWNERS',
+    'vendor/library/.gitmodules',
+    'docs/REVIEW-GUIDE.md',
+  ])('leaves %s unprotected', (path) => {
+    expect(isProtectedPath(path)).toBe(false)
   })
 })
 
@@ -470,7 +508,7 @@ describe('pull request triage controller', () => {
       }),
     ).resolves.toEqual(ok(undefined))
     expect(harness.comments).toHaveLength(1)
-    expect(harness.comments[0]).toContain('REVIEW SKIPPED')
+    expect(harness.comments[0]).toContain('⚪ **Review skipped** · prose-only change')
     expect(harness.comments[0]).toContain(`<!-- reviewed-sha: ${subject.headSha} -->`)
     expect(harness.comments[0]).toContain('wolfstar-agent-review')
     expect(harness.stamped).toEqual(['ADVERSARIAL_REVIEW_SKIPPED'])
@@ -503,7 +541,7 @@ describe('pull request triage controller', () => {
         headSha: subject.headSha,
         update: {
           _tag: 'Completed',
-          title: '🤖 REVIEW SKIPPED',
+          title: '⚪ Review skipped · prose-only change',
           conclusion: 'neutral',
           completedAt: '2026-09-18T00:30:00.000Z',
         },
@@ -512,7 +550,7 @@ describe('pull request triage controller', () => {
         headSha: subject.headSha,
         update: {
           _tag: 'Completed',
-          title: '🤖 REVIEW SKIPPED',
+          title: '⚪ Review skipped · prose-only change',
           conclusion: 'neutral',
           completedAt: '2026-09-18T00:30:00.000Z',
         },

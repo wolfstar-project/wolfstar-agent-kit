@@ -6,6 +6,7 @@ import type { ClaimedReleaseNote } from './package-release-store.ts'
 import type { PublicationRemote } from './publication-scheduler.ts'
 import type { RepairRecoveryArtifact, RepairRecoveryWorktrees } from './repair-recovery.ts'
 import type { Result } from './result.ts'
+import type { HeadAdvance } from './review-reuse.ts'
 import type {
   ClaimedAdversarialReviewTask,
   ClaimedBaselineRepairTask,
@@ -36,6 +37,7 @@ import { dependencyUpdateLabel, isDependencyFile } from './dependency-update-lab
 import {
   canPushBranch,
   canRepairBaseline,
+  canRepairSelectedFindingOnHead,
   canResolveConflictPullRequestHead,
   canWorkIssues,
   canWritePullRequestHead,
@@ -182,6 +184,93 @@ export interface AgentWorkspaceManager {
     worktree: PreparedWorkerWorkspace,
     signal: AbortSignal,
   ) => Promise<Result<void, string>>
+  /** Reads what the commits after an earlier reviewed head contain. Read only. */
+  readHeadAdvance: (
+    worktree: PreparedWorkerWorkspace,
+    earlierHeadSha: string,
+    signal: AbortSignal,
+  ) => Promise<Result<HeadAdvance, string>>
+}
+
+/**
+ * Reads what the commits between an earlier reviewed head and this head contain.
+ *
+ * A merge counts as clean when its tree equals the tree `git merge-tree`
+ * writes for its two parents. Comparing trees, rather than reading an empty
+ * remerge diff, also catches a merge that edits a file Git merged cleanly.
+ */
+export async function readHeadAdvance(
+  path: string,
+  commits: { earlierHeadSha: string; headSha: string; baseSha: string },
+  signal: AbortSignal,
+): Promise<Result<HeadAdvance, string>> {
+  const ancestor = await runGit(path, ['merge-base', '--is-ancestor', commits.earlierHeadSha, commits.headSha], signal)
+  if (ancestor.exitCode === 1) return ok({ _tag: 'Rewritten' })
+  if (ancestor.exitCode !== 0) return err(`Could not compare the reviewed head: ${ancestor.stderr}`)
+  const listed = await runGitScalar(
+    path,
+    ['rev-list', '--parents', commits.headSha, `^${commits.earlierHeadSha}`, `^${commits.baseSha}`],
+    signal,
+  )
+  if (listed.exitCode !== 0) return err(`Could not list the new commits: ${listed.stderr}`)
+  const added = listed.stdout === '' ? [] : listed.stdout.split('\n').map((line) => line.split(' '))
+  if (added.some((parents) => parents.length !== 3)) return ok({ _tag: 'NewCommits' })
+  const resolved: string[] = []
+  for (const [merge, first, second] of added) {
+    const tree = await runGitScalar(path, ['rev-parse', `${merge}^{tree}`], signal)
+    const automatic = await runGitScalar(path, ['merge-tree', '--write-tree', '--no-messages', first!, second!], signal)
+    if (tree.exitCode !== 0 || (automatic.exitCode !== 0 && automatic.exitCode !== 1))
+      return err(`Could not recreate base merge ${merge}: ${tree.stderr || automatic.stderr}`)
+    // Exit 1 means Git's own merge conflicted. A modify/delete conflict leaves
+    // the kept file in that tree with no markers, so a matching tree is not
+    // proof that nobody resolved anything.
+    if (automatic.exitCode !== 0 || automatic.stdout.split('\n')[0] !== tree.stdout) resolved.push(merge!)
+  }
+  const changed = await runGit(
+    path,
+    ['diff', '--name-only', '-z', '--no-renames', commits.earlierHeadSha, commits.headSha],
+    signal,
+  )
+  if (changed.exitCode !== 0) return err(`Could not list the merged paths: ${changed.stderr}`)
+  const changedPaths = changed.stdout.split('\0').filter((entry) => entry !== '')
+  if (resolved.length > 0) return ok({ _tag: 'ResolvedBaseMerges', merges: resolved, changedPaths })
+  // A clean merge can still move the pull request's own edit, for example
+  // into a file the base branch renamed. Only the same edits at the same
+  // paths keep the earlier verdict.
+  const earlier = await pullRequestEdits(path, commits.baseSha, commits.earlierHeadSha, signal)
+  const current = await pullRequestEdits(path, commits.baseSha, commits.headSha, signal)
+  if (earlier._tag === 'Err') return earlier
+  if (current._tag === 'Err') return current
+  return earlier.value === current.value ? ok({ _tag: 'CleanBaseMerges', changedPaths }) : ok({ _tag: 'ChangedDiff' })
+}
+
+/**
+ * The lines a head adds and removes against its merge base, with paths.
+ *
+ * Line numbers and hunk context drop out, because a base merge moves them
+ * without changing what the pull request edits.
+ */
+async function pullRequestEdits(
+  path: string,
+  baseSha: string,
+  headSha: string,
+  signal: AbortSignal,
+): Promise<Result<string, string>> {
+  const mergeBase = await runGitScalar(path, ['merge-base', baseSha, headSha], signal)
+  if (mergeBase.exitCode !== 0) return err(`Could not find the merge base of ${headSha}: ${mergeBase.stderr}`)
+  const diff = await runGit(
+    path,
+    ['diff', '-U0', '--no-color', '--no-ext-diff', '--find-renames', mergeBase.stdout, headSha],
+    signal,
+  )
+  if (diff.exitCode !== 0) return err(`Could not read the edits of ${headSha}: ${diff.stderr}`)
+  return ok(
+    diff.stdout
+      .split('\n')
+      .filter((line) => !line.startsWith('index '))
+      .map((line) => (line.startsWith('@@') ? '@@' : line))
+      .join('\n'),
+  )
 }
 
 export interface BaselineRepairWorktreeManager {
@@ -773,6 +862,112 @@ async function conflictWritablePaths(
   return ok([...new Set([...worktree.conflictedFiles, ...merged.stdout.split('\0').filter(Boolean)])].sort())
 }
 
+/** One problem that `git diff --check` reports. */
+interface DiffCheckProblem {
+  /** `path:line: message`. Line numbers count in the result, so both parents name a problem the same way. */
+  header: string
+  /** The header and the line Git quotes under it. */
+  report: string
+}
+
+type DiffCheckOutcome = { _tag: 'Clean' } | { _tag: 'Problems'; output: string }
+
+/**
+ * Whitespace problems that the conflict resolution itself adds to the merge.
+ *
+ * Checking the result against the pull request head alone also reports every
+ * line the base branch brought in. A resolution that kept the deliberate
+ * Markdown hard line breaks of the base branch failed that way. A line belongs
+ * to the resolution only when it is new against both parents. So the check
+ * runs against each parent and keeps the problems that both report.
+ *
+ * A combined diff states the same rule, but Git ignores `--check` there.
+ * `git diff-tree --check --cc` and `git show --check` report nothing for a
+ * merge, even when the resolution adds trailing whitespace.
+ */
+async function resolutionWhitespaceProblems(
+  worktree: PreparedConflictWorktree,
+  signal: AbortSignal,
+): Promise<Result<DiffCheckProblem[], string>> {
+  const head = await diffCheckAgainst(worktree.path, worktree.headSha, signal)
+  if (head._tag === 'Err') return head
+  if (head.value._tag === 'Clean') return ok([])
+  const base = await diffCheckAgainst(worktree.path, worktree.baseSha, signal)
+  if (base._tag === 'Err') return base
+  if (base.value._tag === 'Clean') return ok([])
+
+  const headPaths = await runGit(worktree.path, ['diff', '--name-only', '--no-renames', '-z', worktree.headSha], signal)
+  if (headPaths.exitCode !== 0) return err(`Could not inspect what the resolution changed: ${headPaths.stderr}`)
+  const basePaths = await runGit(worktree.path, ['diff', '--name-only', '--no-renames', '-z', worktree.baseSha], signal)
+  if (basePaths.exitCode !== 0) return err(`Could not inspect what the resolution changed: ${basePaths.stderr}`)
+  const paths = [...new Set([...headPaths.stdout.split('\0'), ...basePaths.stdout.split('\0')])].filter(Boolean)
+  const headProblems = readDiffCheck(head.value.output, paths)
+  if (headProblems._tag === 'Err') return headProblems
+  const baseProblems = readDiffCheck(base.value.output, paths)
+  if (baseProblems._tag === 'Err') return baseProblems
+  const againstBoth = new Set(baseProblems.value.map((problem) => problem.header))
+  return ok(headProblems.value.filter((problem) => againstBoth.has(problem.header)))
+}
+
+async function diffCheckAgainst(
+  checkout: string,
+  parent: string,
+  signal: AbortSignal,
+): Promise<Result<DiffCheckOutcome, string>> {
+  // A base branch can bring in thousands of problems, so stream the output
+  // instead of applying execFile's 1 MiB limit.
+  const check = await runGitPathOutput(checkout, ['diff', '--check', '--no-color', '--no-renames', parent], signal)
+  if (check.exitCode === 0) return ok({ _tag: 'Clean' })
+  // `--check` exits 2 when it finds a problem. Any other failure must not read as clean.
+  return check.exitCode === 2 && check.stdout.length > 0
+    ? ok({ _tag: 'Problems', output: check.stdout })
+    : err(`Could not run git diff check: ${check.stderr || check.stdout}`)
+}
+
+/**
+ * Reads `git diff --check` output into its problems.
+ *
+ * Git prints each raw path, which may hold a colon, a newline, or a leading
+ * `+`. So only an exact changed path starts a header, and every other line
+ * must be a `+` line that Git quotes under the header before it. Output in any
+ * other shape fails, so no problem disappears unread.
+ */
+function readDiffCheck(output: string, paths: readonly string[]): Result<DiffCheckProblem[], string> {
+  // The longest path wins, so `notes` never claims the header of `notes:2: draft.md`.
+  const anchors = [...paths].sort((left, right) => right.length - left.length)
+  const headers: Array<{ start: number; end: number }> = []
+  let position = 0
+  while (position < output.length) {
+    const headerEnd = diffCheckHeaderEnd(output, position, anchors)
+    if (headerEnd !== undefined) {
+      headers.push({ start: position, end: headerEnd })
+      position = headerEnd
+      continue
+    }
+    const newline = output.indexOf('\n', position)
+    const lineEnd = newline === -1 ? output.length : newline + 1
+    if (headers.length === 0 || output[position] !== '+')
+      return err(`Could not read git diff check output: ${cleanLine(output.slice(position, lineEnd))}`)
+    position = lineEnd
+  }
+  return ok(
+    headers.map((header, index) => ({
+      header: output.slice(header.start, header.end),
+      report: output.slice(header.start, headers[index + 1]?.start ?? output.length),
+    })),
+  )
+}
+
+function diffCheckHeaderEnd(output: string, start: number, paths: readonly string[]): number | undefined {
+  for (const path of paths) {
+    if (!output.startsWith(`${path}:`, start)) continue
+    const location = /\d+: [^\n]+(?:\n|$)/y
+    location.lastIndex = start + path.length + 1
+    if (location.test(output)) return location.lastIndex
+  }
+  return undefined
+}
+
 export function createConflictWorktreeManager(options: ConflictWorktreeManagerOptions): ConflictWorktreeManager {
   if (options.gitIdentity === undefined) throw new Error('A Git commit identity is required.')
   const gitIdentity = options.gitIdentity
@@ -940,9 +1135,10 @@ export function createConflictWorktreeManager(options: ConflictWorktreeManagerOp
     if (untracked.stdout.length > 0)
       return err(`The worker created an untracked file: ${untracked.stdout.split('\0')[0]}.`)
 
-    const diffCheck = await runGit(worktree.path, ['diff', '--check', 'HEAD'], signal)
-    if (diffCheck.exitCode !== 0)
-      return err(`Resolved patch failed git diff check: ${diffCheck.stdout || diffCheck.stderr}`)
+    const whitespace = await resolutionWhitespaceProblems(worktree, signal)
+    if (whitespace._tag === 'Err') return whitespace
+    if (whitespace.value.length > 0)
+      return err(`Resolved patch failed git diff check: ${whitespace.value.map((problem) => problem.report).join('')}`)
 
     // Stage only verified paths still in the index. A worker's `git rm` already
     // stages a deletion and removes its index entry, so naming it fails git add.
@@ -1165,6 +1361,14 @@ export function createAgentWorkspaceManager(options: ConflictWorktreeManagerOpti
       return tracked.stdout.length === 0
         ? ok(undefined)
         : err('The Review Agent changed files. Review must stay read only.')
+    },
+
+    readHeadAdvance(worktree, earlierHeadSha, signal) {
+      return readHeadAdvance(
+        worktree.path,
+        { earlierHeadSha, headSha: worktree.headSha, baseSha: worktree.baseSha },
+        signal,
+      )
     },
   }
 }
@@ -1921,6 +2125,16 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
         if (!canWritePullRequestHead(command.repositoryMapping))
           return err('Repository policy does not authorize writing this pull request head.')
         const headRepository = publicationTargetRepository(command)
+        if (headRepository.toLowerCase() === command.repository.toLowerCase()) {
+          const protectedBranch = await options.github.isBranchProtected(
+            command.repositoryMapping,
+            command.headRef,
+            signal,
+          )
+          if (protectedBranch._tag === 'Err') return err(protectedBranch.error.message)
+          if (protectedBranch.value) return err('The pull request head branch is protected.')
+        }
+        // Read the live Repair scope after every other remote preparation read.
         const pullRequest = await options.github.getPullRequest(
           command.repositoryMapping,
           command.pullRequestNumber,
@@ -1937,32 +2151,26 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
           pullRequest.value.draft ||
           pullRequest.value.mergeState !== (command.taskKind === 'resolve_conflict' ? 'conflicting' : 'clean') ||
           pullRequest.value.headSha !== command.expectedHeadSha ||
+          (command.taskKind === 'review_fix' && pullRequest.value.baseRef !== command.baseRef) ||
           pullRequest.value.headRef !== command.headRef ||
           pullRequest.value.headRepository.toLowerCase() !== headRepository.toLowerCase() ||
           !canWriteHead ||
+          (command.selectedFinding === true &&
+            !canRepairSelectedFindingOnHead(command.repositoryMapping, pullRequest.value)) ||
           (command.taskKind === 'resolve_conflict' &&
             !canResolveConflictPullRequestHead(command.repositoryMapping, pullRequest.value))
         ) {
           return err('The pull request no longer authorizes publication.')
         }
-        if (headRepository.toLowerCase() === command.repository.toLowerCase()) {
-          const protectedBranch = await options.github.isBranchProtected(
-            command.repositoryMapping,
-            command.headRef,
-            signal,
-          )
-          if (protectedBranch._tag === 'Err') return err(protectedBranch.error.message)
-          if (protectedBranch.value) return err('The pull request head branch is protected.')
-        }
       }
       if (!isSafeGitRef(command.baseRef) || command.baseRef === command.headRef)
         return err('The pull request base branch is unsafe.')
-      const credential = await token(command, signal)
-      if (credential._tag === 'Err') return credential
       // A Repair commit is based on the unchanged pull request head. A moving
       // base cannot invalidate its patch, and fresh Review checks the new head
       // against the latest base after publication.
       if (command._tag === 'UpdatePullRequest' && command.taskKind === 'review_fix') return ok(undefined)
+      const credential = await token(command, signal)
+      if (credential._tag === 'Err') return credential
       // A stacked pull request merges into another pull request's head branch, so
       // the branch this pins is the recorded base, never the default branch.
       const base = await runGit(
@@ -2014,7 +2222,7 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
       const headSha = result.stdout.split(/\s+/)[0]
       return headSha === undefined || headSha.length === 0 ? ok(null) : ok(headSha)
     },
-    async push(command, signal) {
+    async push(command, signal, beforeSend) {
       if (!isSafeGitRef(command.headRef)) return err('Pull request head ref is unsafe.')
       const repository = repositoryGitDirectory(options.root, command.repository)
       const artifact = await runGitScalar(repository, ['rev-parse', command.artifactRef], signal)
@@ -2045,13 +2253,22 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
       if (ancestor.exitCode !== 0) return err('The prepared commit is not based on the expected pull request head.')
       const credential = await token(command, signal)
       if (credential._tag === 'Err') return credential
+      const authorized = await beforeSend?.()
+      if (authorized?._tag === 'Err') return authorized
       const ref = `refs/heads/${command.headRef}`
       // Replace a leftover branch from an earlier attempt. Never rewrite a contributor's pull request branch.
       const refspec =
         command._tag === 'OpenPullRequest' ? `+${command.artifactRef}:${ref}` : `${command.artifactRef}:${ref}`
       const result = await runGit(
         repository,
-        ['push', remoteUrl(publicationTargetRepository(command)), refspec],
+        [
+          'push',
+          ...(command._tag === 'UpdatePullRequest' && command.taskKind === 'review_fix'
+            ? [`--force-with-lease=${ref}:${command.expectedHeadSha}`]
+            : []),
+          remoteUrl(publicationTargetRepository(command)),
+          refspec,
+        ],
         signal,
         credential.value,
         options.remoteUrl !== undefined,

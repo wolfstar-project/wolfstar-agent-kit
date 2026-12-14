@@ -284,8 +284,8 @@ describe('issue triage classification', () => {
     await expect(
       instance.settle(repositoryMapping(), issue, decision.result, new AbortController().signal),
     ).resolves.toEqual(ok(undefined))
-    expect(comments[0]).toContain('Issue triage')
-    expect(comments[0]).toContain('Wait to implement')
+    expect(comments[0]).toContain('⚪ **Wait to implement**')
+    expect(comments[0]).toContain("automated triage, not Wolfstar's commitment")
     expect(labels).toEqual(['WAIT_TO_IMPLEMENT'])
   })
 })

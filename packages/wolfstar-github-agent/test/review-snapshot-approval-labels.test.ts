@@ -2,7 +2,7 @@ import type { Octokit } from 'octokit'
 import { describe, expect, it } from 'vitest'
 import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { ok } from '../src/result.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 const baseSha = 'b'.repeat(40)
 
@@ -63,6 +63,7 @@ function client(labels: string[], comments: Array<{ user: { login: string }; bod
 describe('review snapshot approval labels', () => {
   it('reads the manual Review label the poller reads', async () => {
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client(['wolfstar-agent-review', 'bug']),
@@ -98,6 +99,7 @@ describe('review snapshot approval labels', () => {
 
 it('selects only the pull request author comments for image evidence', async () => {
   const source = createGitHubAgentSource({
+    publicText: testPublicText,
     actorLogin: () => 'bot',
     ownAppId: 98114,
     createClient: () =>

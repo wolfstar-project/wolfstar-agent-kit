@@ -19,7 +19,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { createAgentEgress } from './agent-egress.ts'
@@ -32,7 +32,12 @@ import {
   vitalsComparisonScript,
 } from './vitals-comparison-runtime.ts'
 import { resolveBrowserSetupRuntime } from './worker-browser-runtime.ts'
-import { isPnpmPackagePath, resolvePnpmPackage, resolveWorkerHostTools } from './worker-host-tools.ts'
+import {
+  isPnpmPackagePath,
+  resolvePnpmPackage,
+  resolvePnpmRuntimePackages,
+  resolveWorkerHostTools,
+} from './worker-host-tools.ts'
 import { workerMemoryCommand } from './worker-memory.ts'
 import { resolveWorkerNuxtseo, workerNuxtseoEnvironment, workerNuxtseoRoutine } from './worker-nuxtseo.ts'
 import { resolveWorkerPackage } from './worker-package.ts'
@@ -220,7 +225,9 @@ async function currentWorkerConfiguration(home: string, profilePath: string) {
     profile.readOnlyPaths = [
       ...new Set(profile.readOnlyPaths.map((path) => (isPnpmPackagePath(path) ? pnpmPackage : path))),
     ]
-  return { profile, hostTools }
+  // A pnpm upgrade can move the runtime that a mounted pnpm shim runs. Find it again for each turn.
+  const runtimePackages = await resolvePnpmRuntimePackages(profile.tools)
+  return { profile, hostTools, runtimePackages }
 }
 
 function within(path: string, root: string): boolean {
@@ -270,14 +277,37 @@ export function opencodeSandboxPaths(environment: NodeJS.ProcessEnv): string[] {
   return [...(value.instructions ?? []), ...(value.skills?.paths ?? [])]
 }
 
+/**
+ * Every path an Agent's home has: inside the sandbox, and the host directory bound to it.
+ *
+ * An Agent answer that quotes its own home names a private path, so the
+ * publish boundary redacts both.
+ */
+export async function agentWorkerHomes(environment: NodeJS.ProcessEnv, profilePath?: string): Promise<string[]> {
+  const controllerHome = resolve(environment.HOME ?? '/home/wolfstar')
+  const profile = configuration(
+    JSON.parse(
+      await readFile(profilePath ?? join(controllerHome, '.config/wolfstar-github-agent/worker.json'), 'utf8'),
+    ),
+  )
+  return [workerHome, profile.home]
+}
+
 /** Refuse an update before restarting a host that cannot isolate its Agents. */
 export async function checkAgentWorker(environment: NodeJS.ProcessEnv, profilePath?: string): Promise<void> {
   const controllerHome = resolve(environment.HOME ?? '/home/wolfstar')
-  const { profile } = await currentWorkerConfiguration(
+  const { profile, runtimePackages } = await currentWorkerConfiguration(
     controllerHome,
     profilePath ?? join(controllerHome, '.config/wolfstar-github-agent/worker.json'),
   )
-  for (const path of [profile.home, ...profile.tools, ...profile.readOnlyPaths, profile.codex, profile.opencode])
+  for (const path of [
+    profile.home,
+    ...profile.tools,
+    ...profile.readOnlyPaths,
+    ...runtimePackages,
+    profile.codex,
+    profile.opencode,
+  ])
     await permittedPath(path, controllerHome)
   for (const path of [profile.codex, profile.opencode]) {
     const metadata = await stat(path)
@@ -343,7 +373,7 @@ export async function prepareAgentSandbox(input: {
 }): Promise<AgentSandbox> {
   const controllerHome = resolve(input.environment.HOME ?? '/home/wolfstar')
   const profilePath = input.profilePath ?? join(controllerHome, '.config/wolfstar-github-agent/worker.json')
-  const { profile, hostTools } = await currentWorkerConfiguration(controllerHome, profilePath)
+  const { profile, hostTools, runtimePackages } = await currentWorkerConfiguration(controllerHome, profilePath)
   const readOnly = input.readOnly === true || input.reviewHome !== undefined
   const isolatedHome = await permittedPath(input.reviewHome ?? profile.home, controllerHome)
   if (within(controllerHome, isolatedHome) || isolatedHome === '/home' || isolatedHome === '/')
@@ -389,6 +419,9 @@ export async function prepareAgentSandbox(input: {
       `#!${process.execPath} --experimental-strip-types\n${(await readFile(adapterSource, 'utf8')).replace(/^#![^\n]*\n/, '')}`,
       { mode: 0o700 },
     )
+    // Git export runs system Git alone. It omits every mount between these marks and the tool marks below,
+    // because an upgrade can prune a mounted executable during the turn. A missing source must not block the export.
+    const serviceMountsFrom = args.length
     args.push(
       '--ro-bind',
       await realpath(process.execPath),
@@ -401,6 +434,7 @@ export async function prepareAgentSandbox(input: {
       '/run/agent/egress',
     )
     if (input.transportDirectory !== undefined) args.push('--bind', input.transportDirectory, '/run/agent/transport')
+    const serviceMountsTo = args.length
     for (const path of [
       '/etc/resolv.conf',
       '/etc/hosts',
@@ -425,6 +459,7 @@ export async function prepareAgentSandbox(input: {
           : await prepareOpencodeTaskDirectory(controllerHome, opencodeTaskKey(input.taskId ?? randomUUID()))
       args.push('--bind', databaseDirectory, '/run/agent/opencode-database')
     }
+    const toolMountsFrom = args.length
     const skillRoots = []
     const packageTools = []
     if (
@@ -567,6 +602,21 @@ export async function prepareAgentSandbox(input: {
       if (profile.readOnlyPaths.includes(path))
         skillRoots.push({ path: join(canonical, 'skills'), agentPath: join(path, 'skills') })
     }
+    // A tool directory inside the shared home is also reachable through the
+    // home mount. Without this, one turn could replace a command that every
+    // later turn runs from PATH.
+    if (input.reviewHome === undefined) {
+      for (const path of profile.tools) {
+        if (within(path, profile.home) && path !== profile.home)
+          args.push(
+            '--ro-bind',
+            await permittedPath(path, controllerHome),
+            join(workerHome, relative(profile.home, path)),
+          )
+      }
+    }
+    // A pnpm shim names its runtime through a hashed alias. Mount the package at that exact path.
+    for (const path of runtimePackages) args.push('--ro-bind', await permittedPath(path, controllerHome), path)
     const skillCatalogPath =
       input.reviewHome === undefined && input.networkMode !== 'opencode-client' ? AGENT_SKILL_CATALOG_PATH : undefined
     if (skillCatalogPath !== undefined) {
@@ -583,21 +633,18 @@ export async function prepareAgentSandbox(input: {
       // Preserve installation paths for scripts that resolve adjacent package files.
       args.push('--ro-bind', canonical, canonical, '--ro-bind', canonical, `/run/agent/host-tools/${name}`)
     }
-    const publicWrapper = join(controllerHome, '.local/share/wolfstar-agent-kit/github-bin/gh')
-    if (
-      await stat(publicWrapper)
-        .then(() => true)
-        .catch((error: NodeJS.ErrnoException) => {
-          if (error.code === 'ENOENT') return false
-          throw error
-        })
-    ) {
-      args.push(
-        '--ro-bind',
-        await permittedPath(publicWrapper, controllerHome),
-        `${workerHome}/.local/share/wolfstar-agent-kit/github-bin/gh`,
-      )
-    }
+    // The first PATH entry. Mount the controller's directory read only, so the
+    // worker sees its current commands and nothing an earlier turn left there.
+    const publicBin = join(controllerHome, '.local/share/wolfstar-agent-kit/github-bin')
+    const trustedBin = (await stat(publicBin)
+      .then((metadata) => metadata.isDirectory())
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return false
+        throw error
+      }))
+      ? await permittedPath(publicBin, controllerHome)
+      : await mkdir(join(scratch, 'github-bin'), { mode: 0o700 }).then(() => join(scratch, 'github-bin'))
+    args.push('--ro-bind', trustedBin, `${workerHome}/.local/share/wolfstar-agent-kit/github-bin`)
     for (const path of input.readOnlyPaths ?? []) {
       const metadata = await stat(path)
       // A memory index links to sibling notes. Grant that memory directory,
@@ -621,6 +668,7 @@ export async function prepareAgentSandbox(input: {
         VITALS_EVIDENCE_GUEST_DIRECTORY,
       )
     }
+    const toolMountsTo = args.length
     const workspace = await realpath(input.workspace)
     const repositoryBind = readOnly ? '--ro-bind' : '--bind'
     if (input.reviewHome === undefined) {
@@ -715,6 +763,16 @@ export async function prepareAgentSandbox(input: {
     await writeFile(join(privateGit.directory, 'config.worktree'), '', { mode: 0o600 })
     args.push('--ro-bind', gitConfig, join(common, 'config'))
     args.push('--ro-bind', gitConfig, join(taskDirectory, 'config.worktree'))
+    const omittedFromExport = [
+      [serviceMountsFrom, serviceMountsTo],
+      [toolMountsFrom, toolMountsTo],
+    ] as const
+    const exportArgs = [
+      ...args.filter((_, index) => !omittedFromExport.some(([from, to]) => index >= from && index < to)),
+      '--chdir',
+      workspace,
+      '--',
+    ]
     args.push(
       '--chdir',
       workspace,
@@ -782,12 +840,12 @@ export async function prepareAgentSandbox(input: {
         '-C',
         workspace,
       ]
-      const exportArgs = [...args]
-      exportArgs[exportArgs.lastIndexOf('/run/agent/runtime.ts') + 1] = 'command'
+      // Export Git reads neither worker configuration nor the worker environment and its secrets.
+      const gitEnvironment = { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }
       const guest = [...exportArgs, ...safeGit]
       const newSha = (
         await execute('/usr/bin/bwrap', [...guest, 'rev-parse', '--verify', 'HEAD'], {
-          env: guestEnvironment,
+          env: gitEnvironment,
           timeout: 30_000,
         })
       ).stdout.trim()
@@ -795,7 +853,7 @@ export async function prepareAgentSandbox(input: {
         throw new Error('The Agent Git head must use a complete commit SHA.')
       if (newSha !== originalSha) {
         const exporting = execute('/usr/bin/bwrap', [...guest, 'pack-objects', '--stdout', '--revs', '--thin'], {
-          env: guestEnvironment,
+          env: gitEnvironment,
           encoding: 'buffer',
           maxBuffer: 128 * 1024 * 1024,
           timeout: 30_000,
@@ -804,7 +862,7 @@ export async function prepareAgentSandbox(input: {
         const pack = (await exporting).stdout
         // Host Git reads only a pack stream. It never reads worker configuration or aliases.
         const importing = execute('/usr/bin/git', [...safeGit.slice(1), 'index-pack', '--stdin', '--fix-thin'], {
-          env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+          env: gitEnvironment,
           encoding: 'buffer',
           maxBuffer: 1024 * 1024,
           timeout: 30_000,
@@ -813,7 +871,7 @@ export async function prepareAgentSandbox(input: {
         await importing
       }
       await execute('/usr/bin/git', [...safeGit.slice(1), 'update-ref', branch, newSha, originalSha], {
-        env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+        env: gitEnvironment,
         timeout: 30_000,
       })
       await privateGit.save()

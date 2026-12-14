@@ -24,8 +24,24 @@ describe('pull request commands', () => {
         instruction: 'change it\nKeep the tests.',
       })
       expect(parsePullRequestCommand(`${handle} rerun`)).toEqual({ _tag: 'Rerun' })
+      expect(parsePullRequestCommand(`${handle} stop`)).toEqual({ _tag: 'Stop' })
     },
   )
+
+  it.each([' @wolfstar-agent stop ', '@wolfstar-agent STOP', '/wolfstar-agent\tStop'])('reads %j as a stop', (body) => {
+    expect(parsePullRequestCommand(body)).toEqual({ _tag: 'Stop' })
+  })
+
+  it('ignores a stop in the middle of a sentence', () => {
+    expect(parsePullRequestCommand('Please @wolfstar-agent stop')).toBeNull()
+  })
+
+  it('keeps a longer instruction as a change request', () => {
+    expect(parsePullRequestCommand('@wolfstar-agent stop using the cache')).toEqual({
+      _tag: 'Change',
+      instruction: 'stop using the cache',
+    })
+  })
 })
 
 describe('review rerun command', () => {

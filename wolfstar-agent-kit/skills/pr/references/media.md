@@ -1,6 +1,14 @@
 # Pull request media
 
-A visible change carries its screenshots in the pull request description, in a `### 🖼️ Screenshots` section. Hand-check results go in the Agent comment instead; see [verification comments](../SKILL.md#verification-comments).
+A visible change carries its screenshots in the pull request description, in a `### 🖼️ Screenshots` section, hosted as described below. Hand-check results go in the Agent comment instead; see [verification comments](../SKILL.md#verification-comments).
+[artifacts](artifacts.md) chooses which images the description carries. The rest of this file covers hosting them, and evidence media in a verification comment.
+
+Apply the [verification comment rule](../SKILL.md#verification-comments) before sharing evidence.
+Capture the actual changed surface in the real app at the pull request head. Never build UI for a capture. Keep captures of routine checks in the session.
+Attach evidence only when it gives a reviewer a concrete reason to change the merge decision.
+Find the existing self-identified Agent verification comment on the pull request before uploading media.
+If one exists, edit that exact comment and preserve evidence that still applies.
+If you cannot edit it, keep the capture in the session.
 
 A screenshot only counts once the pull request page shows it. A file saved in a thread, a project folder, `/tmp`, or a local path in the body is not evidence: the reviewer sees a broken image or a sentence about one. Never write "screenshots are in the thread" in place of the image.
 
@@ -86,3 +94,5 @@ Only attach media for a visible change: a page, a component, a CLI frame, or a r
 ## Video
 
 Videos go through A only: `--attach` accepts MP4, MOV and WebM up to 10 MB on a free plan. B stores images, not video. When A is unavailable, describe the recording in the reply and keep the file.
+
+Evidence shows a changed surface, such as a page, component, CLI frame, or rendered email.

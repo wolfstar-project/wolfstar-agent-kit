@@ -32,6 +32,7 @@ import { AGENT_ROLES, REASONING_EFFORTS } from './agent-profile.ts'
 import { parseRoutineSpec } from './routine-spec.ts'
 import { parseCron } from './routine-schedule.ts'
 import { parsePackageReleaseConfig } from './package-release-config.ts'
+import { DASHBOARD_LOCAL_HOST } from './public-text.ts'
 import { err, ok } from './result.ts'
 
 export interface ConfigIssue {
@@ -545,11 +546,21 @@ function isFrameAncestorOrigin(value: string): boolean {
   return origin.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)
 }
 
+/**
+ * The checkout roots as configured, under the home directory.
+ *
+ * Validation resolves them to real paths. The publish boundary also needs this
+ * spelling, because an Agent writes `~/pkg` even when `~/pkg` is a link.
+ */
+export function configuredCheckoutRoots(home: string): string[] {
+  return [join(home, 'pkg'), join(home, 'sites')]
+}
+
 function isDashboardOrigin(value: string): boolean {
   if (!URL.canParse(value)) return false
   const origin = new URL(value)
   const allowedHost =
-    origin.hostname === 'wolfstar-github-agent.localhost' ||
+    origin.hostname === DASHBOARD_LOCAL_HOST ||
     (origin.hostname.endsWith('.ts.net') && origin.hostname.length > '.ts.net'.length)
   return origin.protocol === 'https:' && origin.port === '' && origin.origin === value && allowedHost
 }
@@ -1212,7 +1223,7 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
 
   const trustedCheckoutRoots =
     document.value.trusted_checkout_roots === undefined
-      ? [join(homedir(), 'pkg'), join(homedir(), 'sites')]
+      ? configuredCheckoutRoots(homedir())
       : (stringArray(document.value, 'trusted_checkout_roots', '$', issues) ?? [])
   if (!trustedCheckoutRoots.length || trustedCheckoutRoots.some((root) => !isAbsolute(root)))
     issues.push({ path: '$.trusted_checkout_roots', message: 'Choose at least one absolute trusted checkout root.' })

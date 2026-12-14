@@ -8,6 +8,7 @@ const prefix = '/api/maintenance'
 const paths = new Set([
   '/state',
   '/events',
+  '/timeline',
   '/reviews',
   '/stats',
   '/workflow-events',

@@ -2,10 +2,11 @@ import type { Octokit } from 'octokit'
 import { describe, expect, it } from 'vitest'
 import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { ok } from '../src/result.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 function source(client: Octokit) {
   return createGitHubAgentSource({
+    publicText: testPublicText,
     actorLogin: () => 'wolfstar-github-agent[bot]',
     ownAppId: 98114,
     createClient: () => client,

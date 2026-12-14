@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { createGitHubSource } from '../src/github.ts'
 import { ok } from '../src/result.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 const historicBaseSha = 'a'.repeat(40)
 const liveBaseSha = 'b'.repeat(40)
@@ -50,6 +50,7 @@ describe('live pull request base', () => {
       },
     } as unknown as Octokit
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -145,6 +146,7 @@ describe('live pull request base', () => {
       },
     } as unknown as Octokit
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -199,6 +201,7 @@ describe('live pull request base', () => {
       },
     } as unknown as Octokit
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -270,6 +273,7 @@ describe('live pull request base', () => {
         },
       } as unknown as Octokit
       const source = createGitHubAgentSource({
+        publicText: testPublicText,
         actorLogin: () => 'wolfstar-github-agent[bot]',
         ownAppId: 98114,
         createClient: () => client,
@@ -346,6 +350,7 @@ describe('live pull request base', () => {
       },
     } as unknown as Octokit
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -419,6 +424,7 @@ describe('live pull request base', () => {
       },
     } as unknown as Octokit
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -492,6 +498,7 @@ describe('live pull request base', () => {
       },
     } as unknown as Octokit
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -567,6 +574,7 @@ describe('live pull request base', () => {
       },
     } as unknown as Octokit
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -640,6 +648,7 @@ describe('live pull request base', () => {
       },
     } as unknown as Octokit
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -729,6 +738,7 @@ describe('base checks behind a commit that ran no CI', () => {
       },
     })
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -765,6 +775,7 @@ describe('base checks behind a commit that ran no CI', () => {
       checkedRefs,
     )
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -804,6 +815,7 @@ describe('base checks behind a commit that ran no CI', () => {
       [],
     )
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,
@@ -833,6 +845,7 @@ describe('base checks behind a commit that ran no CI', () => {
     )
     const client = clientReadingHistory({}, checkedRefs, [docsOnlyBaseSha, ...ancestors])
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       createClient: () => client,

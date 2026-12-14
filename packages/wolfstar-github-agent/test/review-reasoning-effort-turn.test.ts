@@ -40,6 +40,8 @@ async function reviewWith(files: PullRequestFile[], profile: AgentProfile = CODE
       profile,
       stubProvider(
         turnEvents({
+          checked: 'the changed files',
+          notChecked: null,
           premise: { verdict: 'sound', reason: 'The change can be repaired without replacing its intent.' },
           findings: [],
           confidence: 96,
@@ -106,6 +108,8 @@ async function reviewWith(files: PullRequestFile[], profile: AgentProfile = CODE
       ...agentTurnLedger,
       updateAgentProgress: () => true,
       priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+      latestReviewOfEarlierHead: () => undefined,
+      repairSource: () => null,
       recordReviewRun: (input) => {
         recorded.push(input.reasoningEffort)
         return { _tag: 'Inserted', reviewRunId: input.id }

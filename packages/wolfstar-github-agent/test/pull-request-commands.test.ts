@@ -3,7 +3,7 @@ import type { GitHubPullRequestItem, RepositoryMapping } from '../src/types.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { acceptedPullRequestCommands } from '../src/repository-policy.ts'
 import { ok } from '../src/result.ts'
-import { pullRequestCommandFooter } from '../src/review-comment.ts'
+import { automatedDisclosure } from '../src/review-comment.ts'
 import { syncOpenReviewRerunRequests } from '../src/review-rerun-controller.ts'
 import { openJournalStore } from '../src/store.ts'
 import { pullRequestItem, repositoryMapping } from './fixtures.ts'
@@ -27,14 +27,14 @@ const cases: CommandCase[] = [
     mapping: repositoryMapping(),
     pullRequest: pullRequestItem({ mergeState: 'clean' }),
     allowedAuthors: allowed,
-    commands: ['Change', 'Rerun'],
+    commands: ['Change', 'Rerun', 'Stop'],
   },
   {
     name: 'a maintained repository',
     mapping: repositoryMapping({ ownership: 'maintained' }),
     pullRequest: pullRequestItem({ mergeState: 'clean' }),
     allowedAuthors: allowed,
-    commands: ['Rerun'],
+    commands: ['Rerun', 'Stop'],
   },
   {
     name: 'an external repository',
@@ -52,14 +52,14 @@ const cases: CommandCase[] = [
       maintainerCanModify: false,
     }),
     allowedAuthors: allowed,
-    commands: ['Rerun'],
+    commands: ['Rerun', 'Stop'],
   },
   {
     name: 'a head branch outside the writable prefixes',
     mapping: repositoryMapping(),
     pullRequest: pullRequestItem({ mergeState: 'clean', headRef: 'experiment/broken-thing' }),
     allowedAuthors: allowed,
-    commands: ['Rerun'],
+    commands: ['Rerun', 'Stop'],
   },
   {
     name: 'an owned repository whose owner cannot command it',
@@ -71,7 +71,7 @@ const cases: CommandCase[] = [
       url: 'https://github.com/acme/example/pull/24',
     }),
     allowedAuthors: allowed,
-    commands: ['Rerun'],
+    commands: ['Rerun', 'Stop'],
   },
   {
     name: 'no allowed author who may write the repository',
@@ -115,6 +115,8 @@ async function storeAccepts(input: CommandCase, command: PullRequestCommand): Pr
   const store = openJournalStore(':memory:')
   stores.push(store)
   const at = '2026-10-09T01:00:00.000Z'
+  // A stop acts only after a read that started later than its comment.
+  const written = '2026-10-09T00:59:00Z'
   // The store observes only enabled repositories, so a disabled one is disabled after its pull request arrived.
   store.syncRepositories([{ ...input.mapping, enabled: true }], at)
   store.recordObservation({ externalId: 'pr', observedAt: at, source: 'poll', subject: input.pullRequest })
@@ -127,14 +129,14 @@ async function storeAccepts(input: CommandCase, command: PullRequestCommand): Pr
           origin: 'ChangeRequest' as const,
           instruction: 'Rename the option.',
           pullRequestNumber: input.pullRequest.number,
-          updatedAt: at,
+          updatedAt: written,
         }
       : {
           author,
           commentId: index + 1,
-          origin: 'Command' as const,
+          origin: command === 'Stop' ? ('Stop' as const) : ('Command' as const),
           pullRequestNumber: input.pullRequest.number,
-          updatedAt: at,
+          updatedAt: written,
         },
   )
   const synced = await syncOpenReviewRerunRequests([input.mapping], {
@@ -155,19 +157,23 @@ describe('pull request comment commands', () => {
     const accepted = acceptedPullRequestCommands(input.mapping, input.pullRequest, input.allowedAuthors)
     expect(await storeAccepts(input, 'Change')).toBe(accepted.includes('Change'))
     expect(await storeAccepts(input, 'Rerun')).toBe(accepted.includes('Rerun'))
+    // A draft has no Review to stop, so its footer offers nothing, but the stop is harmless.
+    expect(await storeAccepts(input, 'Stop')).toBe(accepted.includes('Stop') || input.pullRequest.draft)
   })
 
-  it('names both commands when the pull request accepts both', () => {
-    expect(pullRequestCommandFooter(['Change', 'Rerun'])).toBe(
-      'Comment `@wolfstar-agent <change to make>` to request a change, or `@wolfstar-agent rerun` to review this commit again.',
+  it('names every command the pull request accepts', () => {
+    expect(automatedDisclosure({ kind: 'review', commands: ['Change', 'Rerun', 'Stop'] })).toMatch(
+      / · `@wolfstar-agent rerun` · `@wolfstar-agent stop` · `@wolfstar-agent <change>`<\/sub>$/,
     )
   })
 
   it('names only rerun when the pull request accepts only rerun', () => {
-    expect(pullRequestCommandFooter(['Rerun'])).toBe('Comment `@wolfstar-agent rerun` to review this commit again.')
+    const footer = automatedDisclosure({ kind: 'review', commands: ['Rerun'] })
+    expect(footer).toMatch(/ · `@wolfstar-agent rerun`<\/sub>$/)
+    expect(footer).not.toContain('<change>')
   })
 
-  it('writes no line when the pull request accepts no command', () => {
-    expect(pullRequestCommandFooter([])).toBeUndefined()
+  it('names no command when the pull request accepts none', () => {
+    expect(automatedDisclosure({ kind: 'review', commands: [] })).not.toContain('@wolfstar-agent')
   })
 })

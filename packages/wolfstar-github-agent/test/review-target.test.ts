@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createAutoMergeController, openJournalStore } from '../src/index.ts'
-import { pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { changedLinesSource, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const cleanups: Array<() => void> = []
 afterEach(() =>
@@ -60,6 +60,7 @@ describe('review target branch authority', () => {
       if (authority === 'writes disabled') store.setRepositoryWritesEnabled(repository.github, false)
       const retargets: string[] = []
       const controller = createAutoMergeController({
+        changedLines: changedLinesSource(),
         policy: { _tag: 'Enabled', minimumConfidence: 100, method: 'squash' },
         store,
         report: () => undefined,
@@ -128,6 +129,7 @@ describe('review target branch authority', () => {
     cleanups.push(() => restarted.close())
     const merges: string[] = []
     const controller = createAutoMergeController({
+      changedLines: changedLinesSource(),
       policy: { _tag: 'Enabled', minimumConfidence: 100, method: 'squash' },
       store: restarted,
       report: () => {},
@@ -246,6 +248,7 @@ describe('review target branch authority', () => {
     cleanups.push(() => upgraded.close())
     const merges: string[] = []
     const controller = createAutoMergeController({
+      changedLines: changedLinesSource(),
       policy: { _tag: 'Enabled', minimumConfidence: 100, method: 'squash' },
       store: upgraded,
       report: () => {},

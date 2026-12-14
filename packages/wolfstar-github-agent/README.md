@@ -185,6 +185,16 @@ A pull request gets 3 Repair rounds per contributor commit. A contributor push s
 
 If Repair stops, the canonical review comment changes to `BLOCKED`. It lists every finding and next action.
 
+A Logged finding at impact 80 or below never blocks merge. The canonical comment folds it as a follow-up.
+The controller reads the reviewed diff and groups follow-ups: In this change, Already in the base branch, and Not matched to the diff.
+With signed webhooks, each follow-up gets one checkbox. A tick routes by who owns the fix:
+
+- In this change, on a head Repair may write: Repair fixes it on this branch before merge.
+- Every other follow-up: the service files one issue, labelled `wolfstar-agent-follow-up`, and Issue triage picks it up.
+
+A second tick never files a second issue. The comment shows the issue link beside the follow-up.
+After merge, the Merged comment offers one `File these as one issue` checkbox for every unfixed follow-up. It never opens a pull request per finding.
+
 History stores each completed Review duration and Agent provider token usage. Older runs show usage as unavailable.
 
 If default branch CI already fails, Repair leaves the reviewed pull request unchanged. One Baseline repair Agent fixes that exact default branch commit in a separate pull request.
@@ -740,6 +750,21 @@ A fix that is not holding names its issue for Wolfstar to reopen, because the le
 
 When a repository runs `vitals-review` in `propose` mode, the `seo-review` Routine leaves NuxtSEO's performance actions to it. In `report` mode `seo-review` still files them.
 The usual Review and merge policies apply. Repositories enable `vitals-review` through their own Routine spec.
+
+## Routine run log
+
+Every Routine except `daily-checkin` comments on one tracking issue per repository: `<name>: run log for <repository>`.
+Each comment is one run log entry. Its heading carries one dot and the run time in UTC.
+🟠 means a person must act: the run reported a Candidate, stated an AMBER or RED verdict, listed a READY pull request, or failed. ⚪ marks a quiet run.
+A counts table gives Found, New, and Known. It adds Coverage when the run states a verdict.
+An owner table names the issue that holds each Candidate the run reported, new or known.
+A Candidate without an Agent-written title reads Untitled proposal. Its claim never reaches the run log.
+Candidates the controller dropped fold under Dropped proposals. The fold counts them but names no cause.
+A failed run names its cause. The ready digest prints its list under the heading.
+The controller builds every line from stored fields. No Agent report text reaches the run log.
+The full report stays in the private archive. The Dashboard History page shows it.
+A title or failure cause that names a local path, a private network host, or a dashboard origin host prints a placeholder.
+A skipped run writes nothing, and so does a run with nothing to check. The Dashboard lists both.
 
 ## Adding a Routine
 

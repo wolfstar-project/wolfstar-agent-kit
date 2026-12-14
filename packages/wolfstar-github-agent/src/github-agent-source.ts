@@ -6,10 +6,16 @@ import type { MediaReference } from './github-media.ts'
 import type { JobWorkflowContext } from './job-workflow-context.ts'
 import type { PullRequestFile } from './merge-risk.ts'
 import type { NativeReviewPublisher } from './native-review.ts'
+import type { PublicTextGuard } from './public-text.ts'
 import type { Result } from './result.ts'
 import type { ReviewCheckRunPublisher, ReviewCheckRunUpdate } from './review-check-run.ts'
 import type { PriorAutomatedReview } from './review-comment.ts'
-import type { FindingDiscussion, ReviewFindingThread, ReviewFindingThreadSource } from './review-finding-threads.ts'
+import type {
+  FindingDiscussion,
+  ReviewFindingCommentOutcome,
+  ReviewFindingThread,
+  ReviewFindingThreadSource,
+} from './review-finding-threads.ts'
 import type { GitHubPullRequestItem, GitHubRepositoryAccess, RepositoryMapping } from './types.ts'
 import { readArtifactText } from './actions-artifact.ts'
 import { AGENT_LABELS, agentLabelStateName, planAgentLabels, staleAgentLabels } from './agent-label.ts'
@@ -24,8 +30,9 @@ import { renderedMediaReferences } from './github-media.ts'
 import { createGitHubResponseCache } from './github-response-cache.ts'
 import { AUTOMATED_ISSUE_TRIAGE_MARKER } from './issue-triage-comment.ts'
 import { collectJobWorkflowContext } from './job-workflow-context.ts'
-import { withoutLoggedFindingControls } from './logged-finding-pickup.ts'
+import { comparableCanonicalBody, normalizeLoggedFindingControls } from './logged-finding-pickup.ts'
 import { writeNativeReview } from './native-review.ts'
+import { isRedactedFormOf, publicBody, removalsByPosition, removalsBySource } from './public-text.ts'
 import { err, ok } from './result.ts'
 import { normalizeReviewControl } from './review-cancel.ts'
 import { REVIEW_CHECK_RUN_NAME } from './review-check-run.ts'
@@ -33,6 +40,7 @@ import {
   AGENT_ACTOR_LOGIN,
   AUTOMATED_REVIEW_MARKER,
   automatedReviewHead,
+  canonicalCommentOutcome,
   priorAutomatedReviewForHead,
 } from './review-comment.ts'
 import { findingDiscussions, inlineReviewComment, reviewFindingThreadFingerprint } from './review-finding-threads.ts'
@@ -543,6 +551,8 @@ export interface GitHubAgentSourceOptions {
    * checks read drops them.
    */
   ownAppId: number
+  /** Every body this source writes passes through it, so no template can publish a private detail. */
+  publicText: PublicTextGuard
   tokens: GitHubTokenProvider
   userAgent?: string
 }
@@ -644,14 +654,14 @@ const reviewThreadsQuery = `query($owner: String!, $repo: String!, $number: Int!
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved comments(first: 1) { nodes { body author { login } } } }
+        nodes { id isResolved comments(first: 1) { nodes { fullDatabaseId body author { login } } } }
       }
     }
   }
 }`
 
 const resolveReviewThreadMutation = `mutation($threadId: ID!) {
-  resolveReviewThread(input: { threadId: $threadId }) { thread { id } }
+  resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } }
 }`
 
 interface ReviewThreadsPage {
@@ -659,7 +669,13 @@ interface ReviewThreadsPage {
   nodes: Array<{
     id: string
     isResolved: boolean
-    comments: { nodes: Array<{ body: string; author: { login: string } | null } | null> | null }
+    comments: {
+      nodes: Array<{
+        fullDatabaseId: string | number | null
+        body: string
+        author: { login: string } | null
+      } | null> | null
+    }
   } | null> | null
 }
 
@@ -1155,13 +1171,15 @@ export function createGitHubAgentSource(
           if (prior._tag !== 'Found' || prior.state !== 'complete' || comment?.html_url !== prior.url)
             return err({ _tag: 'Permanent', message: 'The completed review changed before its label was restored.' })
           const body = comment.body ?? ''
+          const current = canonicalCommentOutcome(body)
           const outcome =
-            body.match(/^### 🤖 (READY|BLOCKED|REVIEW SKIPPED)\b/m)?.[1] ??
-            body.match(/^\*\*(PASS|PENDING|BLOCKED)\b/m)?.[1]
+            current === 'READY' || current === 'BLOCKED' || current === 'SKIPPED'
+              ? current
+              : body.match(/^\*\*(PASS|PENDING|BLOCKED)\b/m)?.[1]
           const label =
             outcome === 'PASS' || outcome === 'READY'
               ? 'READY'
-              : outcome === 'REVIEW SKIPPED'
+              : outcome === 'SKIPPED'
                 ? 'ADVERSARIAL_REVIEW_SKIPPED'
                 : outcome === 'PENDING' || outcome === 'BLOCKED'
                   ? outcome
@@ -1375,7 +1393,12 @@ export function createGitHubAgentSource(
     },
 
     async upsertIssueTriageComment(repository, issueNumber, commentId, bodyText, signal) {
-      const body = githubAccountBody(bodyText, repository.githubAccount)
+      const outgoing = publicBody(
+        options.publicText,
+        { repository: repository.github, itemNumber: issueNumber, writer: 'automated triage' },
+        githubAccountBody(bodyText, repository.githubAccount),
+      )
+      const body = outgoing.text
       if (!body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
         return err('The automated issue triage comment is missing its marker.')
       const octokit = await client(repository.github, 'item_write', signal)
@@ -1409,26 +1432,29 @@ export function createGitHubAgentSource(
             return err('The stored issue triage comment belongs to another GitHub actor.')
           if (existing !== undefined && existing.body === body && existing.html_url !== undefined)
             return ok({ commentId: existing.id, url: existing.html_url })
-          const written =
-            existing === undefined
-              ? await octokit.value.rest.issues.createComment({
-                  owner,
-                  repo,
-                  issue_number: issueNumber,
-                  body,
-                  ...requestOptions,
-                })
-              : await octokit.value.rest.issues.updateComment({
-                  owner,
-                  repo,
-                  comment_id: existing.id,
-                  body,
-                  ...requestOptions,
-                })
+          const writtenId = await outgoing.send(
+            async (sent) =>
+              (existing === undefined
+                ? await octokit.value.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: issueNumber,
+                    body: sent,
+                    ...requestOptions,
+                  })
+                : await octokit.value.rest.issues.updateComment({
+                    owner,
+                    repo,
+                    comment_id: existing.id,
+                    body: sent,
+                    ...requestOptions,
+                  })
+              ).data.id,
+          )
           const confirmed = await octokit.value.rest.issues.getComment({
             owner,
             repo,
-            comment_id: written.data.id,
+            comment_id: writtenId,
             ...requestOptions,
           })
           if (
@@ -1636,7 +1662,11 @@ export function createGitHubAgentSource(
     },
 
     async editReviewStatus(repository, pullRequestNumber, commentId, expectedBodyText, bodyText, signal, authorize) {
-      const body = githubAccountBody(bodyText, repository.githubAccount)
+      const sourceBody = githubAccountBody(bodyText, repository.githubAccount)
+      // The Journal keeps the text before redaction. GitHub holds it redacted
+      // under an earlier or the current deny list, or whole when it was written
+      // before redaction began. `isRedactedFormOf` accepts each of those, and
+      // no newer body that differs only on a line the guard removed.
       const expectedBody = githubAccountBody(expectedBodyText, repository.githubAccount)
       const octokit = await client(repository.github, 'item_write', signal)
       if (octokit._tag === 'Err') return octokit
@@ -1646,6 +1676,15 @@ export function createGitHubAgentSource(
       return octokit.value.rest.issues
         .getComment({ owner, repo, comment_id: commentId, ...requestOptions })
         .then(async (existing) => {
+          const priorPublished = comparableCanonicalBody(normalizeReviewControl(existing.data.body ?? ''))
+          const priorSource = comparableCanonicalBody(normalizeReviewControl(expectedBody))
+          const outgoing = publicBody(
+            options.publicText,
+            { repository: repository.github, itemNumber: pullRequestNumber, writer: 'automated review' },
+            sourceBody,
+            removalsBySource(priorPublished, priorSource),
+          )
+          const body = outgoing.text
           if (existing.data.issue_url !== undefined && !existing.data.issue_url.endsWith(`/${pullRequestNumber}`))
             return ok({
               _tag: 'Foreign' as const,
@@ -1671,16 +1710,13 @@ export function createGitHubAgentSource(
             })
           if (
             (existing.data.body === body ||
-              (expectedBody === body &&
-                withoutLoggedFindingControls(existing.data.body ?? '') === withoutLoggedFindingControls(body))) &&
+              (expectedBody === sourceBody &&
+                comparableCanonicalBody(existing.data.body ?? '') === comparableCanonicalBody(body))) &&
             existing.data.html_url !== undefined
           ) {
             return ok({ _tag: 'Edited' as const, commentId: existing.data.id, url: existing.data.html_url })
           }
-          if (
-            withoutLoggedFindingControls(normalizeReviewControl(existing.data.body ?? '')) !==
-            withoutLoggedFindingControls(normalizeReviewControl(expectedBody))
-          )
+          if (!isRedactedFormOf(priorPublished, priorSource, options.publicText.details))
             return ok({ _tag: 'Changed' as const })
           const writer =
             legacyOwned && legacyActor !== undefined
@@ -1689,7 +1725,15 @@ export function createGitHubAgentSource(
           if (writer._tag === 'Err') return writer
           const authority = authorize?.()
           if (authority?._tag === 'Err') return authority
-          await writer.value.rest.issues.updateComment({ owner, repo, comment_id: commentId, body, ...requestOptions })
+          await outgoing.send((sent) =>
+            writer.value.rest.issues.updateComment({
+              owner,
+              repo,
+              comment_id: commentId,
+              body: sent,
+              ...requestOptions,
+            }),
+          )
           // The compare and swap above is a client side read then write, so a
           // concurrent writer can land between the two. Reading back is the
           // only way to see that the written body no longer holds.
@@ -1720,7 +1764,12 @@ export function createGitHubAgentSource(
       signal,
       authorize,
     ) {
-      const body = githubAccountBody(bodyText, repository.githubAccount)
+      const outgoing = publicBody(
+        options.publicText,
+        { repository: repository.github, itemNumber: pullRequestNumber, writer: 'automated review' },
+        githubAccountBody(bodyText, repository.githubAccount),
+      )
+      const body = outgoing.text
       const octokit = await client(repository.github, 'item_write', signal)
       if (octokit._tag === 'Err') return octokit
       const { owner, repo } = repositoryParts(repository.github)
@@ -1817,26 +1866,29 @@ export function createGitHubAgentSource(
           if (writer._tag === 'Err') return writer
           const authorization = authorize?.()
           if (authorization?._tag === 'Err') return authorization
-          const written =
-            existing === undefined
-              ? await writer.value.rest.issues.createComment({
-                  owner,
-                  repo,
-                  issue_number: pullRequestNumber,
-                  body,
-                  ...requestOptions,
-                })
-              : await writer.value.rest.issues.updateComment({
-                  owner,
-                  repo,
-                  comment_id: existing.id,
-                  body,
-                  ...requestOptions,
-                })
+          const writtenId = await outgoing.send(
+            async (sent) =>
+              (existing === undefined
+                ? await writer.value.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: pullRequestNumber,
+                    body: sent,
+                    ...requestOptions,
+                  })
+                : await writer.value.rest.issues.updateComment({
+                    owner,
+                    repo,
+                    comment_id: existing.id,
+                    body: sent,
+                    ...requestOptions,
+                  })
+              ).data.id,
+          )
           const confirmed = await writer.value.rest.issues.getComment({
             owner,
             repo,
-            comment_id: written.data.id,
+            comment_id: writtenId,
             ...requestOptions,
           })
           const writerLogin = adopted && legacyActor !== undefined ? legacyActor.login.toLowerCase() : actor
@@ -1890,7 +1942,16 @@ export function createGitHubAgentSource(
           )
             continue
           const fingerprint = reviewFindingThreadFingerprint(first.body)
-          if (fingerprint !== null) threads.push({ threadId: node.id, fingerprint, resolved: node.isResolved })
+          if (fingerprint !== null) {
+            const id = Number(first.fullDatabaseId)
+            const comment = Number.isSafeInteger(id) && id > 0 ? { id, body: first.body } : undefined
+            threads.push({
+              threadId: node.id,
+              fingerprint,
+              resolved: node.isResolved,
+              ...(comment === undefined ? {} : { comment }),
+            })
+          }
         }
         after = page.value.pageInfo.hasNextPage ? page.value.pageInfo.endCursor : null
       } while (after !== null)
@@ -1901,36 +1962,82 @@ export function createGitHubAgentSource(
       const octokit = await client(repository.github, 'item_write', signal)
       if (octokit._tag === 'Err') return octokit
       const { owner, repo } = repositoryParts(repository.github)
+      // A refused line and its file fallback are one body, so `send` reports it once.
+      const outgoing = publicBody(
+        options.publicText,
+        { repository: repository.github, itemNumber: pullRequestNumber, writer: 'review comment' },
+        githubAccountBody(comment.body, repository.githubAccount),
+      )
       const request = {
         owner,
         repo,
         pull_number: pullRequestNumber,
         commit_id: comment.headSha,
         path: comment.path,
-        body: githubAccountBody(comment.body, repository.githubAccount),
         request: { signal },
       }
       // GitHub refuses a line outside the diff with 422, and a file outside
       // the diff the same way. A line it refuses falls back to the file.
-      const post = (line: number | null): Promise<Result<'Posted' | 'Refused', string>> => {
+      const post = (line: number | null): Promise<Result<ReviewFindingCommentOutcome, string>> => {
         const authorized = authorize()
         if (authorized._tag === 'Err') return Promise.resolve(authorized)
-        return octokit.value.rest.pulls
-          .createReviewComment(
-            line === null ? { ...request, subject_type: 'file' } : { ...request, line, side: 'RIGHT' },
+        return outgoing
+          .send((body) =>
+            octokit.value.rest.pulls.createReviewComment(
+              line === null ? { ...request, body, subject_type: 'file' } : { ...request, body, line, side: 'RIGHT' },
+            ),
           )
-          .then((): Result<'Posted' | 'Refused', string> => ok('Posted'))
-          .catch((error: unknown): Result<'Posted' | 'Refused', string> =>
-            errorStatus(error) === 422 ? ok('Refused') : err(message(error)),
+          .then(({ data }): Result<ReviewFindingCommentOutcome, string> =>
+            ok({
+              _tag: 'Posted',
+              ...(typeof data.body === 'string' ? { comment: { id: data.id, body: data.body } } : {}),
+            }),
+          )
+          .catch((error: unknown): Result<ReviewFindingCommentOutcome, string> =>
+            errorStatus(error) === 422 ? ok({ _tag: 'OutsideDiff' }) : err(message(error)),
           )
       }
       const onLine = await post(comment.line)
-      if (onLine._tag === 'Err' || onLine.value === 'Posted')
-        return onLine._tag === 'Err' ? onLine : ok({ _tag: 'Posted' as const })
-      if (comment.line === null) return ok({ _tag: 'OutsideDiff' as const })
-      const onFile = await post(null)
-      if (onFile._tag === 'Err') return onFile
-      return ok(onFile.value === 'Posted' ? { _tag: 'Posted' as const } : { _tag: 'OutsideDiff' as const })
+      if (onLine._tag === 'Err' || onLine.value._tag === 'Posted' || comment.line === null || comment.lineOnly)
+        return onLine
+      return post(null)
+    },
+
+    async editReviewFindingComment(repository, comment, bodyText, signal, authorize, pullRequestNumber) {
+      // The finding thread sync calls this on every pass. `send` reports only
+      // the write, never a body GitHub already holds. A line GitHub shows
+      // removed stays removed, whatever the deny list says now.
+      const outgoing = publicBody(
+        options.publicText,
+        { repository: repository.github, itemNumber: pullRequestNumber, writer: 'review comment' },
+        githubAccountBody(bodyText, repository.githubAccount),
+        removalsByPosition(comment.body),
+      )
+      const body = outgoing.text
+      if (normalizeLoggedFindingControls(comment.body) === body) return ok(comment)
+      const octokit = await client(repository.github, 'item_write', signal)
+      if (octokit._tag === 'Err') return octokit
+      const { owner, repo } = repositoryParts(repository.github)
+      const request = { owner, repo, comment_id: comment.id, request: { signal } }
+      return octokit.value.rest.pulls
+        .getReviewComment(request)
+        .then((current) => {
+          if (
+            current.data.body !== comment.body ||
+            botLogin(current.data.user?.login ?? '') !== botLogin(options.actorLogin(repository))
+          )
+            return err('The finding comment changed before it could be updated.')
+          const authority = authorize()
+          if (authority._tag === 'Err') return authority
+          return outgoing
+            .send((sent) => octokit.value.rest.pulls.updateReviewComment({ ...request, body: sent }))
+            .then(({ data }) =>
+              data.body === body
+                ? ok({ id: data.id, body: data.body })
+                : err('GitHub did not confirm the finding comment.'),
+            )
+        })
+        .catch((error: unknown) => err(message(error)))
     },
 
     async resolveReviewFindingThread(repository, threadId, signal, authorize) {
@@ -1939,8 +2046,15 @@ export function createGitHubAgentSource(
       const authorized = authorize()
       if (authorized._tag === 'Err') return authorized
       return octokit.value
-        .graphql(resolveReviewThreadMutation, { threadId, request: { signal } })
-        .then((): Result<void, string> => ok(undefined))
+        .graphql<{ resolveReviewThread: { thread: { id: string; isResolved: boolean } | null } | null }>(
+          resolveReviewThreadMutation,
+          { threadId, request: { signal } },
+        )
+        .then(({ resolveReviewThread }): Result<void, string> =>
+          resolveReviewThread?.thread?.id === threadId && resolveReviewThread.thread.isResolved
+            ? ok(undefined)
+            : err('GitHub did not confirm the review thread was resolved.'),
+        )
         .catch((error: unknown): Result<void, string> => err(message(error)))
     },
 
@@ -1949,7 +2063,11 @@ export function createGitHubAgentSource(
       if (repository.authentication !== 'app' && repository.githubAccount === undefined) return ok(undefined)
       const octokit = await client(repository.github, 'item_write', signal)
       if (octokit._tag === 'Err') return octokit
-      const body = githubAccountBody(bodyText, repository.githubAccount)
+      const body = publicBody(
+        options.publicText,
+        { repository: repository.github, itemNumber: pullRequestNumber, writer: 'review' },
+        githubAccountBody(bodyText, repository.githubAccount),
+      )
       return writeNativeReview(
         octokit.value,
         { repository: repository.github, pullRequestNumber, actorLogin: options.actorLogin(repository), headSha, body },
@@ -1973,7 +2091,18 @@ export function createGitHubAgentSource(
       // gate, so the second publication sees the first one's check run.
       const gateKey = `${repository.github.toLowerCase()}:${headSha.toLowerCase()}`
       const queued = (checkRunWriteGates.get(gateKey) ?? Promise.resolve()).then(() =>
-        writeReviewCheckRun(octokit.value, owner, repo, headSha, update, options.ownAppId, signal, authorize),
+        writeReviewCheckRun(
+          octokit.value,
+          owner,
+          repo,
+          headSha,
+          update,
+          options.ownAppId,
+          signal,
+          authorize,
+          options.publicText,
+          repository.github,
+        ),
       )
       const tail = queued.then(
         () => undefined,
@@ -2002,6 +2131,8 @@ async function writeReviewCheckRun(
   ownAppId: number,
   signal: AbortSignal,
   authorize: ReviewPublicationAuthority | undefined,
+  publicText: PublicTextGuard,
+  repository: string,
 ): Promise<Result<void, string>> {
   const requestOptions = { request: { signal } }
   const listed = await octokit
@@ -2028,30 +2159,32 @@ async function writeReviewCheckRun(
   if (authorization?._tag === 'Err') return authorization
   // The name plus the app id is the identity, so a foreign check run that
   // borrows the name never takes this service's write.
-  const output = { title: update.title, summary: 'The review comment on this pull request carries the detail.' }
+  const title = publicBody(publicText, { repository, itemNumber: null, writer: 'automated review' }, update.title)
+  const output = { title: title.text, summary: 'The review comment on this pull request carries the detail.' }
   const payload =
     update._tag === 'Running'
       ? { status: 'in_progress' as const, output }
       : { status: 'completed' as const, conclusion: update.conclusion, completed_at: update.completedAt, output }
   const newest = listed.value[0]
-  const written = await (
-    newest === undefined
-      ? octokit.rest.checks.create({
-          owner,
-          repo,
-          head_sha: headSha,
-          name: REVIEW_CHECK_RUN_NAME,
-          ...payload,
-          ...requestOptions,
-        })
-      : octokit.rest.checks.update({
-          owner,
-          repo,
-          check_run_id: newest.id,
-          ...payload,
-          ...requestOptions,
-        })
-  )
+  const written = await title
+    .send(async () =>
+      newest === undefined
+        ? octokit.rest.checks.create({
+            owner,
+            repo,
+            head_sha: headSha,
+            name: REVIEW_CHECK_RUN_NAME,
+            ...payload,
+            ...requestOptions,
+          })
+        : octokit.rest.checks.update({
+            owner,
+            repo,
+            check_run_id: newest.id,
+            ...payload,
+            ...requestOptions,
+          }),
+    )
     .then((response) =>
       typeof response.data?.id === 'number' ? ok(undefined) : err('GitHub did not confirm the Review check run write.'),
     )
@@ -2063,17 +2196,19 @@ async function writeReviewCheckRun(
   if (update._tag !== 'Completed') return ok(undefined)
   for (const stray of listed.value.slice(1)) {
     if (stray.status === 'completed') continue
-    const closed = await octokit.rest.checks
-      .update({
-        owner,
-        repo,
-        check_run_id: stray.id,
-        status: 'completed',
-        conclusion: 'neutral',
-        completed_at: update.completedAt,
-        output,
-        ...requestOptions,
-      })
+    const closed = await title
+      .send(() =>
+        octokit.rest.checks.update({
+          owner,
+          repo,
+          check_run_id: stray.id,
+          status: 'completed',
+          conclusion: 'neutral',
+          completed_at: update.completedAt,
+          output,
+          ...requestOptions,
+        }),
+      )
       .then((): Result<void, string> => ok(undefined))
       .catch((error: unknown): Result<void, string> => err(message(error)))
     if (closed._tag === 'Err') return closed

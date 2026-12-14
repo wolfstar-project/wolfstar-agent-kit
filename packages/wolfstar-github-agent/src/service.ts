@@ -9,6 +9,7 @@ import type { GitHubUserAccess } from './github-user-access.ts'
 import type { AgentSlotLimits } from './host-capacity.ts'
 import type { AgentSlotCounts } from './host-memory.ts'
 import type { NativeReviewMirror } from './native-review.ts'
+import type { PrivateDetails } from './public-text.ts'
 import type { Result } from './result.ts'
 import type { ReviewCheckRunReport } from './review-check-run.ts'
 import type { ReviewFindingThreadMirror } from './review-finding-threads.ts'
@@ -57,6 +58,7 @@ import { createFindingThreadSyncController } from './finding-thread-sync.ts'
 import { createGitHubAccountTokenProvider, readGitHubAccountLogin, readGitHubAccountToken } from './github-account.ts'
 import { createGitHubAgentSource } from './github-agent-source.ts'
 import { createGitHubAppTokenProvider, createRoutedTokenProvider, createUserTokenProvider } from './github-auth.ts'
+import { createGitHubChangedLines } from './github-changed-lines.ts'
 import { createGitHubMediaSource } from './github-media.ts'
 import { createGitHubPullRequestDiff } from './github-pull-request-diff.ts'
 import { createGitHubRateLimitGate, readAfterGitHubRateLimit } from './github-rate-limit.ts'
@@ -83,7 +85,12 @@ import { createIssueClassificationController } from './issue-classification.ts'
 import { createIssueTriageCommentController } from './issue-triage-comment-controller.ts'
 import { createIssueWorkWorker, pullRequestTemplateBody } from './issue-work-worker.ts'
 import { createIssueTriageWorker, createReviewWorker } from './item-agent.ts'
-import { publishLoggedFindingPickups } from './logged-finding-sweep.ts'
+import {
+  applyLoggedFindingPickup,
+  publishFollowUpIssues,
+  publishLoggedFindingPickups,
+  refreshLoggedFindingThreads,
+} from './logged-finding-sweep.ts'
 import { createMaintenanceCheckCommand, createMaintenanceScopeProvider } from './maintenance-scope.ts'
 import { reconcilePackageReleases } from './package-release-controller.ts'
 import { createPackageReleaseSource } from './package-release-github.ts'
@@ -91,6 +98,7 @@ import { runPassStep, runPassStepResult } from './poll-pass.ts'
 import { createIndependentPollers, createPoller } from './poller.ts'
 import { chooseAgentProvider, createProviderCapacitySource } from './provider-capacity.ts'
 import { createCircuitProtectedProvider } from './provider-circuit.ts'
+import { createPublicTextGuard } from './public-text.ts'
 import { createPublicationScheduler } from './publication-scheduler.ts'
 import { findPullRequestDiagramReference } from './pull-request-diagram.ts'
 import { createPullRequestStatusController } from './pull-request-status-controller.ts'
@@ -123,6 +131,7 @@ import { publishStoppedReviews } from './review-stop-sweep.ts'
 import { planRoutineRuns, retireUnmappedRoutines, syncRepositoryRoutines } from './routine-controller.ts'
 import { createRoutineReportController } from './routine-report-controller.ts'
 import { ROUTINE_SPEC_PATH } from './routine-spec.ts'
+import { createRoutineTaskScheduler } from './routine-task-scheduler.ts'
 import { createRoutineScanWorker } from './routine-worker.ts'
 import { resolveRecoveredRunnerIncidents } from './runner-lost-recovery.ts'
 import { clearAbandonedRunningLabels } from './running-label-sweep.ts'
@@ -172,6 +181,8 @@ export interface StartAgentServiceOptions {
   githubPrivateKey: string
   gitIdentity: GitIdentity
   logger: Pick<ConsolaInstance, 'error' | 'info'>
+  /** The paths and hosts no body this service writes to GitHub may carry. */
+  privateDetails: PrivateDetails
   serviceUpdate: ServiceUpdateSource
   now?: () => Date
 }
@@ -581,6 +592,13 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     options.serviceUpdate.read,
     config.agent.reasoningEffort,
   )
+  // Every GitHub writer below takes this guard, so no body reaches GitHub unredacted.
+  const publicText = createPublicTextGuard({
+    details: options.privateDetails,
+    store,
+    now,
+    log: (message) => options.logger.error(message),
+  })
   let releaseWebhookReady = false
   const webhookControls = createWebhookControls({
     ready: () => releaseWebhookReady && userLoginKnown && config.triggers.includes('github'),
@@ -625,6 +643,20 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   // path of every agent turn.
   const capacity = createProviderCapacitySource({
     onError: (error) => options.logger.error(error),
+    // A usage limit holds every Codex model until its retry. When Codex itself
+    // later says usage is allowed, that limit is stale and must not stop the fleet.
+    onUsageAllowed: (provider, readAt) => {
+      const closed = store.closeStaleUsageLimitCircuits({
+        provider,
+        credential: agentProfile(provider).authentication,
+        readAt: new Date(readAt).toISOString(),
+        at: now().toISOString(),
+      })
+      if (closed > 0)
+        options.logger.info(
+          `Closed ${closed} ${provider} usage limit${closed === 1 ? '' : 's'}, because ${provider} reports that usage is allowed.`,
+        )
+    },
   })
   const automaticSelection = (provider: AgentProviderName) => {
     const profile = agentProfile(provider)
@@ -844,7 +876,12 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   const tokens = gatedTokens(routedTokens)
   const mediaSource = createGitHubMediaSource({ tokens: routedTokens, fetch: globalThis.fetch })
   const legacyUserTokens = gatedTokens(userTokens)
-  const github = createGitHubSource({ actorLogin, tokens, issueCutoff: config.issueCutoff })
+  const github = createGitHubSource({
+    actorLogin,
+    tokens,
+    issueCutoff: config.issueCutoff,
+    isPublishedFollowUpIssue: store.isPublishedFollowUpIssue,
+  })
   const pullRequestStatuses = createPullRequestStatusController({
     github,
     now,
@@ -872,6 +909,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     appActorLogin,
     legacyActor: { login: userLogin, tokens: legacyUserTokens },
     ownAppId: config.github.appId,
+    publicText,
     tokens,
   })
   const workerGitHubEvidence = createRoutineGitHubEvidenceSource({ tokens: routedTokens, now, jobs: workerGithub })
@@ -895,12 +933,30 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     source: workerGithub,
     report: createReviewFindingThreadsReport(store, now),
   }
+  const refreshSelectedThreads = (
+    signal: AbortSignal,
+    taskId?: string,
+    hold?: (selection: { repository: string; pullRequestNumber: number }, reason: string) => void,
+  ) =>
+    refreshLoggedFindingThreads(
+      store,
+      (repository, number) => {
+        const mapping = config.repositories.find((mapping) => mapping.github === repository && mapping.enabled)
+        return mapping === undefined
+          ? Promise.resolve(err('Repository policy does not authorize this pull request branch.'))
+          : workerGithub.listReviewFindingThreads(mapping, number, signal)
+      },
+      now().toISOString(),
+      taskId,
+      hold,
+    )
   const findingThreadSync = createFindingThreadSyncController({
     store,
     readPullRequest: github.getPullRequest,
     mirror: findingThreads,
     now,
     workerId: randomUUID(),
+    controls: () => releaseWebhookReady && userLoginKnown,
   })
   const pullRequestTriage = createPullRequestTriageController({
     classification,
@@ -922,6 +978,18 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   const mutationSchedulers = await (async () => {
     if (!config.mutationsEnabled) return undefined
     const controllerRoot = join(dirname(config.storage.path), 'worktrees')
+    const publicationRemote = createGitPublicationRemote({
+      github,
+      forkWorkflowTokens: gatedTokens(userTokens),
+      pullRequests: createGitHubPullRequestPublisher({
+        publicText,
+        tokens,
+        uploadAsset: createUserAssetUploader({ token: (signal) => userAccess.token(signal) }),
+      }),
+      root: controllerRoot,
+      routineIssueSource: store.getRoutineIssueSource,
+      tokens,
+    })
     const worktrees = createConflictWorktreeManager({
       gitIdentity: options.gitIdentity,
       root: controllerRoot,
@@ -1168,6 +1236,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         store,
       }),
       autoMerge: createAutoMergeController({
+        changedLines: createGitHubChangedLines({ tokens: routedTokens }),
         merger: createGitHubPullRequestMerger({ tokens }),
         policy: config.autoMerge,
         report: (event) => {
@@ -1240,28 +1309,27 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
           workerId: randomUUID(),
         }),
       ),
-      routines: createWorkerTaskScheduler({
+      routines: createRoutineTaskScheduler({
         // A manual choice checks its own provider. It cannot reopen the global Queue.
         canClaim: () =>
           store.getAgentControl()._tag === 'Running' && restartAllowsTaskClaims(store.getRestartRequest()),
-        claim: (workerId, at, leaseMilliseconds) =>
-          store.claimNextRoutineRun(workerId, at, leaseMilliseconds, (selection) =>
-            selection === undefined
-              ? canClaimRoutineRun(canClaim(), config.triggers, store, at, rateLimits.read().length === 0)
-              : hasSpendableCapacity(
-                  capacity.read(
-                    selection.provider,
-                    selection.model ?? agentProfile(selection.provider).roles.routine_scan.model,
-                  ),
-                  config.agent.reservePercent[selection.provider],
-                ) &&
-                store.providerCanStart({
-                  provider: selection.provider,
-                  credential: agentProfile(selection.provider).authentication,
-                  model: selection.model ?? agentProfile(selection.provider).roles.routine_scan.model,
-                  at,
-                }),
-          ),
+        store,
+        canStartAgent: (selection, at) =>
+          selection === undefined
+            ? canClaimRoutineRun(canClaim(), config.triggers, store, at, rateLimits.read().length === 0)
+            : hasSpendableCapacity(
+                capacity.read(
+                  selection.provider,
+                  selection.model ?? agentProfile(selection.provider).roles.routine_scan.model,
+                ),
+                config.agent.reservePercent[selection.provider],
+              ) &&
+              store.providerCanStart({
+                provider: selection.provider,
+                credential: agentProfile(selection.provider).authentication,
+                model: selection.model ?? agentProfile(selection.provider).roles.routine_scan.model,
+                at,
+              }),
         complete: store.completeRoutineRun,
         fail: store.failRoutineRun,
         heartbeat: store.heartbeatRoutineRun,
@@ -1342,17 +1410,8 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         now,
         onError: (error) => options.logger.error(error),
         store,
-        publisher: createGitPublicationRemote({
-          github,
-          forkWorkflowTokens: gatedTokens(userTokens),
-          pullRequests: createGitHubPullRequestPublisher({
-            tokens,
-            uploadAsset: createUserAssetUploader({ token: (signal) => userAccess.token(signal) }),
-          }),
-          root: controllerRoot,
-          routineIssueSource: store.getRoutineIssueSource,
-          tokens,
-        }),
+        publisher: publicationRemote,
+        beforeAuthorize: (command, signal) => refreshSelectedThreads(signal, command.taskId),
         workerId: randomUUID(),
       }),
       reviewStatuses: createReviewStatusScheduler({
@@ -1388,7 +1447,20 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       repairs: Array.from({ length: profile.maximumActiveAgents }, () =>
         createTaskScheduler({
           canClaim,
-          claim: store.claimNextReviewFixTask,
+          claim: async (workerId, _at, leaseMilliseconds, signal) => {
+            const held: Array<{ repository: string; pullRequestNumber: number }> = []
+            await refreshSelectedThreads(
+              AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
+              undefined,
+              (selection, reason) => {
+                held.push(selection)
+                options.logger.error(`${selection.repository}#${selection.pullRequestNumber}: ${reason}`)
+              },
+            )
+            return signal.aborted
+              ? null
+              : store.claimNextReviewFixTask(workerId, now().toISOString(), leaseMilliseconds, held)
+          },
           intervalMilliseconds: 5_000,
           leaseMilliseconds: 45 * 60_000,
           now,
@@ -1410,6 +1482,27 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
               runtime,
               status: reviewStatus,
               store,
+              async syncFindingThreads(task, signal) {
+                const target = {
+                  repository: task.repository,
+                  pullRequestNumber: task.pullRequestNumber,
+                  headSha: task.pullRequest.headSha,
+                }
+                const synced = await findingThreadSync
+                  .run(AbortSignal.any([signal, AbortSignal.timeout(15_000)]), target)
+                  .catch((error: unknown) => {
+                    options.logger.error(
+                      `${task.repository}#${task.pullRequestNumber}: finding thread sync failed: ${String(error)}`,
+                    )
+                    return []
+                  })
+                for (const { outcome } of synced) {
+                  if (outcome._tag === 'Failed')
+                    options.logger.error(
+                      `${task.repository}#${task.pullRequestNumber}: finding thread sync failed: ${outcome.message}`,
+                    )
+                }
+              },
               validateMapping,
               worktrees: fixWorktrees,
             }),
@@ -1434,7 +1527,10 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
           worker: withGitHubWritePreflight({
             accesses: ['item_write'],
             source: tokens,
-            worker: createReviewWorker(subjectWorkerOptions),
+            worker: createReviewWorker({
+              ...subjectWorkerOptions,
+              changedLines: createGitHubChangedLines({ tokens: routedTokens }),
+            }),
           }),
           workerId: randomUUID(),
         }),
@@ -1514,16 +1610,21 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     store.close()
     throw error
   })
+  const followUpIssuePublisher = createGitHubIssuePublisher({ publicText, tokens: routedTokens })
   const candidateIssues = createCandidateIssueController({
-    github: createGitHubIssuePublisher({ tokens: routedTokens }),
+    github: createGitHubIssuePublisher({ publicText, tokens: routedTokens }),
     now,
     store,
     workerId: randomUUID(),
   })
   const routineReports = createRoutineReportController({
     canPublish: () => rateLimits.read().length === 0,
-    github: createGitHubIssuePublisher({ tokens: routedTokens }),
+    github: createGitHubIssuePublisher({ publicText, tokens: routedTokens }),
     now,
+    // The dashboard origins name the Service's own hosts. A run log never links them.
+    privateHosts: [config.server.allowedOrigin, ...(config.server.browserOrigins ?? [])].flatMap((origin) =>
+      URL.canParse(origin) ? [new URL(origin).hostname] : [],
+    ),
     store,
     workerId: randomUUID(),
   })
@@ -1745,8 +1846,15 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         reruns.forEach((result) => {
           if (result._tag === 'Err') {
             options.logger.error(`Review rerun command: ${result.error}`)
-          } else if (result.value.results.some((item) => item._tag === 'Queued')) {
-            options.logger.info(`${result.value.repository}: queued work from a pull request command.`)
+          } else {
+            if (result.value.results.some((item) => item._tag === 'Queued'))
+              options.logger.info(`${result.value.repository}: queued work from a pull request command.`)
+            result.value.results.forEach((item) => {
+              if (item._tag === 'Stopped')
+                options.logger.info(
+                  `${result.value.repository}#${item.pullRequestNumber}: stopped Review and follow-up Repair for ${item.headSha.slice(0, 7)} from a pull request command.`,
+                )
+            })
           }
         })
         recordPassIncidents(
@@ -1795,6 +1903,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
                         repository: { login: actorLogin(repository), tokens },
                         user: { login: userLogin, tokens: legacyUserTokens },
                       },
+                      publicText,
                       signal,
                       now,
                       template: async () => {
@@ -1867,24 +1976,48 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
             'stopped_review_comment',
             stopped.results.flatMap((result) => (result._tag === 'Err' ? [result.error] : [])),
           )
-          if (releaseWebhookReady) {
-            const errors = await guarded(
-              'Logged finding status',
-              () =>
-                publishLoggedFindingPickups(
-                  {
-                    github: workerGithub,
-                    store,
-                    repositories: config.repositories,
-                    now,
-                    workerId: 'logged-finding-status',
-                  },
-                  signal,
-                ),
-              ['The finding status update failed.'],
-            )
-            errors.forEach((error) => options.logger.error(error))
-          }
+          // File ticked follow-ups first, so the status pass below shows their issue links in the same pass.
+          const followUpIssues = await guarded(
+            'Follow-up issues',
+            () =>
+              publishFollowUpIssues(
+                {
+                  github: followUpIssuePublisher,
+                  store,
+                  now,
+                  workerId: 'follow-up-issue',
+                  actorLogin,
+                },
+                signal,
+              ),
+            [],
+          )
+          followUpIssues.forEach((result) => {
+            if (result._tag === 'Ok')
+              options.logger.info(`${result.value.repository}#${result.value.issueNumber}: filed a follow-up issue.`)
+            else options.logger.error(`Follow-up issue: ${result.error}`)
+          })
+          recordPassIncidents(
+            'follow_up_issue',
+            followUpIssues.flatMap((result) => (result._tag === 'Err' ? [result.error] : [])),
+          )
+          const findingErrors = await guarded(
+            'Logged finding status',
+            () =>
+              publishLoggedFindingPickups(
+                {
+                  github: workerGithub,
+                  store,
+                  repositories: config.repositories,
+                  now,
+                  workerId: 'logged-finding-status',
+                  controls: webhookControls.available,
+                },
+                signal,
+              ),
+            ['The finding status update failed.'],
+          )
+          findingErrors.forEach((error) => options.logger.error(error))
           const positions = await guarded(
             'Queue position comments',
             () =>
@@ -2227,6 +2360,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       openRoutineRun: store.openRoutineRun,
       getDashboardSnapshot,
       getStats: store.getStats,
+      getTimelineHistory: store.getTimelineHistory,
       listAgentTurns: store.listAgentTurns,
       listPaybackTasks: store.listPaybackTasks,
       listPaybackRoutineRuns: store.listPaybackRoutineRuns,
@@ -2332,6 +2466,8 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
           app: createWebhookApp({
             allowedOwners: config.github.allowedOwners,
             logger: { info: (message) => options.logger.info(message) },
+            appId: config.github.appId,
+            recordDelivery: (delivery) => store.recordDelivery(delivery),
             onHint: (repository, event) => {
               webhookControls.observe(repository, event)
               const name = repository.toLowerCase()
@@ -2359,12 +2495,38 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
                 const repository = config.repositories.find(
                   (repository) => repository.github.toLowerCase() === name.toLowerCase() && repository.enabled,
                 )
-                return repository === undefined || !config.mutationsEnabled || !repository.pullRequestReview
+                return repository === undefined ||
+                  !userLoginKnown ||
+                  !config.mutationsEnabled ||
+                  !repository.pullRequestReview
                   ? null
                   : actorLogin(repository)
               },
-              apply: (request) => {
-                store.requestLoggedFindingPickup({ ...request, at: now().toISOString() })
+              apply: async (request) => {
+                const repository = config.repositories.find(
+                  (mapping) => mapping.github.toLowerCase() === request.repository.toLowerCase(),
+                )
+                if (repository === undefined) return ok(undefined)
+                const applied = await applyLoggedFindingPickup(
+                  {
+                    github: {
+                      getPullRequest: (mapping, number, signal) => github.getPullRequest(mapping, number, signal),
+                      listReviewFindingThreads: (mapping, number, signal) =>
+                        workerGithub.listReviewFindingThreads(mapping, number, signal),
+                    },
+                    store,
+                    now,
+                  },
+                  repository,
+                  request,
+                  AbortSignal.timeout(25_000),
+                )
+                if (applied._tag === 'Err') return applied
+                if (applied.value && config.triggers.includes('github')) {
+                  for (const scheduler of mutationSchedulers?.repairs ?? [])
+                    void scheduler.runNow().catch((error) => options.logger.error(error))
+                }
+                return ok(undefined)
               },
             },
             reviewApproval: {

@@ -10,8 +10,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { createRepositoryTokenProvider } from '../src/github-auth.ts'
 import { err, ok } from '../src/result.ts'
-import { mirrorReviewFindingThreads } from '../src/review-finding-threads.ts'
-import { repositoryMapping } from './fixtures.ts'
+import {
+  mirrorReviewFindingThreads,
+  reviewFindingThreadBody,
+  reviewFindingThreadMarker,
+} from '../src/review-finding-threads.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 const headSha = '5a885d2507bd5c0f86f027c7054fcda215d444f1'
 const lockFingerprint = 'a'.repeat(64)
@@ -28,6 +32,20 @@ function openFinding(fingerprint: string, path: string, line: number | null): Re
   }
 }
 
+const logged: Extract<ReviewFinding, { _tag: 'Logged' }> = {
+  _tag: 'Logged',
+  impact: 42,
+  summary: 'A split sequence drops bytes',
+  nextAction: 'Preserve buffered bytes.',
+  details: {
+    fingerprint: lockFingerprint,
+    identity: 'split-sequence',
+    location: { path: 'src/parser.ts', line: 32 },
+    proof: 'The last chunk loses a byte.',
+    scope: 'change',
+  },
+}
+
 function fakeSource(threads: ReviewFindingThread[], outcome: 'Posted' | 'OutsideDiff' = 'Posted') {
   const posted: ReviewFindingComment[] = []
   const resolved: string[] = []
@@ -39,6 +57,7 @@ function fakeSource(threads: ReviewFindingThread[], outcome: 'Posted' | 'Outside
         posted.push(comment)
         return Promise.resolve(ok({ _tag: outcome }))
       },
+      editReviewFindingComment: async (_repository, comment, body) => ok({ ...comment, body }),
       resolveReviewFindingThread: (_repository, threadId) => {
         resolved.push(threadId)
         return Promise.resolve(ok(undefined))
@@ -50,6 +69,134 @@ function fakeSource(threads: ReviewFindingThread[], outcome: 'Posted' | 'Outside
 }
 
 describe('review finding threads', () => {
+  it('puts an optional finding and its Repair checkbox beside the code', async () => {
+    const { mirror, posted } = fakeSource([])
+    const finding = {
+      ...logged,
+      nextAction: 'As an optional follow-up, preserve buffered bytes.\n\nKeep both chunks until decoding finishes.',
+    }
+    await mirrorReviewFindingThreads(
+      mirror,
+      repositoryMapping(),
+      497,
+      headSha,
+      [finding],
+      new AbortController().signal,
+      authorize,
+      'open',
+      { controls: { repairOnHead: true } },
+    )
+    expect(posted).toEqual([
+      expect.objectContaining({
+        path: 'src/parser.ts',
+        line: 32,
+        body: expect.stringContaining('- [ ] Ask an agent to verify and fix this finding'),
+      }),
+    ])
+    expect(posted[0]!.body).toContain(
+      '⚪ **A split sequence drops bytes** · `42/100` · does not block merge\n\nThe last chunk loses a byte.\n\n**Fix:** preserve buffered bytes.\n\nKeep both chunks until decoding finishes.',
+    )
+  })
+
+  it.each([
+    ['a context line in existing code', { scope: 'existing' as const }, true],
+    ['a line the diff could not place', {}, true],
+    ['a line this change added, on a head Repair cannot write', { scope: 'change' as const }, false],
+  ])('offers the issue control beside %s', async (_case, scope, repairOnHead) => {
+    const { mirror, posted } = fakeSource([])
+    const { scope: _added, ...details } = logged.details
+    await mirrorReviewFindingThreads(
+      mirror,
+      repositoryMapping(),
+      497,
+      headSha,
+      [{ ...logged, details: { ...details, ...scope } }],
+      new AbortController().signal,
+      authorize,
+      'open',
+      { controls: { repairOnHead } },
+    )
+    expect(posted[0]?.body).toContain(`- [ ] File this finding as an issue <!-- logged-finding: ${lockFingerprint} -->`)
+    expect(posted[0]?.body).not.toContain('Ask an agent to verify and fix this finding')
+  })
+
+  it.each([
+    { findings: [], fixed: [], resolved: [] },
+    { findings: [logged], fixed: [{ fingerprint: lockFingerprint, commitSha: headSha }], resolved: [] },
+    { findings: [], fixed: [{ fingerprint: lockFingerprint, commitSha: headSha }], resolved: ['selected'] },
+  ])(
+    'resolves a Logged thread only after its Repair and a Review that clears it',
+    async ({ findings, fixed, resolved: expected }) => {
+      const { mirror, resolved } = fakeSource([
+        {
+          threadId: 'selected',
+          fingerprint: lockFingerprint,
+          resolved: false,
+          comment: { id: 4_640_421_240, body: reviewFindingThreadBody(logged, { headSha, repairOnHead: true }) },
+        },
+      ])
+      await mirrorReviewFindingThreads(
+        mirror,
+        repositoryMapping(),
+        497,
+        headSha,
+        findings,
+        new AbortController().signal,
+        authorize,
+        'open',
+        { fixed },
+      )
+      expect(resolved).toEqual(expected)
+    },
+  )
+
+  it('links the confirmed Repair before closing the thread and reuses the link on retry', async () => {
+    const commitSha = 'e'.repeat(40)
+    const repository = repositoryMapping()
+    const thread = {
+      threadId: 'selected',
+      fingerprint: lockFingerprint,
+      resolved: false,
+      comment: { id: 4_640_421_240, body: reviewFindingThreadBody(logged, { headSha, repairOnHead: true }) },
+    }
+    const { mirror } = fakeSource([thread])
+    const edit = vi.fn(async (_repository, _comment, body: string) => {
+      thread.comment.body = body
+      return ok(thread.comment)
+    })
+    mirror.source.editReviewFindingComment = edit
+    mirror.source.resolveReviewFindingThread = vi
+      .fn()
+      .mockResolvedValueOnce(err('GitHub timed out.'))
+      .mockResolvedValueOnce(ok(undefined))
+    const sync = () =>
+      mirrorReviewFindingThreads(
+        mirror,
+        repository,
+        497,
+        headSha,
+        [],
+        new AbortController().signal,
+        authorize,
+        'open',
+        {
+          fixed: [{ fingerprint: lockFingerprint, commitSha }],
+        },
+      )
+    await expect(sync()).resolves.toEqual({ _tag: 'Failed', message: 'GitHub timed out.' })
+    await expect(sync()).resolves.toMatchObject({ _tag: 'Written', resolved: 1 })
+    expect(edit).toHaveBeenCalledTimes(1)
+    expect(thread.comment.body).toContain(
+      `🟢 **Fixed in [\`eeeeeee\`](https://github.com/${repository.github}/commit/${commitSha})**\n\n~~A split sequence drops bytes~~ · \`42/100\`\n`,
+    )
+    expect(reviewFindingThreadMarker(thread.comment.body)).toMatchObject({
+      fingerprint: lockFingerprint,
+      summary: 'A split sequence drops bytes.',
+      logged: true,
+    })
+    expect(thread.comment.body).not.toContain('Ask an agent to verify and fix this finding')
+  })
+
   it('resolves obsolete threads after merge without posting or closing a current finding', async () => {
     const { mirror, posted, resolved } = fakeSource([
       { threadId: 'obsolete', fingerprint: 'c'.repeat(64), resolved: false },
@@ -83,8 +230,10 @@ describe('review finding threads', () => {
     )
 
     expect(posted).toEqual([expect.objectContaining({ headSha, path: 'test/jobs/lane.test.ts', line: 32 })])
-    expect(posted[0]!.body).toContain('**Open:** Lane tests share the isolate lock.')
-    expect(posted[0]!.body).toContain('Next: Reset the module state between tests.')
+    expect(posted[0]!.body).toContain('🟠 **Lane tests share the isolate lock** · blocks merge')
+    expect(posted[0]!.body).toContain(
+      'Two tests hold the lock at once\n\n**Fix:** Reset the module state between tests',
+    )
     expect(reports).toEqual([{ _tag: 'Written', posted: 1, outsideDiff: 0, resolved: 0 }])
   })
 
@@ -105,9 +254,16 @@ describe('review finding threads', () => {
   })
 
   it('resolves open threads whose finding the latest Review no longer reports', async () => {
+    const body = `<!-- wolfstar-agent-kit:pr-triage -->
+<!-- review-finding: ${clockFingerprint} -->
+**Major (84/100): A fixture reports the wrong score**
+
+The user sees the wrong score in this text:
+
+**Logged (42/100):** A split sequence drops bytes.`
     const { mirror, resolved } = fakeSource([
       { threadId: 'T1', fingerprint: lockFingerprint, resolved: false },
-      { threadId: 'T2', fingerprint: clockFingerprint, resolved: false },
+      { threadId: 'T2', fingerprint: clockFingerprint, resolved: false, comment: { id: 10, body } },
       { threadId: 'T3', fingerprint: 'c'.repeat(64), resolved: true },
     ])
 
@@ -143,7 +299,7 @@ describe('review finding threads', () => {
 })
 
 describe('gitHub review finding threads', () => {
-  it('resolves a finding with repository Contents and Pull requests write access', async () => {
+  it.each([true, false])('checks GitHub confirms resolution: %s', async (isResolved) => {
     const resolved: string[] = []
     const tokens = createRepositoryTokenProvider({
       getInstallation: async () => ({ installationId: 42, repositoryName: 'example' }),
@@ -154,6 +310,7 @@ describe('gitHub review finding threads', () => {
       }),
     })
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       ownAppId: 98114,
       tokens,
@@ -164,7 +321,7 @@ describe('gitHub review finding threads', () => {
             if (permissions.contents !== 'write' || permissions.pull_requests !== 'write')
               throw new Error('Resource not accessible by integration')
             resolved.push(variables.threadId)
-            return { resolveReviewThread: { thread: { id: variables.threadId } } }
+            return { resolveReviewThread: { thread: { id: variables.threadId, isResolved } } }
           },
         } as unknown as Octokit
       },
@@ -172,7 +329,7 @@ describe('gitHub review finding threads', () => {
 
     expect(
       await source.resolveReviewFindingThread(repositoryMapping(), 'T1', new AbortController().signal, authorize),
-    ).toEqual(ok(undefined))
+    ).toEqual(isResolved ? ok(undefined) : err('GitHub did not confirm the review thread was resolved.'))
     expect(resolved).toEqual(['T1'])
   })
 
@@ -192,6 +349,7 @@ describe('gitHub review finding threads', () => {
     )
     const client = { graphql, rest: { pulls: { createReviewComment } } } as unknown as Octokit
     const source = createGitHubAgentSource({
+      publicText: testPublicText,
       actorLogin: () => 'wolfstar-github-agent[bot]',
       createClient: () => client,
       ownAppId: 98114,
@@ -224,6 +382,20 @@ describe('gitHub review finding threads', () => {
     ).toEqual(ok({ _tag: 'OutsideDiff' }))
   })
 
+  it('keeps a Logged finding off the file when GitHub refuses the line', async () => {
+    const { createReviewComment, source } = github([422, null])
+    expect(
+      await source.postReviewFindingComment(
+        repositoryMapping(),
+        497,
+        { ...comment, lineOnly: true },
+        new AbortController().signal,
+        authorize,
+      ),
+    ).toEqual(ok({ _tag: 'OutsideDiff' }))
+    expect(createReviewComment).toHaveBeenCalledTimes(1)
+  })
+
   it('writes nothing once the publication lost its authority', async () => {
     const { createReviewComment, source } = github([null])
 
@@ -245,7 +417,9 @@ describe('gitHub review finding threads', () => {
         {
           id: 'T1',
           isResolved: false,
-          comments: { nodes: [{ body: marked, author: { login: 'wolfstar-github-agent' } }] },
+          comments: {
+            nodes: [{ fullDatabaseId: '4640421240', body: marked, author: { login: 'wolfstar-github-agent' } }],
+          },
         },
         { id: 'T2', isResolved: false, comments: { nodes: [{ body: marked, author: { login: 'someone-else' } }] } },
         {
@@ -257,7 +431,9 @@ describe('gitHub review finding threads', () => {
     )
 
     expect(await source.listReviewFindingThreads(repositoryMapping(), 497, new AbortController().signal)).toEqual(
-      ok([{ threadId: 'T1', fingerprint: lockFingerprint, resolved: false }]),
+      ok([
+        { threadId: 'T1', fingerprint: lockFingerprint, resolved: false, comment: { id: 4_640_421_240, body: marked } },
+      ]),
     )
   })
 })

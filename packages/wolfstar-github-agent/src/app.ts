@@ -38,6 +38,7 @@ import { parsePullRequestWatchTarget } from './pull-request-watch.ts'
 import { parseRepairRecoveryRequest } from './repair-recovery.ts'
 import { registerSessionRoutes } from './session-routes.ts'
 import { parseStatsRange } from './stats.ts'
+import { parseTimelineWindow, timelineWindowMessage } from './timeline.ts'
 
 export interface AgentAppOptions {
   configuration?: ConfigurationEditor
@@ -75,6 +76,7 @@ export interface AgentAppOptions {
     | 'getOpenPullRequestStatus'
     | 'getOpenIssueStatus'
     | 'getStats'
+    | 'getTimelineHistory'
     | 'listAgentTurns'
     | 'listPaybackRoutineRuns'
     | 'listPaybackSignals'
@@ -118,7 +120,16 @@ export interface AgentAppOptions {
 }
 
 /** Prerendered dashboard routes below `/`, each with its own payload. */
-const DASHBOARD_PAGES = ['sessions', 'history', 'watching', 'routines', 'flow', 'stats', 'settings'] as const
+const DASHBOARD_PAGES = [
+  'timeline',
+  'sessions',
+  'history',
+  'watching',
+  'routines',
+  'flow',
+  'stats',
+  'settings',
+] as const
 
 const securityHeaders = {
   'cache-control': 'no-store',
@@ -1016,6 +1027,15 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       signals: options.store.listPaybackSignals(range.value),
       pricing: options.paybackPricing ?? { rates: {}, ratesCheckedOn: null, hourlyValue: null },
     })
+  })
+
+  app.get('/api/timeline', (event) => {
+    const query = new URL(event.req.url).searchParams
+    const now = options.now().getTime()
+    const window = parseTimelineWindow({ from: query.get('from') ?? undefined, to: query.get('to') ?? undefined }, now)
+    if (window._tag === 'Err')
+      throw createError({ status: 400, statusText: 'Bad Request', message: timelineWindowMessage(window.error) })
+    return options.store.getTimelineHistory({ ...window.value, now })
   })
 
   app.get('/api/workflow-events', (event) => {

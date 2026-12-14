@@ -22,6 +22,8 @@ import {
 } from './fixtures.ts'
 
 const cleanReview = {
+  checked: 'the changed files',
+  notChecked: null,
   premise: { verdict: 'sound', reason: 'The change can remain intact.' },
   findings: [],
   confidence: 96,
@@ -141,6 +143,8 @@ function reviewWith(input: { headChecks: GitHubCheck[]; baseChecks?: GitHubCheck
       ...agentTurnLedger,
       updateAgentProgress: () => true,
       priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+      latestReviewOfEarlierHead: () => undefined,
+      repairSource: () => null,
       recordReviewRun: (run) => {
         runs.push(run)
         return { _tag: 'Inserted', reviewRunId: run.id }
