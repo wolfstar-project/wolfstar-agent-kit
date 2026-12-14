@@ -10,7 +10,7 @@ Use `github.allowed_owners` before GitHub access. Ignore installations and perso
 
 For every tracked pull request authored by `wolfstar-project`, run Pull request triage at observation time, before any Task is queued. The path rule decides first.
 If one changed path is outside the prose set, require an adversarial Review without a model call. The prose set is `*.md`, `*.mdx`, `*.txt`, `LICENSE*`, `CHANGELOG*`, and `docs/**`.
-Treat `SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `.github/**`, `.claude/**`, and `.codex*/**` as behaviour, not prose. They always require Review.
+Treat every Protected path as behaviour, not prose. It always requires Review. The Protected paths are `**/SKILL.md`, `**/AGENTS.md`, `**/CLAUDE.md`, `**/GLOSSARY.md`, `**/REVIEW.md`, `**/.github/**`, `**/.claude/**`, `**/.codex*/**`, `**/agent-context/**`, `CODEOWNERS`, `docs/CODEOWNERS`, `**/.gitattributes`, and `.gitmodules`.
 If every changed path is prose, reuse the stored decision for the same head commit. If none exists, ask the Classification service with the title and changed paths only.
 Classification skips only clearly judgment-free prose, formatting, or comment-only changes, and a skip needs confidence at or above 0.7. Uncertainty or failure requires Review.
 Store the decision source in the reason. A stored reason starts with `rule: ` or `model: `.
@@ -29,7 +29,7 @@ Match the recorded comment, current head commit, and target branch before adding
 Reject clicks from other accounts and stale or modified comments.
 Bind Approval to the exact head commit; never let the label approve a head commit twice.
 
-Review every tracked pull request, whatever its labels. Merge one pull request automatically only when it carries `wolfstar-agent-auto-merge`, `auto_merge.enabled` is true, the repository is owned, the author is trusted, and review returned `READY` at or above `auto_merge.minimum_confidence`. A repository block with `auto_merge.pull_requests: every` drops the label condition and uses its own `minimum_confidence`. Recheck the head commit at merge time. Everything else waits for Wolfstar.
+Review every tracked pull request, whatever its labels. Merge one pull request automatically only when it carries `wolfstar-agent-auto-merge`, `auto_merge.enabled` is true, the repository is owned, the author is trusted, and review returned `READY` at or above `auto_merge.minimum_confidence`. A repository block with `auto_merge.pull_requests: every` drops the label condition and uses its own `minimum_confidence`. Never merge a pull request that changes a Protected path, in any scope. The label and Merge risk never override this. Before the merge, compare the last observed base commit with the exact head commit, by SHA. If the comparison is unavailable, empty, or may be incomplete, hold. Hold when the observed base commit moves away from the compared one. Recheck the head commit at merge time. Everything else waits for Wolfstar.
 
 Auto merge targets the default branch only. If a stack's exact parent merged there, retarget the child before the next observation.
 Keep independent Issue work on the default branch, even when another pull request changes the same file.
@@ -207,6 +207,8 @@ Use the exact issue state or pull request head commit for every dispatch.
 
 Keep one implementation Agent for an issue and its resulting pull request. Start one fresh Review Agent per head SHA.
 
+A head can carry the Review of an earlier head instead. Every new commit after the earlier head must merge the base branch. Git must merge its two parents without a conflict, and its tree must equal that merge. The pull request must still add and remove the same lines at the same paths. The earlier Review must pass its review gate and match the current base branch and repository policy. If the merge changed the file of a carried finding, start a fresh Review. A rerun or the manual Review label also starts a fresh Review. The carried run records zero usage. Its merge and CI gates read the new head.
+
 Preflight Repair authority before Review. Keep Review read only, and reject a Review worktree that changed.
 
 Use GitHub Actions CI for every repository-wide test, lint, typecheck, and build result. Review Agents may run only focused checks for changed files, their direct dependants, or one material finding. Never let a Review Agent run a full suite, repository typecheck, build, dev server, site crawl, or Lighthouse audit.
@@ -253,25 +255,59 @@ If fresh Review of a Repair commit still records a Repair finding, queue the nex
 
 Allow 3 Repair rounds per contributor commit. A contributor push starts a fresh count. When the rounds are spent, stop with Action required and list every round in the canonical comment. Spent rounds win over every other Repair refusal except a closed pull request. Do not attempt a root architecture rewrite.
 
-If Repair returns Action required or exhausts retries, replace its progress comment with `BLOCKED`. Include every stored finding and its exact next action.
+If Repair returns Action required or exhausts retries, replace its progress comment with Blocked, repair stopped. Include every stored issue and its exact fix.
 
 Record duration and Agent provider token usage for every completed Review run. Store `Unavailable` when the Agent provider reports no usage. Show these values only in History.
+
+When GitHub confirms a merge, check whether it reverts an earlier merged pull request in the same repository.
+If the service opened or reviewed that pull request, record one `Reverted` Implicit signal on it.
+Name a Review run only when it answered the merged head. Write nothing to GitHub.
+The weekly trial report counts reviewed merges and the READY ones a revert reached within 30 days.
 
 Carry Approval to the exact commit published by that approved repair. Do not carry it to any other new head commit.
 
 Publish each completed App-authenticated Review as a native GitHub `COMMENT` review.
-Show Logged findings as expandable optional follow-ups in the review entry.
-Link it to the canonical comment so the bot appears in GitHub's Reviewers sidebar.
+Write one Status line in it: the outcome, the count of issues or follow-ups, and a link to the canonical comment.
+Never repeat the findings there. The review exists so the bot appears in GitHub's Reviewers sidebar.
 Reuse one native review per head commit. Update it when Review runs again.
 Never submit it through Wolfstar's user token.
 
 When a pull request review starts, create its single marked bot comment. Edit it in place when Review or Repair starts and when it finishes. Keep it steady between them, and show live progress in the Dashboard. While a new head is reviewed, name the outcome of the last Review of an earlier head. Never add separate progress comments.
 
-Treat GitHub as the durable workflow record. Publish each Review gate, the next action, and the exact head and base commits.
+### Canonical comment format
+
+Start every comment with one Status line: a dot, the outcome in bold, and one fact only this comment knows.
+Write only controller words on a state's Status line. Put a stop reason an Agent or a tool wrote on a line below it, so a removed private detail leaves the state readable.
+The dot says who holds the work. ⚪ means the agent has it. 🟢 means READY. 🟠 means Wolfstar or the author must act. 🟣 means merged or published.
+Write outcome words in sentence case: Ready, Pending, Blocked, Queued, Reviewing, Repair, Stuck, Review skipped, Approval needed, Merged, Closed.
+Never restate what GitHub's merge box shows, such as CI status or a merge conflict. Name a failed gate only when it is the only reason for Blocked.
+Say what only the Review knows: `Checked … Not checked: …`, what Repair fixed, the issues to fix, and the follow-ups.
+Fold follow-ups and group them by Finding scope. List each on one line with its score, title, and location. Put its proof and fix on the line under it. Count Logged findings below 40/100 and never list them or thread them.
+When a follow-up's thread opens beside the code, keep its row and link the thread in place of the control. Drop the row's proof and fix line, because the thread shows them. A thread whose finding drops below 40/100 loses its control.
+End each follow-up row with a hidden marker that names its finding fingerprint. Bind a control to its row by that marker, never by the row's score or title.
+End the proof and fix line with its own fingerprint marker. A compare and swap of the canonical comment leaves that line out, because only the decorator knows which threads opened.
+A Follow-up issue has no threads, so each of its rows keeps its proof and fix.
+Fit every canonical comment and Follow-up issue within GitHub's 65536-character body limit, with room for the controls. Keep the Status line, the issues, and each follow-up's score and title. Leave out proofs first, then fixes, then whole rows, and say in small print what was left out.
+A fixed thread shows its fixing commit above its struck title and drops the merge label. A follow-up a rerun promotes to an issue rewrites its thread as an issue that blocks merge.
+
+End every comment with one `<sub>` footer. It names the bot, says it is not Wolfstar's, and links the AI policy.
+A verdict also says a person merges and lists the accepted commands in code spans.
+Hide the commands while the merge gate fails, because the store refuses them under merge conflicts.
+Give a settled state a stored time as `<relative-time>`. Give a working state no time, so an unchanged state writes an unchanged body.
+
+Write a `workflow-state` marker on every state. Readers take the state from the marker, then from the Status line, then from the old `### 🤖` heading of a comment written before the Status line.
+Only the `Review` and `ReviewSkipped` tags tell a later head that this head was reviewed.
+
+Treat GitHub as the durable workflow record. Record each Review gate and the exact head and base commits in the `workflow-state` marker.
 
 Treat the latest confirmed write to the canonical comment as its current state. This applies across every controller Publication path.
 
-If GitHub closes a pull request, publish `MERGED` or `CLOSED`. Clear every Agent status label.
+If GitHub merges a pull request, publish Merged with the issues and follow-ups not fixed, or one line when none remain. The verdict it replaces offers commands a merged pull request refuses.
+List each unfixed issue as the verdict did, with its location and its fix.
+Say the merge was reviewed only when a Review verdict answered the merged commit. If a later commit merged, name the reviewed commit instead.
+If GitHub closes a pull request unmerged, leave a verdict standing without its commands, and replace any other state with Closed.
+Settle the stopped Task's Review check run with the standing verdict only when that verdict names the Task's head commit. Otherwise settle it as Closed, which concludes neutral.
+Clear every Agent status label in both cases.
 
 Before trusting a locally inferred close, read that exact pull request from GitHub. Store comment and label cleanup separately from the Task that last owned the comment. Resume incomplete cleanup after restart.
 
@@ -292,7 +328,7 @@ If GitHub closes the pull request unmerged, revoke its running task. Stop the ag
 
 Accept a leading Agent mention followed by a change request from the repository owner only.
 The same handles and slash form used for `rerun` accept the request.
-Keep exact `rerun` commands as Review requests.
+Keep exact `rerun` commands as Review requests. Keep exact `stop` commands as Stop Review requests.
 Require an owned repository, enabled Review, and a writable open pull request head branch.
 Save the exact request and author once, bound to the observed head commit and base branch.
 Queue scoped Repair. Wait for existing Review and Repair work before claiming it.
@@ -316,21 +352,71 @@ Deduplicate Repair work by the original pull request and reviewed head commit.
 Never push Repair to the merged branch. Surface unsafe fixes as Action required.
 With active Take Ownership, continue delivery verification.
 
+Allow Wolfstar to stop Review with the exact pull request comment `@wolfstar-agent stop`.
+The same handles and slash form used for `rerun` accept it. A stop in the middle of a sentence does nothing.
+Accept it only from the authors who may rerun, in a repository that is not external.
+Bind it to the head commit that the latest repository read recorded.
+If that read started less than one second after the comment, wait for the next read. Hold later commands on that pull request until then.
+Cancel queued and running Review and follow-up Repair for that head commit through the Stop Review checkbox path.
+Keep both stops when the base branch moves. Do not queue Review for that head commit again.
+No automatic recovery restarts it, including a closed Baseline repair or the manual Review label.
+Store the comment id once as the request identity. Repeated polls and edits must not act twice.
+Never queue a change request for it. A later head commit gets Review as usual.
+Apply comment commands in the order they were written. A later `rerun` on the same head commit queues Review again.
+
 Use the dashboard `Cancel` control for active or queued tasks. Store that cancellation for the current commit. A later poll must not queue it again. Closing a pull request must use the same durable cancellation path.
 
 When required CI fails on the current base of an owned repository, dispatch a separate baseline repair task. Use a fresh worktree and `../../pr/SKILL.md`. Keep the original review waiting until the repair merges, then resume its existing review worker.
 
 ## Selected Review findings
 
-Offer one pickup checkbox beside each Logged Review finding when signed webhooks are active.
-Only Wolfstar's click authorizes the selected finding.
-Bind it to the canonical comment, exact head commit, base branch, and finding identity.
-Reject other comment edits and stale selections.
-Keep selections across restarts. Never queue the same selection twice.
-After merge, run each selection as separate Repair work on the current default branch.
-Require a failing regression test before editing. Record disputed findings without opening a pull request.
-Open a separate linked pull request for each confirmed fix.
-Replace its checkbox with progress and the resulting pull request link.
+Post a Logged Review finding beside its line in the pull request diff.
+Keep every listed finding in the canonical comment. A finding with an accepted line links its thread there instead of offering a control.
+Subscribe to Issue comment and Pull request review comment deliveries.
+Use Resolve conversation to dismiss an inline finding. The canonical comment offers Dismiss beside a Repair checkbox for findings without an accepted line.
+Accept only Wolfstar's isolated checkbox edit on the published comment. Bind it to the head commit, base branch, and finding identity.
+
+### Fix before merge
+
+The controller computes each Logged finding's Finding scope when it records the Review run. Never ask an Agent for it.
+Read the exact `base...head` comparison the Review covered. A finding is `change` when its line is an added line in the head diff. It is `existing` when its file or line is outside the added lines.
+Leave the scope unknown when the line is missing, the file is removed or unreadable, the path is a renamed file's old path, or the comparison is unavailable or cut.
+Store the scope on the finding. A run recorded without one reads as unknown, so old runs keep rendering.
+
+Group the follow-up fold by scope: In this change, Already in the real base branch, and Not matched to the diff.
+Print a group's tick sentence only beside a control. Offer controls only with signed webhooks.
+Route each tick on an open pull request by scope:
+
+| Finding scope                               | Tick on an open pull request                                 |
+| ------------------------------------------- | ------------------------------------------------------------ |
+| `change`, and Repair may write the head     | Repair fixes it on this branch before merge.                 |
+| `change`, and Repair may not write the head | File it as an issue.                                         |
+| `existing`                                  | File it as an issue.                                         |
+| Unknown                                     | File it as an issue. Never route an unknown scope to Repair. |
+
+Accept a Repair checkbox only when its finding still routes to Repair. Accept an issue checkbox on any open pull request that offers controls.
+Give one finding one kind of work. Reject an issue tick for a finding a Repair selection owns, and a Repair tick for a finding an issue owns. A thread offers no control for a finding that has an owner, as its canonical row shows a status instead.
+Persist each selection before waking Repair. Reject stale selections and duplicate work.
+Run scoped Repair on the current pull request branch. Require a failing regression test before editing.
+Preserve pending selections across a confirmed scoped Repair push on the same branch. A contributor push or retarget revokes their authority.
+Resolve the Agent's finding thread after a published fix and a fresh Review that clears the finding. Keep disputed or failed work visible.
+
+Stage each issue request with its title and body from the stored finding before any GitHub write.
+Give the issue the finding title, the proof, the fix, the code link at the reviewed head, a link back to the pull request, and the automated footer.
+Label it `wolfstar-agent-follow-up`, so observation keeps the App-authored issue and Issue triage reads it without an Approval.
+Grant that only while GitHub holds the staged title and body as the publish boundary sent them. A line the boundary removed still matches; any other edit does not.
+Deduplicate one finding's issue by pull request and fingerprint. Before each create, find an open issue by the marker that names both, because a lost reply may have filed it. Another pull request with the same finding files its own issue.
+Anyone can copy a marker. Recover a marked issue only when the controller wrote it, it carries the follow-up label, and GitHub holds the staged title and body as published. Otherwise file a new issue.
+Retry a refused create. Stop after a permanent refusal or five attempts. Show the issue link, or the refusal, beside the finding.
+Check the current filing policy, Review included, when a pass claims a staged issue and again before its write. A staged issue waits while the policy refuses it.
+
+After merge, offer one `File these as one issue` checkbox on the Merged comment. Never offer a checkbox per finding.
+It files every unfixed follow-up as one issue: listed, with no Repair selection, issue, or Dismissal, and no resolved thread.
+An issue GitHub refused for good owns nothing, so its finding goes in this issue.
+Read every finding thread from GitHub when the tick arrives, because a person can resolve or reopen one after the last sync. Refuse the tick when that read fails.
+Deduplicate that issue by pull request and head. Show its link in place of the checkbox.
+Offer it only when the latest Review covered the merged head.
+A selection made before merge for the default branch still runs after merge and opens a linked pull request for a confirmed fix. No new tick creates one.
 
 ## Package releases
 
@@ -379,11 +465,19 @@ Never update a pull request with a clean mergeable state because its base branch
 
 Delegate it to the pull request's implementation worker. Use a fresh worktree from the current remote head.
 
-Establish mutation authority before editing. If the head branch is not writable, mark `Needs attention` with the exact boundary.
+Establish mutation authority before editing. If the head branch is not writable, mark Action required with the exact rule and one step.
+Every conflict stop names one exact step. Never ask Wolfstar to check permissions or settings.
 
 Merge the actual base branch into the head branch. Do not rebase, amend, force push, or push the base branch.
 
 Resolve against the pull request intent. Run focused and repository-required checks. Push one fix-forward commit.
+
+If a required check cannot start, the Agent returns `checks_unavailable` with the exact command and error.
+A missing toolchain, setup step, or generated output stops a check from starting.
+Never push a merge whose required check did not run. CI can pass without running that check.
+Mark Action required with the command, the error, and the merge-by-hand step.
+If a prerequisite ran and found a code failure, the Agent returns `blocked`.
+If a check ran and failed, and the fix needs a path outside the merge, the Agent returns `blocked`.
 
 After the push, invalidate old evidence and run `adversarial-review` again against the new remote SHA.
 
@@ -414,6 +508,27 @@ Every default branch repair uses a focused pull request through `pr`. Never push
 Use `take-ownership` to follow the original delivery target and its repair.
 
 Self-identify every automated GitHub comment. Keep comments to the minimum required by the linked contract.
+
+Keep private details out of every body and title the controller writes to GitHub. The writer redacts them where it sends the text, so no template can skip the check.
+Private details come from the configuration and the host: the Journal directory, the trusted checkout roots, the Agent worker home, `~/scratch`, `~/notes`, `notes.localhost`, `wolfstar-github-agent.localhost`, and the dashboard hosts. The Journal keeps every entry a configuration ever named.
+Match each root in its absolute, `~/`, `~user/`, `$HOME/`, and `${HOME}/` spellings, and each host after any scheme, `//`, or user information.
+Match the raw text and the text as GitHub renders it: entities, percent escapes, and backslash escapes decoded, invisible characters removed, and then Markdown formatting and inline tags removed.
+Match a host again without the tabs and line breaks that a URL parser drops.
+`localhost`, `~/.config`, other paths under the controller home, and a public link whose path names a private host stay public, because a finding may describe them.
+Replace each line that names a private detail with one fixed line. Never cut out a single token: every partial cut left a fragment behind.
+Keep the removed line's indentation, blockquote, list or checkbox marker, a leading `Repair:`, and its HTML comment markers, so parsers and Markdown structure still hold. Remove every other word. Drop a marker that itself names a private detail.
+A control line whose label held a private detail keeps its marker, and its parser ignores the changed label.
+Multi-line markup inside code, a comment opener with no closer, and markup that would cross into another block render as text. They join no lines, so they never remove another line.
+Guard a title and its body apart. A withheld body then keeps its own marker lines, and the title stays the title.
+Match entries glued to any option or assignment, such as `-I`, `CFLAGS=`, `-Wp,`, and `PATH=`, after removing every URL from the text.
+After line removal, check the body with its lines joined. If a private detail appears only across lines, withhold the whole body: keep the marker lines that name nothing private, then one fixed withheld line.
+Join the lines a second time without their blockquote markers, list markers, and indentation, as Markdown does before a URL parser reads an attribute.
+Record one `private_detail` Incident that names the item and the writer, only after GitHub accepts the redacted body. A no-op, a refused write, or a rejected write records nothing. If the Journal cannot record it, log the failure and keep the accepted write. Only a person resolves it.
+Compare a stored body with GitHub's text line by line, where a removed line stands for its source line, so a configuration change never strands a comment.
+Before the canonical comment compare and swap writes, a removed line stands for its source line only if the current deny list removes that line. A withheld body counts only if the current deny list withholds the source. A stale edit then never replaces a newer Review that differs only on a removed line.
+When an edit keeps a line GitHub shows removed, redact the intact new source first, then keep that removal. A kept removal then never hides a host from the rest of its tag.
+An approved Release note draft passes the guard again when the controller adds it to the GitHub release.
+Show an Agent provider failure in a comment as its cause, such as "The agent lost its sign-in." Keep the raw reason in the Journal and the Dashboard. Only a reason that starts with the provider's own wrapper counts. Other reasons stay as written.
 
 ## Report
 

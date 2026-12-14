@@ -1,8 +1,10 @@
 #Requires -Version 7.0
-# Keeps every agent's email access read only. The twin of himalaya-read-only.sh.
+# Keeps email access read only by default. The twin of himalaya-read-only.sh.
 #
 # The rule is an allowlist. A denylist of mutating subcommands would miss the
 # next subcommand himalaya adds. A call counts only at a command position.
+# A global setting cannot prove approval of a specific draft, so draft saves stay
+# denied across providers until they can verify that approval.
 . "$PSScriptRoot/check-config.ps1"
 if (Test-HookDisabled 'himalaya-read-only') { exit 0 }
 
@@ -19,10 +21,10 @@ $guarded = @('envelope', 'message', 'folder', 'attachment', 'account', 'flag', '
 
 # Every himalaya call in the command, wherever it sits in a pipeline.
 foreach ($line in ($command -split "`n")) {
-  foreach ($match in [regex]::Matches($line, '(^|[|&;(]\s*)himalaya(\s+[^|&;)]*)?')) {
+  foreach ($match in [regex]::Matches($line, '(^|[|&;(])[ \t]*himalaya(\s+[^|&;)]*)?')) {
     $arguments = $match.Value -creplace '^[^h]*himalaya\s*', ''
     # Options carry no subcommand, so read the first two bare words.
-    $words = @($arguments.Split(' ') | Where-Object { $_ -ne '' -and -not $_.StartsWith('-') } | Select-Object -First 2)
+    $words = @($arguments -split '[ \t]+' | Where-Object { $_ -ne '' -and -not $_.StartsWith('-') } | Select-Object -First 2)
     $first = if ($words.Count -gt 0) { $words[0] } else { '' }
     $second = if ($words.Count -gt 1) { $words[1] } else { '' }
     # No subcommand means help or version output.
@@ -32,7 +34,7 @@ foreach ($line in ($command -split "`n")) {
     foreach ($pattern in $allowed) { if ($pair -clike $pattern) { $isAllowed = $true; break } }
     if ($isAllowed -or $guarded -cnotcontains $first) { continue }
     $subcommand = if ($second -ne '') { "$first $second" } else { $first }
-    Write-HookDeny "Email access is read only. ``himalaya $subcommand`` can change or send mail. Read with: envelope list, envelope thread, message read, message export, folder list, attachment download, account list. If you need a change, ask Wolfstar to make it."
+    Write-HookDeny "Email access is read only by default. ``himalaya $subcommand`` can change or send mail. For an authorized Zoho draft, see the email-usage skill. Ask Wolfstar to make any other change."
     exit 0
   }
 }

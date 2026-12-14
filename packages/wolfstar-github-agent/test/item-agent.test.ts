@@ -119,6 +119,8 @@ describe('subject Workers', () => {
               }
               yield* stubProvider(
                 turnEvents({
+                  checked: 'the changed files',
+                  notChecked: null,
                   premise: { verdict: 'sound', reason: 'The change can be repaired without replacing its intent.' },
                   findings: [],
                   confidence: 96,
@@ -202,6 +204,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        latestReviewOfEarlierHead: () => undefined,
+        repairSource: () => null,
         recordReviewRun: (input) => {
           attempt = input
           return { _tag: 'Inserted', reviewRunId: input.id }
@@ -249,8 +253,8 @@ describe('subject Workers', () => {
     expect(comments).toHaveLength(5)
     // Every phase publishes one body, so GitHub records one edit for the whole Review.
     expect(new Set(comments.slice(0, 4)).size).toBe(1)
-    expect(comments[0]).toContain('### 🤖 REVIEWING\n')
-    expect(comments[4]).toContain('READY · 96/100')
+    expect(comments[0]).toContain('⚪ **Reviewing** ')
+    expect(comments[4]).toContain('🟢 **Ready** · `96/100`')
     expect(comments.join('\n')).not.toContain('Head commit and CI checked')
     expect(stamped).toEqual(['READY'])
     expect(attempt).toEqual(expect.objectContaining({ model: 'gpt-6-astra', confidence: 96 }))
@@ -259,6 +263,8 @@ describe('subject Workers', () => {
       'Never run a repository-wide test suite, typecheck, build, dev server, site crawl, or Lighthouse audit',
     )
     expect(capture.requests[0]?.prompt).toContain('Read only the changed hunks plus the symbols they call.')
+    expect(capture.requests[0]?.prompt).toContain('Return checked: one clause that names what this Review exercised.')
+    expect(capture.requests[0]?.prompt).toContain('Never prefix it with "Optional follow-up"')
     expect(capture.requests[0]?.prompt).toContain(
       'Visually inspect every image embedded in the pull request description',
     )
@@ -355,6 +361,8 @@ describe('subject Workers', () => {
           ...agentTurnLedger,
           updateAgentProgress: () => true,
           priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+          latestReviewOfEarlierHead: () => undefined,
+          repairSource: () => null,
           recordReviewRun: () => {
             throw new Error('A second review must not be recorded.')
           },
@@ -423,6 +431,8 @@ describe('subject Workers', () => {
         CODEX_AGENT_PROFILE,
         stubProvider(
           turnEvents({
+            checked: 'the changed files',
+            notChecked: null,
             premise: { verdict: 'sound', reason: 'The parser change remains valid after a focused fix.' },
             findings: [
               {
@@ -528,6 +538,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        latestReviewOfEarlierHead: () => undefined,
+        repairSource: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -587,10 +599,11 @@ describe('subject Workers', () => {
     if (merged) {
       expect(terminal).toBe('')
     } else {
-      expect(terminal).toContain(impact > 80 ? '### 🤖 BLOCKED' : '### 🤖 READY')
+      expect(terminal).toContain(impact > 80 ? '🟠 **Blocked** · 1 issue to fix before merge' : '🟢 **Ready**')
       expect(terminal).toContain('The parser drops data.')
-      if (impact <= 80) expect(terminal).toContain('Optional follow-up: Preserve the buffered bytes.')
-      else expect(terminal).not.toContain('Optional follow-up')
+      if (impact <= 80) expect(terminal).toContain(`- \`${impact}\` The parser drops data.`)
+      else expect(terminal).toContain('Preserve the buffered bytes.')
+      expect(terminal).not.toContain('Optional follow-up')
     }
     expect(worktreeVerified).toBe(true)
   })
@@ -609,6 +622,8 @@ describe('subject Workers', () => {
         CODEX_AGENT_PROFILE,
         stubProvider(
           turnEvents({
+            checked: 'the changed files',
+            notChecked: null,
             premise: { verdict: 'sound', reason: 'The parser change remains valid after a focused fix.' },
             findings: [
               {
@@ -716,6 +731,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        latestReviewOfEarlierHead: () => undefined,
+        repairSource: () => null,
       },
       status: {
         publish: () =>
@@ -767,6 +784,156 @@ describe('subject Workers', () => {
     expect(queued).toBe(true)
   })
 
+  it.each(['read', 'unreadable'] as const)(
+    'stores the Finding scope the exact reviewed diff gives each follow-up: %s',
+    async (diff) => {
+      const repository = repositoryMapping({ ownership: 'maintained' })
+      const pullRequest = pullRequestItem({ mergeState: 'clean' })
+      let attempt: RecordReviewRunInput | undefined
+      const compared: string[] = []
+      const incidents: string[] = []
+      const logged = (identity: string, line: number) => ({
+        identity,
+        impact: 50,
+        path: 'src/parser.ts',
+        line,
+        proof: 'A split loses bytes.',
+        regressionTest: null,
+        summary: `Bytes drop at ${line}.`,
+        nextAction: 'Keep them.',
+      })
+      const worker = createReviewWorker({
+        runtime: agentRuntime(
+          CODEX_AGENT_PROFILE,
+          stubProvider(
+            turnEvents({
+              checked: 'the parser',
+              notChecked: null,
+              premise: { verdict: 'sound', reason: 'The change is sound.' },
+              findings: [logged('added', 42), logged('context', 41)],
+              confidence: 90,
+            }),
+          ),
+        ),
+        changedLines: async (_repository, baseSha, headSha) => {
+          compared.push(`${baseSha}...${headSha}`)
+          return diff === 'read'
+            ? ok({
+                complete: true,
+                files: [{ _tag: 'Changed', path: 'src/parser.ts', previousPath: null, added: new Set([42]) }],
+              })
+            : err('GitHub refused the comparison.')
+        },
+        github: {
+          consumeApprovalLabel: () => Promise.reject(new Error('Unexpected label mutation.')),
+          editReviewStatus: () => Promise.reject(new Error('Unexpected comment edit.')),
+          upsertReviewCheckRun: () => Promise.reject(new Error('Unexpected Review check run write.')),
+          ensureApprovalLabel: () => Promise.reject(new Error('Unexpected label mutation.')),
+          clearAgentLabels: () => Promise.reject(new Error('Unexpected label clear.')),
+          clearRunningLabel: () => Promise.reject(new Error('Unexpected Running label clear.')),
+          listRunningLabelledItems: () => Promise.reject(new Error('Unexpected Running label read.')),
+          findOpenPullRequestForBranch: () => Promise.reject(new Error('Unexpected pull request lookup.')),
+          getFailedJobContext: () => Promise.reject(new Error('Unexpected job log read.')),
+          stampAgentLabel: () => Promise.resolve(ok(undefined)),
+          getIssueTriageSnapshot: () => Promise.reject(new Error('Unexpected issue request.')),
+          getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
+          listPullRequestFiles: () => Promise.resolve(ok([])),
+          getPullRequestReviewSnapshot: () =>
+            Promise.resolve(
+              ok({
+                baseChecks: { _tag: 'Available', checks: [] },
+                body: 'Fixes the parser.',
+                checks: { _tag: 'Available', checks: [] },
+                comments: [],
+                priorAutomatedReview: { _tag: 'None' },
+                pullRequest,
+                findingDiscussions: [],
+                requiredChecks: { _tag: 'None' as const },
+                reviews: [],
+              }),
+            ),
+          upsertIssueTriageComment: () => Promise.reject(new Error('Unexpected issue comment.')),
+          upsertReviewStatus: () => Promise.reject(new Error('The status controller owns comments.')),
+        },
+        now: () => new Date('2026-08-13T01:00:00.000Z'),
+        preflightRepair: () => Promise.resolve(ok(undefined)),
+        store: {
+          listReviewRuns: () => [],
+          recordExactPullRequestObservation: () => {
+            throw new Error('Unexpected merge observation.')
+          },
+          queueReviewFixTaskForReview: () => {
+            throw new Error('A follow-up never queues Repair.')
+          },
+          repairSource: () => null,
+          getRepairedHeadFindings: () => [],
+          repairRoundPlan: () => ({ _tag: 'Allowed' as const, number: 1 }),
+          getWorkerSession: () => null,
+          storedReviewForHead: () => ({ _tag: 'None' }),
+          getRevisionFiles: () => null,
+          supersedeReviewRun: (input) => ({ _tag: 'Inserted', reviewRunId: input.id }),
+          recordIncident: (input) => {
+            incidents.push(input.message)
+            return {} as never
+          },
+          queueBaselineRepairForReview: () => {
+            throw new Error('Healthy base CI must not queue Baseline repair.')
+          },
+          retireBaselineRepairForReview: () => 0,
+          recordReviewRun: (input) => {
+            attempt = input
+            return { _tag: 'Inserted', reviewRunId: input.id }
+          },
+          recordReviewPublication: () => {
+            throw new Error('The status controller records publications.')
+          },
+          saveWorkerSession: () => undefined,
+          ...agentTurnLedger,
+          updateAgentProgress: () => true,
+          priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+          latestReviewOfEarlierHead: () => undefined,
+        },
+        status: {
+          publish: () =>
+            Promise.resolve(
+              ok({ commentId: 42, url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42' }),
+            ),
+        },
+        triageStatus: { publish: () => Promise.reject(new Error('Unexpected issue triage.')) },
+        workspaces: {
+          prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
+          prepareReview: () =>
+            Promise.resolve(
+              ok({ path: '/tmp/review-worktree', baseSha: pullRequest.baseSha, headSha: pullRequest.headSha }),
+            ),
+          verifyReview: () => Promise.resolve(ok(undefined)),
+        },
+      })
+
+      await worker.run(
+        {
+          id: 'review-task',
+          kind: 'adversarial_review',
+          repository: repository.github,
+          pullRequestNumber: pullRequest.number,
+          revisionId: 'revision-1',
+          state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+          updatedAt: '2026-08-13T01:00:00.000Z',
+          repositoryMapping: repository,
+          pullRequest,
+          rerun: { _tag: 'NotRequested' },
+        },
+        new AbortController().signal,
+      )
+
+      expect(compared).toEqual([`${pullRequest.baseSha}...${pullRequest.headSha}`])
+      expect(attempt?.findings.map((finding) => (finding._tag === 'Logged' ? finding.details.scope : null))).toEqual(
+        diff === 'read' ? ['change', 'existing'] : [undefined, undefined],
+      )
+      expect(incidents).toEqual(diff === 'read' ? [] : [expect.stringContaining('every follow-up files an issue')])
+    },
+  )
+
   it('stamps a wrong premise for Dismissal without queuing Repair', async () => {
     const repository = repositoryMapping({ ownership: 'maintained' })
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
@@ -777,6 +944,8 @@ describe('subject Workers', () => {
         CODEX_AGENT_PROFILE,
         stubProvider(
           turnEvents({
+            checked: 'the changed files',
+            notChecked: null,
             premise: {
               verdict: 'wrong',
               reason: 'Safe worktree cleanup requires controller state shared across processes and restarts.',
@@ -860,6 +1029,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        latestReviewOfEarlierHead: () => undefined,
+        repairSource: () => null,
       },
       status: {
         publish: (_task, _phase, body) => {
@@ -918,6 +1089,8 @@ describe('subject Workers', () => {
         CODEX_AGENT_PROFILE,
         stubProvider(
           turnEvents({
+            checked: 'the changed files',
+            notChecked: null,
             premise: { verdict: 'sound', reason: 'The parser change remains valid after a focused fix.' },
             findings: [
               {
@@ -1044,6 +1217,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        latestReviewOfEarlierHead: () => undefined,
+        repairSource: () => null,
       },
       status: {
         publish: () =>
@@ -1183,6 +1358,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        latestReviewOfEarlierHead: () => undefined,
+        repairSource: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1224,7 +1401,7 @@ describe('subject Workers', () => {
       }),
     )
     expect(baselineQueued).toBe(true)
-    expect(published).toContain('### 🤖 WAITING')
+    expect(published).toContain('🟠 **Stuck** · the default branch fails CI at ')
     expect(published).toContain('WaitingForBaselineRepair')
     expect(published).toContain(pullRequest.baseSha)
   })
@@ -1244,6 +1421,8 @@ describe('subject Workers', () => {
         CODEX_AGENT_PROFILE,
         stubProvider(
           turnEvents({
+            checked: 'the changed files',
+            notChecked: null,
             premise: { verdict: 'sound', reason: 'The change can remain intact.' },
             findings: [],
             confidence: 91,
@@ -1333,6 +1512,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        latestReviewOfEarlierHead: () => undefined,
+        repairSource: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1384,6 +1565,8 @@ describe('subject Workers', () => {
         CODEX_AGENT_PROFILE,
         stubProvider(
           turnEvents({
+            checked: 'the changed files',
+            notChecked: null,
             premise: { verdict: 'sound', reason: 'The change can remain intact.' },
             findings: [],
             confidence: 90,
@@ -1476,6 +1659,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        latestReviewOfEarlierHead: () => undefined,
+        repairSource: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1526,6 +1711,8 @@ describe('subject Workers', () => {
         CODEX_AGENT_PROFILE,
         stubProvider(
           turnEvents({
+            checked: 'the changed files',
+            notChecked: null,
             premise: { verdict: 'sound', reason: 'The change can remain intact.' },
             findings: [],
             confidence: 88,
@@ -1618,6 +1805,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        latestReviewOfEarlierHead: () => undefined,
+        repairSource: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1656,7 +1845,7 @@ describe('subject Workers', () => {
       ok({ evidence: expect.any(String), resolution: { _tag: 'Reviewed', reviewRunId: expect.any(String) } }),
     )
     expect(capture.requests).toHaveLength(1)
-    expect(published).toContain('READY · 88/100')
+    expect(published).toContain('🟢 **Ready** · `88/100`')
   })
 
   it.each(
@@ -1817,6 +2006,7 @@ describe('subject Workers', () => {
           relatedIssues: [],
           duplicateIssue: null,
           relatedPullRequests: [],
+          ask: [],
         }),
         usage: { _tag: 'Unavailable' },
       },
@@ -1868,6 +2058,7 @@ describe('subject Workers', () => {
       relatedIssues: [],
       duplicateIssue: null,
       relatedPullRequests: [],
+      ask: [],
     })
   })
 })

@@ -2,7 +2,7 @@ import type { Octokit } from 'octokit'
 import { describe, expect, it, vi } from 'vitest'
 import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { ok } from '../src/result.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 const OWN_APP_ID = 5319979
 const headSha = '1031dc93dddca88266cb32a085c7b90dcd58ec23'
@@ -67,6 +67,7 @@ function pullRequest(options: {
     actorLogin: () => options.expectedActor,
     ownAppId: OWN_APP_ID,
     createClient: () => octokit,
+    publicText: testPublicText,
     tokens: {
       getToken: () => Promise.resolve(ok({ token: 'app-token', expiresAt: '2026-12-30T00:00:00.000Z' })),
       invalidate: () => undefined,

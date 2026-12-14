@@ -36,7 +36,15 @@ Running the git and `gh` commands by hand is the failure mode this skill exists 
 - **Never move unknown changes** -- primary checkout changes may belong to another task. Copy only changes this task owns.
 - **`gh pr create` fails silently with bad body** -- always use HEREDOC for the body, never inline quotes.
 - **CI flakes vs real failures** -- if the same check fails twice with different errors, it's flaky. If same error, it's real. Don't retry flakes more than once.
-- **CodeRabbit reviews can be noisy** -- address security/correctness findings, but style suggestions are optional. Don't block the loop on nitpicks.
+- **CodeRabbit reviews can be noisy** -- fix security and correctness findings you can show. Style suggestions and nitpicks get one Follow-up reply. Resolve only bot threads outside the Service.
+- **Answer every review comment, work only what matters** -- the [review threads](references/review-threads.md) sweep gives each one Fixed, Answered, or Follow-up.
+  Change code only for a finding above 80/100 or a defect you can show. Give everything else one Follow-up reply.
+  Resolve Answered and Follow-up threads only when the reviewer is a bot outside the Service.
+  Leave human Answered and Follow-up threads open for the reviewer. Keep every Service finding thread open during automatic sweeps.
+  Never resolve a Service finding thread above 80/100 yourself. The Service resolves it when a later Review clears it.
+  Never resolve a Logged thread whose Repair was selected. Resolving it cancels that Repair.
+- **Public words follow the [comment voice](../../references/comment-voice.md) contract.** Every comment this Skill posts follows all of it, including thread replies and verification comments.
+  The description follows only its Never publish rule: no paths from your own run, raw tool errors, or tokens. `pull-request-summary` still owns the description rubric.
 - **Worktree cleanup** -- if you forget `wt remove`, orphaned worktrees accumulate. Clean up after merge.
 
 ## Data Storage
@@ -155,18 +163,24 @@ Add these local description requirements:
 - Append the exact AI disclosure from Step 3. Preserve it on every rewrite.
   Refuse publication if the disclosure is missing or changed.
 - Preserve author notes, attachments, and reviewer decisions outside the requested edit.
-- Include the PR Lens diagram when the Diagram rules below require it.
+- Include only the artifacts the [Artifacts](#artifacts) step chooses. Most pull requests carry none.
 
 Use the returned body only after its description checks pass.
 Resolve required-input gaps before publishing dependent text.
 This Skill retains title rules, branches, commits, publication, CI, and Review.
 Re-read the remote body before an update. Reconcile concurrent edits before replacing it.
 
-### Diagram
+### Artifacts
 
-Before writing the description, decide whether the change earns a diagram. Read the [pr-lens skill](../pr-lens/SKILL.md) and use its threshold: three or more modules, a crossed boundary, or a sequence a reviewer must follow. If it qualifies, author and render the graph document there, then reference the top architecture view from the description with a Markdown image and pass the same path to `--attach` on `gh pr create` or `gh pr edit`. One view is normal. Two is the ceiling unless the change is a large refactor.
+Before writing the description, decide what the reviewer needs to see. Read [artifacts](references/artifacts.md).
+Ask what the reviewer must see that the diff and the description do not show. Choose from that answer, never from file or module counts.
 
-A diagram goes in the description, after the why and before the AI disclosure. Never in a trailing comment.
+- A visible result gets screenshots of the real app at the head, never a PR Lens diagram. Never invent UI to get a capture.
+- Data or control that crosses modules, services, or stores, with no visible result, may get one PR Lens view. Author it with the [pr-lens skill](../pr-lens/SKILL.md).
+- Everything else gets nothing.
+- If the real app cannot show the change, skip the screenshot. Say so in one line and attach nothing.
+
+Artifacts that show the result go in the description, after the why and before the AI disclosure. Never in a trailing comment.
 
 Before pushing, load the installed Brundlefly `im-part-human` Skill for the title and description.
 Preserve the Description gate, template, and disclosure.
@@ -203,11 +217,12 @@ EOF
 
 For stacked work, add `--base PARENT_BRANCH` to `gh pr create`, then link it with `gh stack link` as the reference says: it only appends to the top of a stack. Open the description with `Stacked on #PARENT_PR.` Read [references/stacked-prs.md](references/stacked-prs.md) before either command.
 
-When Step 3 rendered a diagram, add `--attach .pr-lens/<view>-dark-<hash>.svg` for each image the body references. GitHub CLI rewrites the Markdown path to the uploaded asset.
+Add `--attach PATH` for each local image the body references: a screenshot, or a PR Lens view such as `.pr-lens/<view>-dark-<hash>.svg`. GitHub CLI rewrites the Markdown path to the uploaded asset.
 
 When the change is visible, the body carries its `### 🖼️ Screenshots` section before this command runs. With `gh --attach` available, add `--attach` for each screenshot as well; otherwise host them first with `pr-assets.sh` and put the URLs it prints in the body. [media](references/media.md) picks between the two. A body that reaches GitHub with a local image path, or with no screenshots and no `Screenshots not attached: <reason>` line for a visible change, is wrong: repair it with `gh pr edit` or the REST update before Step 6.
 
 Record the pull request URL. Continue to Step 6 after creation or update.
+After each push, run the [review threads](references/review-threads.md) sweep without waiting for the Service. Other reviewers can comment before Review ends, and an untracked repository has no Service Review.
 Log the URL to `${CLAUDE_PLUGIN_DATA}/pr-history.log`.
 
 For an Agent-submitted pull request in a repository tracked by `wolfstar-github-agent`, decide whether it needs `wolfstar-agent-review`.
@@ -275,7 +290,7 @@ Update that comment if its evidence changes. On another repository, show the dra
 ### Screenshots and video
 
 For a visible change, read [pr-evidence](../pr-evidence/SKILL.md) before the work starts, so the `Before` capture comes from the base branch.
-Then read and follow [media](references/media.md) before capture, inspection, or upload.
+Images in the description follow [artifacts](references/artifacts.md) and are hosted as [media](references/media.md) describes. Evidence in a verification comment follows [media](references/media.md).
 Screenshots and video go in the description's Screenshots section, never only in a comment, a thread, or a project folder. Keep hand-check results in the self-identified Agent comment. Do not attach screenshots of passing checks.
 
 ## Step 6: Wait for CI and Review
@@ -303,24 +318,27 @@ The controller owns Review, Repair, and this wait; waiting inside its implementa
    Read issue comments with `gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate`.
    Match `<!-- wolfstar-agent-kit:pr-triage -->` and `<!-- reviewed-sha: HEAD_SHA -->`.
    Trust only the GitHub App or a repository owner, member, or collaborator, as the [review contract](../adversarial-review/references/review-contract.md) requires.
-   A `REVIEWING` or `QUEUED` comment means Review has not finished. Older pull requests may still carry `wolfstar-agent-review-required`, which means the same.
+   A `Reviewing`, `Queued`, or `Repair` Status line means Review has not finished. Comments written before the Status line say `REVIEWING` or `QUEUED`. Older pull requests may still carry `wolfstar-agent-review-required`, which means the same.
    `wolfstar-agent-review-skipped` does not satisfy an Agent-submitted pull request. Confirm the Review request was recorded and wait for Review.
    The service may consume the request label before it posts the outcome.
-   If Review is `QUEUED`, or no current-head Task appears, check capacity and elapsed time before waiting again.
-   Respect a trusted `PAUSED`, stopped, or cancelled Review. Do not start another review for that head.
-4. Read every finding in the terminal comment, plus other review and inline comments:
-   ```bash
-   gh pr view NUMBER --json reviews,comments --jq '.reviews[].body, .comments[].body'
-   gh api repos/OWNER/REPO/pulls/NUMBER/comments --paginate --jq '.[].body'
-   ```
+   If Review is Queued, or no current-head Task appears, check capacity and elapsed time before waiting again.
+   Respect a trusted paused, stopped, or cancelled Review. Do not start another review for that head.
+4. Read every finding in the terminal comment. Then run the [review threads](references/review-threads.md) sweep for the current head.
+   It lists every unresolved review thread and every top-level review comment. The REST comment list cannot show which threads are resolved.
+   Report Service finding threads for the disposition and Task ownership checks below. The sweep grants no Repair authority.
+   Give each other item one response: Fixed, Answered, or Follow-up. After a fix, reply on its thread with the fixing commit, then resolve it.
 5. Read each scored finding from `/api/reviews?repository=OWNER%2FREPO&pull_request=NUMBER`.
-   Leave findings at 80/100 or below Logged. They do not require a code change.
-   Mention them as optional follow-ups. Keep authorized Repair work moving until fixed or blocked by an exact boundary.
-   If the resolution is `Dismissal`, report the `BLOCKED` outcome and ask Wolfstar to decide whether to Dismiss the pull request.
+   Leave findings at 80/100 or below Logged. Never change code for them.
+   Keep every Service finding thread open during automatic sweeps, as [review threads](references/review-threads.md) describes.
+   Link unchecked or unknown Repair controls in the hand-back so Wolfstar can select or explicitly dismiss them.
+   A selected Repair stays with the Service. List selected Repairs and fixes awaiting Service verification in the hand-back.
+   Keep authorized Repair work moving until fixed or blocked by an exact boundary.
+   If the resolution is `Dismissal`, report the BLOCKED outcome and ask Wolfstar to decide whether to Dismiss the pull request.
    Do not repair or request another Review for a Dismissal finding.
    Act on findings with resolution `Repair`. If the service owns a current-head Repair Task, let it finish before editing.
    This includes `Queued`, `Running`, and `Publishing` Tasks. If its Queue is saturated, hand off to that durable Task.
    Otherwise reproduce the finding, fix it in this task's worktree, run focused checks, commit, and push.
+   The next Service Review resolves the finding's thread when the finding clears. Confirm that it did.
    If a finding is false positive or not applicable, post one self-identified Agent comment naming the finding, its classification, and concrete evidence.
    That comment cannot change the service outcome. Ask Wolfstar to decide whether to dismiss or rerun the Review.
    Do not change the marked comment or Review outcome label yourself. A `BLOCKED` outcome remains blocked until the service publishes a new outcome.
@@ -329,10 +347,11 @@ The controller owns Review, Repair, and this wait; waiting inside its implementa
    Add `wolfstar-agent-review` for the new head only under the Step 5 conditions. The Service consumes it per head. Then restart at step 1.
    A Service Repair commit keeps its own Approval; do not add the label for that commit.
    Never reuse CI or Review evidence from the old head SHA.
-   Report success only when current-head CI passes or is correctly absent, the current-head Service Review is `READY` or a stopped Service Review has a completed subagent assessment, and other material comments are handled.
+   Report success only when current-head CI passes or is correctly absent, the current-head Service Review is `READY` or a stopped Service Review has a completed subagent assessment, and the review threads sweep finds no silent item.
    If a finding remains `BLOCKED` after an evidence-backed false positive or not applicable comment, report that outcome and the comment link.
 
 Count review-driven repair pushes by this submitting Agent across the entire pull request.
+A fix for any reviewer's thread counts, not only Service findings.
 After three, stop Agent-authored refinements and report remaining findings above 80/100 to Wolfstar.
 Do not reset the count because a new head commit starts a new Review. CI repair attempts keep their separate limit below.
 At that limit, do not start another fallback subagent Review.
@@ -351,7 +370,9 @@ Use new commits, never amend published commits. After three failed repairs for o
 If the service cannot publish Review, report the exact blocker and keep the pull request open.
 For a repository the service does not track, use CI and the available reviewers; state that automated Review was unavailable.
 
-Do not post replies to other reviewers without approval. Draft a reply for a question or non-actionable comment and show it to the user.
+Reply to other reviewers only as [review threads](references/review-threads.md) allows.
+On a repository Wolfstar owns or maintains, post its self-identified Agent replies without approval.
+On any other repository, draft each reply and show the exact text to Wolfstar. Do not post or resolve.
 
 ### Hand back the ready pull request
 
@@ -369,6 +390,8 @@ After current-head CI and Review pass, check whether only Wolfstar's merge decis
 If so, hand the pull request back.
 Record the repository, number, URL, head SHA, branch, and absolute worktree path in the session scratchpad.
 Retain current-head CI and Review evidence, remaining findings, and required delivery stages with that target.
+List each review thread that stays open, with its link. These are Service findings above 80/100 that wait for verification, human threads that wait for their reviewer, and drafts that wait for Wolfstar.
+List the Follow-up threads you closed.
 Report readiness and the pull request link, then end the turn.
 Preserve unintegrated work. Release this task's live worktree claim while no mutation is active.
 Ownership of later delivery remains with the submitting Agent.

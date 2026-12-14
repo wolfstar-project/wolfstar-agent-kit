@@ -17,6 +17,7 @@ import type { LoggedFindingStore } from './logged-finding-store.ts'
 import type { PullRequestFile } from './merge-risk.ts'
 import type { PackageReleaseStore } from './package-release-store.ts'
 import type { PaybackStore } from './payback-store.ts'
+import type { PrivateDetails } from './public-text.ts'
 import type { PathRuleShadowReading, PullRequestTriageDecision } from './pull-request-triage.ts'
 import type { PullRequestWatchState } from './pull-request-watch.ts'
 import type { RepairRecoveryTarget } from './repair-recovery.ts'
@@ -24,8 +25,10 @@ import type { RepairRoundPlan } from './repair-rounds.ts'
 import type { Result } from './result.ts'
 import type { ReviewApproval } from './review-approval.ts'
 import type { ReviewProofStore } from './review-proof-store.ts'
+import type { RoutineYieldStore } from './routine-yield-store.ts'
 import type { PullRequestTriageStatsOutcome, StatsFact, StatsRange, StatsSnapshot, StatsTaskKind } from './stats.ts'
 import type { TakeOwnershipStore } from './take-ownership-store.ts'
+import type { TimelineStore } from './timeline-store.ts'
 import type { TrialStore } from './trial-store.ts'
 import type {
   AdversarialReviewTask,
@@ -40,6 +43,7 @@ import type {
   BaselineRepairTask,
   Candidate,
   CandidateIssueCommand,
+  CandidateIssueState,
   CandidateResult,
   ClaimedAdversarialReviewTask,
   ClaimedBaselineRepairTask,
@@ -92,6 +96,7 @@ import type {
   RecordReviewRunRejection,
   RecordReviewRunResult,
   RepairRound,
+  ReportedCandidate,
   RepositoryMapping,
   RepositoryStatus,
   RestartOperation,
@@ -152,6 +157,7 @@ import {
 import { RESULT_PHASE_RANK } from './agent-progress.ts'
 import { agentTurnSchema, createAgentTurnStore } from './agent-turn-store.ts'
 import { createBatchStore } from './batch-store.ts'
+import { conflictByHandStep, conflictStopReason } from './conflict-stop.ts'
 import {
   canRecoverFailure,
   classifyFailure,
@@ -159,6 +165,7 @@ import {
   MAXIMUM_RECOVERY_ATTEMPTS,
   mayRetryFailure,
   nextRecoveryAt,
+  REVIEW_NOT_READY_REASON,
   REVIEW_REPAIR_REFUSALS,
 } from './failure.ts'
 import { createFindingThreadSyncStore, findingThreadSyncSchema } from './finding-thread-sync-store.ts'
@@ -166,14 +173,17 @@ import { gitHubRateLimitRetryAt } from './github-rate-limit.ts'
 import { isRepositoryWriteQuarantineReason } from './github-write-gate.ts'
 import {
   createImplicitSignalStore,
+  implicitSignalIndexes,
   implicitSignalSchema,
+  implicitSignalTable,
   isAgentPullRequest,
   recordClosureSignal,
   recordHeadChangeSignal,
+  recordRevertSignal,
 } from './implicit-signal-store.ts'
 import { routedResult } from './issue-classification.ts'
 import { isIssueTriageState } from './issue-triage.ts'
-import { createLoggedFindingStore, loggedFindingSchema } from './logged-finding-store.ts'
+import { createLoggedFindingStore, followUpIssueSchema, loggedFindingSchema } from './logged-finding-store.ts'
 import { createPackageReleaseStore } from './package-release-store.ts'
 import { createPaybackStore } from './payback-store.ts'
 import { PULL_REQUEST_TRIAGE_OVERRIDE_REASON, triageDecider } from './pull-request-triage.ts'
@@ -184,13 +194,17 @@ import {
   canRepairPullRequestHead,
   canResolveConflictPullRequestHead,
   canWorkIssues,
+  conflictWriteBoundary,
 } from './repository-policy.ts'
 import { err, ok } from './result.ts'
+import { canonicalCommentOutcome } from './review-comment.ts'
 import { createReviewProofStore } from './review-proof-store.ts'
-import { foldCandidatesIntoDailyHeading, routineReportCommand } from './routine-report-controller.ts'
+import { foldCandidatesIntoDailyHeading, parseRunLogEntry, routineReportCommand } from './routine-report-controller.ts'
+import { createRoutineYieldStore } from './routine-yield-store.ts'
 import { buildStats } from './stats.ts'
 import { createTakeOwnershipStore } from './take-ownership-store.ts'
 import { cleanLine } from './text.ts'
+import { createTimelineStore, deliverySchema, timelineSchema } from './timeline-store.ts'
 import { createTrialStore } from './trial-store.ts'
 import { parseConflictCleanMergeEvidence } from './worktree.ts'
 
@@ -540,10 +554,11 @@ interface StoppedReviewRow {
   github_number: number
   revision_id: string
   head_sha: string
+  base_ref: string | null
   closure_revision_id: string
   current_head_sha: string
   current_base_sha: string
-  reason: string
+  reason: string | null
   current_state: string
   current_merged_at: string | null
   github_comment_id: number
@@ -574,10 +589,19 @@ export interface StoppedReview {
   pullRequestNumber: number
   revisionId: string
   headSha: string
+  /** The target branch the stopped head was reviewed against, which names where existing code lives. */
+  baseRef: string | null
   closureRevisionId: string
   currentHeadSha: string
   currentBaseSha: string
-  reason: string
+  /**
+   * Why the Task stopped, or null when it recorded no reason.
+   *
+   * Never the Task's evidence. A completed Review records its Review run id as
+   * evidence, and a Repair records JSON, so a fallback to evidence once printed
+   * a bare UUID in a MERGED comment (nuxt-seo#719).
+   */
+  reason: string | null
   /**
    * Lets the sweep skip its GitHub read on a closed pull request.
    *
@@ -670,6 +694,9 @@ export interface ReviewGateRefresh {
    * line. Null covers every run recorded before this existed.
    */
   mergeRisk: MergeRiskRecord | null
+  /** What the Review exercised, so a restated comment keeps its Checked line. Null before the field existed. */
+  checked: string | null
+  notChecked: string | null
   commentId: number
   /** What the canonical comment holds now, so the edit can compare and swap. */
   publishedBody: string
@@ -696,6 +723,8 @@ interface ReviewGateRefreshRow {
   findings: string
   confidence: number | null
   merge_risk: string | null
+  checked: string | null
+  not_checked: string | null
   github_comment_id: number
   published_body: string
 }
@@ -786,6 +815,18 @@ export type QueuedReviewHistory =
       priorOutcome: string
       findings: number
     }
+
+/**
+ * The Review a Repair answered: its head and the issues it left open.
+ *
+ * Each issue is named by its fingerprint, so the Review of the Repair commit
+ * can say which ones it cleared. An issue recorded before fingerprints has
+ * none, so no comment ever counts it as fixed.
+ */
+export interface RepairSource {
+  headSha: string
+  fingerprints: string[]
+}
 
 export interface QueuedReviewStatus {
   taskId: string
@@ -884,7 +925,9 @@ export interface JournalStore
     AgentTurnStore,
     PaybackStore,
     TrialStore,
-    ImplicitSignalStore {
+    RoutineYieldStore,
+    ImplicitSignalStore,
+    TimelineStore {
   getTask: (taskId: string) => DashboardTask | null
   listTasks: () => DashboardTask[]
   getOpenPullRequest: (repository: string, number: number) => GitHubPullRequestItem | null
@@ -916,6 +959,10 @@ export interface JournalStore
     at: string
   }) => PullRequestApprovalResult
   authorizePublication: (input: { commandId: string; workerId: string; fence: number; at: string }) => boolean
+  /**
+   * Cancels Review and follow-up Repair for the current head, once per request id.
+   * The Stop Review checkbox and the `stop` comment command both use it.
+   */
   cancelReviewForHead: (input: {
     repository: string
     pullRequestNumber: number
@@ -962,7 +1009,12 @@ export interface JournalStore
   ) => ClaimedConflictResolutionTask | null
   claimNextIssueTriageTask: (workerId: string, now: string, leaseMilliseconds: number) => ClaimedIssueTriageTask | null
   claimNextIssueWorkTask: (workerId: string, now: string, leaseMilliseconds: number) => ClaimedIssueWorkTask | null
-  claimNextReviewFixTask: (workerId: string, now: string, leaseMilliseconds: number) => ClaimedReviewFixTask | null
+  claimNextReviewFixTask: (
+    workerId: string,
+    now: string,
+    leaseMilliseconds: number,
+    held?: readonly { repository: string; pullRequestNumber: number }[],
+  ) => ClaimedReviewFixTask | null
   queueReviewFixTaskForReview: (input: {
     taskId: string
     workerId: string
@@ -1174,7 +1226,7 @@ export interface JournalStore
     workerId: string,
     now: string,
     leaseMilliseconds: number,
-    canStart?: (selection: PinnedAgentSelection | undefined) => boolean,
+    canStart?: (selection: PinnedAgentSelection | undefined, name: ClaimedRoutineRun['name']) => boolean,
   ) => ClaimedRoutineRun | null
   hasOverdueRoutineRun: (now: string) => boolean
   heartbeatRoutineRun: (input: {
@@ -1220,7 +1272,10 @@ export interface JournalStore
   isRoutineTrackingIssue: (github: string, issueNumber: number) => boolean
   /** Pull requests absent from the next open snapshot need one exact final GitHub read. */
   listOpenPullRequestNumbers: (github: string) => number[]
-  listOpenPullRequestRevisions: (github: string) => Array<{ number: number; revisionId: string }>
+  /** `observedAt` is when a read last confirmed the stored head. */
+  listOpenPullRequestRevisions: (
+    github: string,
+  ) => Array<{ number: number; revisionId: string; headSha: string; observedAt: string }>
   /** Old inferred closures need one exact read before GitHub becomes final truth. */
   listUnverifiedClosedPullRequestNumbers: (github: string, limit?: number) => number[]
   /** Records one exact pull request read without trusting a local closure timestamp. */
@@ -1306,6 +1361,7 @@ export interface JournalStore
     fence: number
     at: string
     reason: string
+    outcomeUnknown?: boolean
   }) => boolean
   failTask: (input: {
     taskId: string
@@ -1407,6 +1463,16 @@ export interface JournalStore
     canaryFence?: number
     at: string
   }) => number
+  /**
+   * Ends Open usage limits that a later provider reading contradicts.
+   * A usage limit holds every model of a provider, so a stale one stops the fleet.
+   */
+  closeStaleUsageLimitCircuits: (input: {
+    provider: AgentProviderName
+    credential: string
+    readAt: string
+    at: string
+  }) => number
   listProviderCircuits: () => ProviderCircuit[]
   getAgentControl: () => StoredAgentControl
   /** Never act on this Item again. Cancels live work and stops every planner. */
@@ -1423,6 +1489,8 @@ export interface JournalStore
   selectAgent: (selection: AgentSelection, at: string) => AgentSelection
   /** The Agent slot count set for each host. A null host follows its default. */
   getAgentSlots: () => AgentSlotSetting
+  /** Retains private roots and hosts across configuration changes and Service restarts. */
+  retainPrivateDetails: (details: PrivateDetails) => PrivateDetails
   /** Sets the Agent slot count for one host. The next turn reads it. */
   setAgentSlots: (input: { host: AgentHost; slots: number | null; at: string }) => AgentSlotSetting
   getWorkerSession: (repository: string, itemNumber: number, role: AgentRole, scopeDigest?: string) => string | null
@@ -1485,6 +1553,14 @@ export interface JournalStore
    * verdict.
    */
   priorReviewHistory: (revisionId: string) => QueuedReviewHistory
+  /**
+   * The Review a published Repair answered, when Repair pushed this head.
+   *
+   * It reads the Repair's own source Review, so it holds after the Review of
+   * this head is recorded, when `priorReviewHistory` already reads FirstReview.
+   * Null for a head no Repair pushed.
+   */
+  repairSource: (revisionId: string) => RepairSource | null
   /** Reviews that stopped without a final comment, so the pull request still claims one is running. */
   listReviewGateRefreshes: () => ReviewGateRefresh[]
   listStoppedReviews: () => StoppedReview[]
@@ -1593,6 +1669,13 @@ export interface JournalStore
   } | null
   /** What this service already holds for one head commit. */
   storedReviewForHead: (repository: string, pullRequestNumber: number, headSha: string) => StoredReviewForHead
+  /**
+   * The newest Review of another head that still answers for this pull request.
+   *
+   * It must share the current base branch and repository policy, like a stored
+   * Review of the current head. A Review a later settlement superseded is not one.
+   */
+  latestReviewOfEarlierHead: (repository: string, pullRequestNumber: number, headSha: string) => ReviewRun | undefined
   /** Replaces one person's explicit judgment about one Review run. */
   recordAgentFeedback: (input: {
     reviewRunId: string
@@ -1914,6 +1997,9 @@ interface ReviewRunRow {
   feedback_updated_at: string | null
   merge_risk: string | null
   reasoning_effort: string | null
+  /** Absent from the dashboard selects, which never render the comment. */
+  checked?: string | null
+  not_checked?: string | null
 }
 
 interface DashboardReviewRunRow extends ReviewRunRow {
@@ -3346,6 +3432,9 @@ function reviewRunFromRow(row: ReviewRunRow, publications: ReviewPublication[]):
       row.merge_risk === null || row.merge_risk === undefined ? null : (JSON.parse(row.merge_risk) as MergeRiskRecord),
     // Null covers every run recorded before the Reasoning effort band existed.
     reasoningEffort: reasoningEffortFromRow(row.reasoning_effort),
+    // Null covers every run recorded before the Review named its coverage.
+    checked: row.checked ?? null,
+    notChecked: row.not_checked ?? null,
   }
 }
 
@@ -3637,13 +3726,9 @@ function isProviderCircuitPause(reason: string): boolean {
   )
 }
 
+/** The outcome a staged body shows, from its marker, its Status line, or an old heading. */
 function reviewDesiredOutcomeFromBody(body: string): ReviewDesiredOutcome | null {
-  if (body.includes('### 🤖 READY')) return 'READY'
-  if (body.includes('### 🤖 BLOCKED')) return 'BLOCKED'
-  if (body.includes('### 🤖 WAITING')) return 'WAITING'
-  if (body.includes('### 🤖 REVIEW SKIPPED')) return 'SKIPPED'
-  if (body.includes('### 🤖 PENDING')) return 'PENDING'
-  return null
+  return canonicalCommentOutcome(body)
 }
 
 function dashboardQueue(
@@ -3827,9 +3912,30 @@ function dashboardQueue(
         case 'Publishing':
           return [{ ...pullRequest, state: { _tag: 'Active', work: 'conflict_resolution' } }]
         case 'ActionRequired':
-          return [{ ...pullRequest, state: { _tag: 'ActionRequired', reason: task.state.reason } }]
-        case 'Failed':
-          return [{ ...pullRequest, state: failedQueueState(task.state.reason, task.recoveryAttempts) }]
+          return [
+            {
+              ...pullRequest,
+              state: { _tag: 'ActionRequired', reason: task.state.reason, work: 'conflict_resolution' },
+            },
+          ]
+        case 'Failed': {
+          // An exhausted failure reads like a controller error. The card still
+          // owes Wolfstar one step, and merging by hand always works.
+          const state = failedQueueState(task.state.reason, task.recoveryAttempts)
+          return [
+            {
+              ...pullRequest,
+              state:
+                state._tag === 'ActionRequired'
+                  ? {
+                      _tag: 'ActionRequired',
+                      reason: `${state.reason} ${conflictByHandStep(mapping, subject)}`,
+                      work: 'conflict_resolution',
+                    }
+                  : state,
+            },
+          ]
+        }
         case 'Queued':
           return [{ ...pullRequest, state: { _tag: 'Queued', work: 'conflict_resolution' } }]
         case 'Completed':
@@ -3865,9 +3971,14 @@ function dashboardQueue(
     }
     if (subject.draft) return [{ ...pullRequest, state: { _tag: 'Pending', reason: 'Draft pull request.' } }]
     if (subject.mergeState === 'conflicting') {
+      // No live conflict Task exists. Name the rule that stops one, never a
+      // switch that may be on.
+      const boundary = conflictWriteBoundary(mapping, subject)
       const reason =
-        'Conflict resolution is off for this repository. Enable it or resolve the merge conflicts on GitHub.'
-      return [{ ...pullRequest, state: { _tag: 'ActionRequired', reason } }]
+        boundary === null
+          ? `No conflict resolution is running for this head commit. ${conflictByHandStep(mapping, subject)} A new head commit starts another.`
+          : conflictStopReason({ _tag: 'Boundary', boundary }, mapping, subject)
+      return [{ ...pullRequest, state: { _tag: 'ActionRequired', reason, work: 'conflict_resolution' } }]
     }
     if (subject.mergeState === 'unknown')
       return [{ ...pullRequest, state: { _tag: 'Pending', reason: 'Waiting for mergeability.' } }]
@@ -4533,7 +4644,8 @@ const COMBINED_ISSUE_AUTHORITY_SQL = `NOT EXISTS (
  */
 // Baseline repair answers a repository commit. Its triggering Item is provenance.
 // Other mutation Tasks still answer the current Item revision.
-const mutationRevisionAuthoritySql = `(tasks.kind = 'baseline_repair' OR tasks.revision_id = subjects.current_revision_id)`
+const mutationRevisionAuthoritySql = `((tasks.kind = 'baseline_repair' OR tasks.revision_id = subjects.current_revision_id)
+  AND NOT EXISTS (SELECT 1 FROM logged_finding_requests AS selection WHERE selection.task_id = tasks.id AND selection.dismissed = 1))`
 
 const PUBLICATION_AUTHORITY_SQL = `
   (
@@ -4776,9 +4888,9 @@ function planConflictResolution(
         cancelled: number
       }
     | undefined
+  const boundary = conflictWriteBoundary(mapping, subject)
   const ready =
-    canResolveConflictPullRequestHead(mapping, subject) &&
-    (subject.headRepository.toLowerCase() === mapping.github.toLowerCase() || reviewApproved)
+    boundary === null && (subject.headRepository.toLowerCase() === mapping.github.toLowerCase() || reviewApproved)
   // Recovery used to match two exact reasons collected from past incidents, so
   // every new transient failure left the conflict dead until someone added its
   // wording. The failure taxonomy decides instead: a transient failure can
@@ -4889,7 +5001,14 @@ function planConflictResolution(
   const finishedTurns = countFinishedConflictTurns(database, subjectId, revisionId, observedAt)
   const stale = finishedTurns >= MAXIMUM_RECOVERY_ATTEMPTS
   const state: TaskState = !ready
-    ? { _tag: 'ActionRequired', reason: 'The controller cannot write this pull request branch.' }
+    ? {
+        _tag: 'ActionRequired',
+        reason: conflictStopReason(
+          boundary === null ? { _tag: 'ApprovalRequired' } : { _tag: 'Boundary', boundary },
+          mapping,
+          subject,
+        ),
+      }
     : stale
       ? {
           _tag: 'ActionRequired',
@@ -4973,7 +5092,8 @@ function reviewFixRounds(database: DatabaseSync, subjectId: number, headSha: str
   const repairedBy = database.prepare(`
     SELECT tasks.id AS task_id, tasks.revision_id, publication_commands.commit_sha,
       json_extract(revisions.payload, '$.headSha') AS repaired_head_sha,
-      repair_reports.summary, repair_reports.checks
+      repair_reports.summary, repair_reports.checks,
+      EXISTS (SELECT 1 FROM logged_finding_requests WHERE task_id = tasks.id AND on_head = 1) AS selected_finding
     FROM publication_commands
     JOIN tasks ON tasks.id = publication_commands.task_id
     JOIN revisions ON revisions.id = tasks.revision_id
@@ -4997,17 +5117,20 @@ function reviewFixRounds(database: DatabaseSync, subjectId: number, headSha: str
           repaired_head_sha: string | null
           summary: string | null
           checks: string | null
+          selected_finding: number
         }
       | undefined
     if (row === undefined || row.repaired_head_sha === null) break
-    rounds.unshift({
-      number: 0,
-      revisionId: row.revision_id,
-      commitSha: row.commit_sha,
-      summary: row.summary,
-      checks: row.checks === null ? [] : (JSON.parse(row.checks) as string[]),
-      findings: openReviewFindings(database, subjectId, row.revision_id).map((finding) => finding.summary),
-    })
+    if (row.selected_finding === 0) {
+      rounds.unshift({
+        number: 0,
+        revisionId: row.revision_id,
+        commitSha: row.commit_sha,
+        summary: row.summary,
+        checks: row.checks === null ? [] : (JSON.parse(row.checks) as string[]),
+        findings: openReviewFindings(database, subjectId, row.revision_id).map((finding) => finding.summary),
+      })
+    }
     commitSha = row.repaired_head_sha
   }
   return rounds.map((round, index) => ({ ...round, number: index + 1 }))
@@ -5917,7 +6040,7 @@ function planAdversarialReview(
       subjectId,
       'adversarial_review',
       observedAt,
-      alreadyReviewed ? REVIEW_ALREADY_RECORDED_REASON : 'The pull request is not ready for review.',
+      alreadyReviewed ? REVIEW_ALREADY_RECORDED_REASON : REVIEW_NOT_READY_REASON,
       undefined,
       ownRunLanded ? revisionId : undefined,
     )
@@ -6023,10 +6146,34 @@ function planAdversarialReview(
         updated_at: string
       }
     | undefined
+  // Stop Review binds to the head commit. No automatic path may start Review
+  // of that head again: not a new Revision from a base branch move, and not a
+  // requeue of a finished Task. A rerun of the head after the stop still wins.
+  // One poll can apply both at the same time, so a rerun counts only while
+  // the stop has not cancelled its Task.
+  const headStopped =
+    subject.kind === 'pull_request' &&
+    database
+      .prepare(`
+    SELECT 1 FROM review_cancel_requests AS cancel
+    WHERE cancel.subject_id = ? AND cancel.head_sha = ?
+      AND NOT EXISTS (
+        SELECT 1 FROM review_rerun_requests
+        JOIN worker_tasks ON worker_tasks.id = review_rerun_requests.task_id
+        JOIN revisions ON revisions.id = worker_tasks.revision_id
+        WHERE worker_tasks.subject_id = cancel.subject_id
+          AND json_extract(revisions.payload, '$.headSha') = cancel.head_sha
+          AND review_rerun_requests.requested_at >= cancel.requested_at
+          AND NOT EXISTS (SELECT 1 FROM task_cancellations WHERE task_id = worker_tasks.id)
+      )
+    LIMIT 1
+  `)
+      .get(subjectId, subject.headSha) !== undefined
   // The failure taxonomy decides, never a list of exact wordings. The list this
   // replaces was collected from past incidents, so rewording any one of those
   // messages silently left a recoverable review dead until someone noticed.
   const recoverableFailure =
+    !headStopped &&
     existing?.state_tag === 'Failed' &&
     existing.reason !== null &&
     existing.recovery_attempts < MAXIMUM_RECOVERY_ATTEMPTS &&
@@ -6036,7 +6183,10 @@ function planAdversarialReview(
   // Older deployments retired a publication retry as a duplicate Review.
   // Only that automatic decision can resume; explicit stops still win above.
   const prematureDeduplication =
-    needsReviewPublication && existing?.state_tag === 'Superseded' && existing.reason === REVIEW_ALREADY_RECORDED_REASON
+    !headStopped &&
+    needsReviewPublication &&
+    existing?.state_tag === 'Superseded' &&
+    existing.reason === REVIEW_ALREADY_RECORDED_REASON
   if (prematureDeduplication) {
     database
       .prepare(`
@@ -6075,7 +6225,12 @@ function planAdversarialReview(
     })
     return
   }
-  if (existing?.state_tag === 'Completed' && manualReviewRequested && localAttempt.revision_attempt === 0) {
+  if (
+    !headStopped &&
+    existing?.state_tag === 'Completed' &&
+    manualReviewRequested &&
+    localAttempt.revision_attempt === 0
+  ) {
     database
       .prepare(`
       UPDATE worker_tasks
@@ -6096,6 +6251,7 @@ function planAdversarialReview(
     return
   }
   if (
+    !headStopped &&
     existing?.state_tag === 'Completed' &&
     (localAttempt.revision_attempt === 1 || localAttempt.unscoped_comment === 1) &&
     localAttempt.head_review_run_id === null
@@ -6161,6 +6317,8 @@ function planAdversarialReview(
       fence: completedBaseline.fence,
       at: observedAt,
     })
+    // The closed repair no longer holds the Review. A stopped head stays stopped.
+    if (headStopped) return
     database
       .prepare(`
       UPDATE worker_tasks
@@ -6180,7 +6338,7 @@ function planAdversarialReview(
     })
     return
   }
-  if (existing !== undefined) return
+  if (existing !== undefined || headStopped) return
 
   const taskId = unusedWorkerTaskId(
     database,
@@ -8739,7 +8897,176 @@ function installSchema(database: DatabaseSync): void {
     applyMigration(database, checkRunRerunMigration)
     version = 101
   }
-  if (version === 101) return
+  if (version === 101) {
+    const requestColumns = (
+      database.prepare('PRAGMA table_info(logged_finding_requests)').all() as Array<{ name: string }>
+    ).map((column) => column.name)
+    const syncColumns = (
+      database.prepare('PRAGMA table_info(finding_thread_syncs)').all() as Array<{ name: string }>
+    ).map((column) => column.name)
+    applyMigration(
+      database,
+      `
+      ${requestColumns.includes('on_head') ? '' : 'ALTER TABLE logged_finding_requests ADD COLUMN on_head INTEGER NOT NULL DEFAULT 0 CHECK (on_head IN (0, 1));'}
+      ${requestColumns.includes('dismissed') ? '' : 'ALTER TABLE logged_finding_requests ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0, 1));'}
+      ALTER TABLE logged_finding_requests RENAME TO logged_finding_requests_v82;
+      CREATE TABLE logged_finding_requests (
+        id TEXT PRIMARY KEY,
+        subject_id INTEGER NOT NULL REFERENCES subjects(id),
+        head_sha TEXT NOT NULL,
+        base_ref TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        finding_json TEXT NOT NULL CHECK (json_valid(finding_json)),
+        requested_by TEXT NOT NULL,
+        requested_at TEXT NOT NULL,
+        task_id TEXT UNIQUE REFERENCES tasks(id),
+        on_head INTEGER NOT NULL DEFAULT 0 CHECK (on_head IN (0, 1)),
+        dismissed INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0, 1)),
+        UNIQUE (subject_id, head_sha, base_ref, fingerprint)
+      );
+      INSERT INTO logged_finding_requests
+        (id, subject_id, head_sha, base_ref, fingerprint, finding_json, requested_by, requested_at, task_id, on_head, dismissed)
+      SELECT id, subject_id, head_sha, base_ref, fingerprint, finding_json, requested_by, requested_at, task_id, on_head, dismissed
+      FROM logged_finding_requests_v82;
+      DROP TABLE logged_finding_requests_v82;
+      ${syncColumns.includes('inline_findings') ? '' : "ALTER TABLE finding_thread_syncs ADD COLUMN inline_findings TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(inline_findings));"}
+      UPDATE finding_thread_syncs SET state_tag = 'Pending'
+      WHERE state_tag = 'Written' AND review_run_id IN (
+        SELECT review_runs.id FROM review_runs JOIN subjects ON subjects.id = review_runs.subject_id
+        JOIN revisions ON revisions.id = subjects.current_revision_id
+        WHERE review_runs.head_sha = json_extract(revisions.payload, '$.headSha')
+          AND json_extract(revisions.payload, '$.state') = 'open'
+          AND EXISTS (SELECT 1 FROM json_each(review_runs.findings) WHERE json_extract(value, '$._tag') = 'Logged')
+      );
+      PRAGMA user_version = 102;`,
+    )
+    version = 102
+  }
+  if (version < 103) {
+    applyMigration(
+      database,
+      `ALTER TABLE logged_finding_requests ADD COLUMN inline_comment_id INTEGER;
+      UPDATE logged_finding_requests SET inline_comment_id = (
+        SELECT json_extract(receipt.value, '$.commentId') FROM finding_thread_syncs AS sync
+        JOIN review_runs ON review_runs.id = sync.review_run_id, json_each(sync.inline_findings) AS receipt
+        WHERE review_runs.subject_id = logged_finding_requests.subject_id
+          AND review_runs.head_sha = logged_finding_requests.head_sha AND review_runs.base_ref = logged_finding_requests.base_ref
+          AND json_extract(receipt.value, '$.fingerprint') = logged_finding_requests.fingerprint
+        ORDER BY review_runs.completed_at DESC LIMIT 1
+      ) WHERE on_head = 1;
+      PRAGMA user_version = 103;`,
+    )
+    version = 103
+  }
+  if (version === 103) {
+    applyMigration(
+      database,
+      `CREATE TABLE IF NOT EXISTS logged_finding_control_receipts (
+      review_run_id TEXT NOT NULL REFERENCES review_runs(id),
+      comment_id INTEGER NOT NULL,
+      body TEXT NOT NULL,
+      PRIMARY KEY (review_run_id, comment_id, body)
+    );
+    PRAGMA user_version = 104;`,
+    )
+    version = 104
+  }
+  if (version === 104) {
+    applyMigration(database, `${timelineSchema} PRAGMA user_version = 105;`)
+    version = 105
+  }
+  if (version === 105) {
+    applyMigration(database, `${deliverySchema} PRAGMA user_version = 106;`)
+    version = 106
+  }
+  if (version === 106) {
+    const syncColumns = database.prepare('PRAGMA table_info(finding_thread_syncs)').all()
+    const addRepairStatus = syncColumns.some((column) => column.name === 'repair_status')
+      ? ''
+      : `ALTER TABLE finding_thread_syncs ADD COLUMN repair_status TEXT NOT NULL DEFAULT 'Idle'
+        CHECK (repair_status IN ('Idle', 'Active', 'Stopped'));`
+    applyMigration(database, `${addRepairStatus} PRAGMA user_version = 107;`)
+    version = 107
+  }
+  if (version === 107) {
+    // A report staged before this column keeps a null entry and publishes its archive body.
+    const reportColumns = database.prepare('PRAGMA table_info(routine_report_commands)').all() as Array<{
+      name: string
+    }>
+    const addEntry = reportColumns.some((column) => column.name === 'entry_json')
+      ? ''
+      : 'ALTER TABLE routine_report_commands ADD COLUMN entry_json TEXT CHECK (entry_json IS NULL OR json_valid(entry_json));'
+    applyMigration(database, `${addEntry} PRAGMA user_version = 108;`)
+    version = 108
+  }
+  if (version === 108) {
+    applyMigration(
+      database,
+      `CREATE TABLE IF NOT EXISTS private_details (
+      kind TEXT NOT NULL CHECK (kind IN ('Path', 'Link')),
+      entry TEXT NOT NULL,
+      PRIMARY KEY (kind, entry)
+    ); PRAGMA user_version = 109;`,
+    )
+    version = 109
+  }
+  if (version === 109) {
+    const target = 110
+    // A rewind replays this against a journal that already carries the
+    // columns, and SQLite has no ADD COLUMN IF NOT EXISTS, so ask before adding.
+    const columns = database.prepare('PRAGMA table_info(review_runs)').all() as Array<{ name: string }>
+    const addChecked = columns.some((column) => column.name === 'checked')
+      ? ''
+      : 'ALTER TABLE review_runs ADD COLUMN checked TEXT NULL;'
+    const addNotChecked = columns.some((column) => column.name === 'not_checked')
+      ? ''
+      : 'ALTER TABLE review_runs ADD COLUMN not_checked TEXT NULL;'
+    applyMigration(database, `${addChecked} ${addNotChecked} PRAGMA user_version = ${target};`)
+    version = target
+  }
+  if (version === 110) {
+    // The table is created only if missing, so a rewind or a renumbered replay is safe.
+    // A thread posted before Finding scope offers a Repair control its finding no
+    // longer routes to, so each open head with a follow-up syncs its threads once.
+    applyMigration(
+      database,
+      `${followUpIssueSchema}
+      UPDATE finding_thread_syncs SET state_tag = 'Pending'
+      WHERE state_tag = 'Written' AND review_run_id IN (
+        SELECT review_runs.id FROM review_runs JOIN subjects ON subjects.id = review_runs.subject_id
+        JOIN revisions ON revisions.id = subjects.current_revision_id
+        WHERE review_runs.head_sha = json_extract(revisions.payload, '$.headSha')
+          AND json_extract(revisions.payload, '$.state') = 'open'
+          AND EXISTS (SELECT 1 FROM json_each(review_runs.findings) WHERE json_extract(value, '$._tag') = 'Logged')
+      );
+      PRAGMA user_version = 111;`,
+    )
+    version = 111
+  }
+  if (version === 111) {
+    // A revert is a fifth Implicit signal kind, and it names the reverting pull
+    // request. SQLite cannot widen a CHECK in place, so the table is rebuilt. A
+    // fresh journal already created it in the new shape at version 100.
+    const columns = (database.prepare('PRAGMA table_info(implicit_signals)').all() as Array<{ name: string }>).map(
+      (column) => column.name,
+    )
+    if (columns.includes('reverted_by')) {
+      applyMigration(database, 'PRAGMA user_version = 112;')
+    } else {
+      applyForeignKeyMigration(
+        database,
+        `${implicitSignalTable('implicit_signals_v112')}
+        INSERT INTO implicit_signals_v112 (id, subject_id, kind, head_sha, fingerprint, review_run_id, opened_by, occurred_at, recorded_at)
+          SELECT id, subject_id, kind, head_sha, fingerprint, review_run_id, opened_by, occurred_at, recorded_at FROM implicit_signals;
+        DROP TABLE implicit_signals;
+        ALTER TABLE implicit_signals_v112 RENAME TO implicit_signals;
+        ${implicitSignalIndexes}
+        PRAGMA user_version = 112;`,
+      )
+    }
+    version = 112
+  }
+  if (version === 112) return
   throw new Error(`Unsupported database schema version: ${version}.`)
 }
 
@@ -9060,12 +9387,17 @@ export function openJournalStore(
   const agentTurnStore = createAgentTurnStore(database)
   const paybackStore = createPaybackStore(database)
   const trialStore = createTrialStore(database)
+  const routineYieldStore = createRoutineYieldStore(database)
   const implicitSignalStore = createImplicitSignalStore(database)
+  const timelineStore = createTimelineStore(database)
   const loggedFindingStore = createLoggedFindingStore(database, {
     writeAuthoritySql: repositoryWriteAuthoritySql,
     digest,
     transition: (taskId, at) =>
       recordTransition(database, { taskId, from: null, to: 'Queued', reason: null, fence: 0, at }),
+    cancel: (taskId, at) => {
+      cancelStoredTask(database, taskId, at, 'Dismissed.')
+    },
   })
   // Retained gates answer the current head, target, and policy through stored Review evidence.
   const reviewGateEvidenceAuthoritySql = `
@@ -10031,6 +10363,53 @@ export function openJournalStore(
         current_source: 'poll' | 'webhook' | null
       }
       const mapping = JSON.parse(repository.policy_json) as RepositoryMapping
+      if (
+        input.subject.kind === 'pull_request' &&
+        input.subject.state === 'open' &&
+        subject.current_revision_id !== null
+      ) {
+        // A pushed commit can arrive before its receipt. Keep the exact staged
+        // publication's revision authoritative until the publisher confirms it.
+        const publishing = database
+          .prepare(`SELECT 1 FROM publication_commands AS publication
+          JOIN tasks ON tasks.id = publication.task_id
+          JOIN logged_finding_requests AS selected ON selected.task_id = tasks.id
+          WHERE tasks.subject_id = ? AND tasks.revision_id = ? AND selected.on_head = 1
+            AND publication.state_tag IN ('Pending', 'Running') AND tasks.state_tag = 'Publishing'
+            AND publication.commit_sha = ? AND publication.base_ref = ?
+            AND publication.head_ref = ?`)
+          .get(
+            subject.id,
+            subject.current_revision_id,
+            input.subject.headSha,
+            input.subject.baseRef ?? '',
+            input.subject.headRef,
+          )
+        // An older in-flight read cannot revoke selections carried by a receipt.
+        // Reconciliation stamps observedAt before its remote read. A later
+        // read of a contributor push still revokes the carried authority.
+        const prior = subject.current_payload === null ? null : (JSON.parse(subject.current_payload) as GitHubItem)
+        const stale = database
+          .prepare(`SELECT 1 FROM publication_commands AS publication
+          JOIN tasks ON tasks.id = publication.task_id
+          JOIN logged_finding_requests AS selected ON selected.task_id = tasks.id
+          WHERE tasks.subject_id = ? AND selected.on_head = 1 AND publication.state_tag = 'Published'
+            AND publication.expected_head_sha = ? AND publication.base_ref = ? AND publication.head_ref = ?
+            AND publication.published_at >= ? AND (? = publication.expected_head_sha OR ? = publication.commit_sha)`)
+          .get(
+            subject.id,
+            input.subject.headSha,
+            input.subject.baseRef ?? '',
+            input.subject.headRef,
+            input.observedAt,
+            prior?.kind === 'pull_request' ? prior.headSha : '',
+            prior?.kind === 'pull_request' ? prior.headSha : '',
+          )
+        if (publishing !== undefined || stale !== undefined) {
+          database.exec('COMMIT')
+          return { _tag: 'Stale', revisionId, currentRevisionId: subject.current_revision_id }
+        }
+      }
       const dismissed = (): boolean =>
         database.prepare('SELECT 1 FROM item_dismissals WHERE subject_id = ?').get(subject.id) !== undefined
       const recordHeadSignal = (): void => {
@@ -10050,6 +10429,15 @@ export function openJournalStore(
         }
       }
       const planCurrentWork = (): void => {
+        // Delete pending authority on the first accepted scope change. Returning
+        // to an old revision cannot restore it. Confirmed Repair carries it first.
+        if (input.subject.kind === 'pull_request') {
+          database
+            .prepare(`DELETE FROM logged_finding_requests
+            WHERE subject_id = ? AND on_head = 1 AND task_id IS NULL AND dismissed = 0
+              AND (head_sha != ? OR base_ref != ? OR ? != 'open')`)
+            .run(subject.id, input.subject.headSha, input.subject.baseRef ?? '', input.subject.state)
+        }
         updateConflictDispatchWindow(
           database,
           subject.id,
@@ -10613,7 +11001,8 @@ export function openJournalStore(
   const listOpenPullRequestRevisions: JournalStore['listOpenPullRequestRevisions'] = (github) =>
     database
       .prepare(`
-    SELECT subjects.github_number AS number, revisions.id AS revisionId
+    SELECT subjects.github_number AS number, revisions.id AS revisionId,
+      json_extract(revisions.payload, '$.headSha') AS headSha, revisions.observed_at AS observedAt
     FROM subjects
     JOIN repositories ON repositories.id = subjects.repository_id
     JOIN revisions ON revisions.id = subjects.current_revision_id
@@ -10622,7 +11011,7 @@ export function openJournalStore(
       AND json_extract(revisions.payload, '$.state') = 'open'
     ORDER BY subjects.github_number
   `)
-      .all(github) as Array<{ number: number; revisionId: string }>
+      .all(github) as Array<{ number: number; revisionId: string; headSha: string; observedAt: string }>
 
   const isItemDismissed: JournalStore['isItemDismissed'] = (github, kind, itemNumber) =>
     database
@@ -11432,8 +11821,9 @@ export function openJournalStore(
         INSERT INTO review_runs (
           id, subject_id, revision_id, kind, provider, session_id, model, agent_version,
           skill_digest, head_sha, started_at, completed_at, gates, outcome_tag,
-          confidence, findings, content_digest, usage, base_ref, merge_risk, reasoning_effort
-        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          confidence, findings, content_digest, usage, base_ref, merge_risk, reasoning_effort,
+          checked, not_checked
+        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
         .run(
           input.id,
@@ -11456,6 +11846,8 @@ export function openJournalStore(
           pullRequest.baseRef ?? null,
           input.mergeRisk === undefined || input.mergeRisk === null ? null : JSON.stringify(input.mergeRisk),
           input.reasoningEffort ?? null,
+          input.checked ?? null,
+          input.notChecked ?? null,
         )
       database
         .prepare(`
@@ -11584,10 +11976,10 @@ export function openJournalStore(
       // may itself be a settlement, because CI and mergeability can move more
       // than once without a new head commit. The settlement refreshes the
       // controller gates and never re-judges the diff, so it inherits the
-      // parent's Merge risk verdict verbatim.
+      // parent's Merge risk verdict and coverage verbatim.
       const parent = database
         .prepare(`
-        SELECT merge_risk FROM review_runs
+        SELECT merge_risk, checked, not_checked FROM review_runs
         WHERE id = ? AND subject_id = ? AND revision_id = ? AND head_sha = ?
           AND base_ref = ?
           AND NOT EXISTS (
@@ -11601,7 +11993,7 @@ export function openJournalStore(
           revisionId,
           input.headSha,
           pullRequest.baseRef ?? null,
-        ) as { merge_risk: string | null } | undefined
+        ) as { merge_risk: string | null; checked: string | null; not_checked: string | null } | undefined
       if (parent === undefined) {
         const orphaned = database.prepare('SELECT 1 FROM review_runs WHERE id = ?').get(input.supersedesReviewRunId)
         database.exec('COMMIT')
@@ -11615,8 +12007,8 @@ export function openJournalStore(
           id, subject_id, revision_id, kind, provider, session_id, model, agent_version,
           skill_digest, head_sha, started_at, completed_at, gates, outcome_tag,
           confidence, findings, content_digest, usage, supersedes_review_run_id, base_ref,
-          merge_risk, reasoning_effort
-        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          merge_risk, reasoning_effort, checked, not_checked
+        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
         .run(
           input.id,
@@ -11640,6 +12032,8 @@ export function openJournalStore(
           pullRequest.baseRef ?? null,
           parent.merge_risk,
           input.reasoningEffort ?? null,
+          parent.checked,
+          parent.not_checked,
         )
       database
         .prepare(`
@@ -11893,6 +12287,36 @@ export function openJournalStore(
     return run === undefined ? { _tag: 'Stale' } : { _tag: 'Current', run }
   }
 
+  const latestReviewOfEarlierHead: JournalStore['latestReviewOfEarlierHead'] = (
+    repository,
+    pullRequestNumber,
+    headSha,
+  ) => {
+    const ids = database
+      .prepare(`
+      SELECT review_runs.id
+      FROM review_runs
+      JOIN subjects ON subjects.id = review_runs.subject_id
+      JOIN revisions AS current ON current.id = subjects.current_revision_id
+      JOIN repositories ON repositories.id = subjects.repository_id
+      WHERE repositories.github = ? AND subjects.github_number = ?
+        AND subjects.kind = 'pull_request' AND review_runs.kind = 'adversarial_review'
+        AND review_runs.head_sha <> ?
+        AND review_runs.base_ref = json_extract(current.payload, '$.baseRef')
+        AND EXISTS (
+          SELECT 1 FROM review_evidence_scopes
+          WHERE review_evidence_scopes.review_run_id = review_runs.id
+            AND review_evidence_scopes.policy_digest = repositories.policy_digest
+        )
+      ORDER BY review_runs.completed_at DESC, review_runs.id DESC
+    `)
+      .all(repository, pullRequestNumber, headSha) as Array<{ id: string }>
+    if (ids.length === 0) return undefined
+    // listReviewRuns leaves out superseded runs, so the newest listed one wins.
+    const listed = new Map(listReviewRuns(repository, pullRequestNumber).map((run) => [run.id, run]))
+    return ids.map((row) => listed.get(row.id)).find((run) => run !== undefined)
+  }
+
   const listReviewRuns: JournalStore['listReviewRuns'] = (repository, pullRequestNumber) => {
     const reviewRuns = database
       .prepare(`
@@ -11937,7 +12361,9 @@ export function openJournalStore(
         agent_feedback.reason AS feedback_reason,
         agent_feedback.updated_at AS feedback_updated_at,
         review_runs.merge_risk,
-        review_runs.reasoning_effort
+        review_runs.reasoning_effort,
+        review_runs.checked,
+        review_runs.not_checked
       FROM review_runs
       JOIN subjects ON subjects.id = review_runs.subject_id
       JOIN revisions ON revisions.id = review_runs.revision_id
@@ -12075,7 +12501,7 @@ export function openJournalStore(
   ) => {
     const repaired = database
       .prepare(`
-      SELECT tasks.revision_id AS revision_id
+      SELECT tasks.revision_id AS revision_id, tasks.id AS task_id
       FROM publication_commands
       JOIN tasks ON tasks.id = publication_commands.task_id
       JOIN subjects ON subjects.id = tasks.subject_id
@@ -12087,8 +12513,10 @@ export function openJournalStore(
       ORDER BY publication_commands.published_at DESC, publication_commands.id DESC
       LIMIT 1
     `)
-      .get(repository, pullRequestNumber, commitSha) as { revision_id: string } | undefined
-    return repaired === undefined ? [] : getReviewFixFindings(repository, pullRequestNumber, repaired.revision_id)
+      .get(repository, pullRequestNumber, commitSha) as { revision_id: string; task_id: string } | undefined
+    if (repaired === undefined) return []
+    const selected = loggedFindingStore.getLoggedFindingForTask(repaired.task_id)
+    return selected === null ? getReviewFixFindings(repository, pullRequestNumber, repaired.revision_id) : [selected]
   }
 
   const repairRoundPlan: JournalStore['repairRoundPlan'] = (repository, pullRequestNumber, headSha) => {
@@ -12283,6 +12711,7 @@ export function openJournalStore(
     now: string,
     exactTaskId?: string,
     includeQueuedBatches = false,
+    held: readonly { repository: string; pullRequestNumber: number }[] = [],
   ): ClaimRow | undefined =>
     database
       .prepare(`
@@ -12308,6 +12737,9 @@ export function openJournalStore(
         JOIN repositories ON repositories.id = subjects.repository_id
         JOIN revisions ON revisions.id = tasks.revision_id
         WHERE (? IS NULL OR tasks.kind = ?) AND tasks.state_tag = 'Queued'
+          AND NOT EXISTS (SELECT 1 FROM json_each(?) AS held
+            WHERE json_extract(held.value, '$.repository') = repositories.github
+              AND json_extract(held.value, '$.pullRequestNumber') = subjects.github_number)
           AND (tasks.kind != 'resolve_conflict' OR NOT EXISTS (
             SELECT 1 FROM conflict_dispatch_windows AS window
             WHERE window.subject_id = tasks.subject_id
@@ -12340,9 +12772,12 @@ export function openJournalStore(
             WHERE combined.task_id = tasks.id AND commands.state_tag IN ('Pending', 'Running')
           )
           AND ${mutationRevisionAuthoritySql}
-          AND NOT EXISTS (SELECT 1 FROM tasks AS owner_task JOIN pull_request_change_requests ON task_id = owner_task.id
-            WHERE owner_task.subject_id = subjects.id AND owner_task.id != tasks.id AND owner_task.state_tag IN ('Running', 'Publishing'))
-          AND (NOT EXISTS (SELECT 1 FROM pull_request_change_requests WHERE task_id = tasks.id) OR (
+          AND NOT EXISTS (SELECT 1 FROM tasks AS scoped
+            WHERE scoped.subject_id = subjects.id AND scoped.id != tasks.id AND scoped.state_tag IN ('Running', 'Publishing')
+              AND (EXISTS (SELECT 1 FROM pull_request_change_requests WHERE task_id = scoped.id)
+                OR EXISTS (SELECT 1 FROM logged_finding_requests WHERE task_id = scoped.id AND on_head = 1)))
+          AND ((NOT EXISTS (SELECT 1 FROM pull_request_change_requests WHERE task_id = tasks.id)
+            AND NOT EXISTS (SELECT 1 FROM logged_finding_requests WHERE task_id = tasks.id AND on_head = 1)) OR (
             NOT EXISTS (SELECT 1 FROM worker_tasks WHERE subject_id = subjects.id AND state_tag IN ('Queued', 'Running', 'Publishing'))
             AND NOT EXISTS (SELECT 1 FROM tasks AS sibling WHERE sibling.subject_id = subjects.id AND sibling.id != tasks.id
               AND (sibling.state_tag IN ('Running', 'Publishing') OR (sibling.state_tag = 'Queued' AND (sibling.updated_at < tasks.updated_at OR (sibling.updated_at = tasks.updated_at AND sibling.id < tasks.id)))))
@@ -12422,6 +12857,7 @@ export function openJournalStore(
       .get(
         kind,
         kind,
+        JSON.stringify([...held, ...loggedFindingStore.heldLoggedFindingSelections()]),
         now,
         exactTaskId ?? null,
         exactTaskId ?? null,
@@ -12444,8 +12880,9 @@ export function openJournalStore(
     now: string,
     kind: AgentTask['kind'] = 'issue_work',
     queuedAt = now,
+    held: readonly { repository: string; pullRequestNumber: number }[] = [],
   ): boolean =>
-    [nextMutationTask(null, now, undefined, true), nextWorkerTask(null, now)].some((row) => {
+    [nextMutationTask(null, now, undefined, true, held), nextWorkerTask(null, now)].some((row) => {
       if (row === undefined) return false
       const candidatePriority = (JSON.parse(row.policy_json) as RepositoryMapping).priority ?? 0
       return (
@@ -12461,11 +12898,12 @@ export function openJournalStore(
     now: string,
     leaseMilliseconds: number,
     exactTaskId?: string,
+    held: readonly { repository: string; pullRequestNumber: number }[] = [],
   ): ClaimedConflictResolutionTask | ClaimedReviewFixTask | ClaimedBaselineRepairTask | ClaimedIssueWorkTask | null => {
     database.exec('BEGIN IMMEDIATE')
     try {
       recoverExpiredTasks(now)
-      const row = nextMutationTask(kind, now, exactTaskId)
+      const row = nextMutationTask(kind, now, exactTaskId, false, held)
       if (row === undefined) {
         database.exec('COMMIT')
         return null
@@ -12480,6 +12918,7 @@ export function openJournalStore(
           now,
           kind,
           row.updated_at,
+          held,
         )
       ) {
         database.exec('COMMIT')
@@ -12494,12 +12933,12 @@ export function openJournalStore(
       const repositoryMapping = JSON.parse(row.policy_json) as RepositoryMapping
       // A policy update can revoke branch authority before the next observation.
       // Decline the lease before any Worktree or Agent starts.
-      if (
-        kind === 'resolve_conflict' &&
-        subject.kind === 'pull_request' &&
-        !canResolveConflictPullRequestHead(repositoryMapping, subject)
-      ) {
-        const reason = 'The controller cannot write this pull request branch.'
+      const conflictBoundary =
+        kind === 'resolve_conflict' && subject.kind === 'pull_request'
+          ? conflictWriteBoundary(repositoryMapping, subject)
+          : null
+      if (conflictBoundary !== null && subject.kind === 'pull_request') {
+        const reason = conflictStopReason({ _tag: 'Boundary', boundary: conflictBoundary }, repositoryMapping, subject)
         database
           .prepare("UPDATE tasks SET state_tag = 'ActionRequired', reason = ?, updated_at = ? WHERE id = ?")
           .run(reason, now, row.id)
@@ -12565,6 +13004,14 @@ export function openJournalStore(
         const request = database
           .prepare('SELECT id, instruction, requested_by FROM pull_request_change_requests WHERE task_id = ?')
           .get(row.id) as { id: string; instruction: string; requested_by: string } | undefined
+        const pickup =
+          finding === null
+            ? undefined
+            : {
+                _tag: 'LoggedFinding' as const,
+                finding,
+                ...(loggedFindingStore.loggedFindingRepairsHead(row.id) ? { target: 'head' as const } : {}),
+              }
         return {
           ...task,
           kind,
@@ -12578,7 +13025,7 @@ export function openJournalStore(
                   requestId: request.id,
                 },
               }),
-          ...(finding === null ? {} : { pickup: { _tag: 'LoggedFinding' as const, finding } }),
+          ...(pickup === undefined ? {} : { pickup }),
           rounds:
             finding === null
               ? { number: prior.length + 1, limit: REPAIR_ROUND_LIMIT, prior }
@@ -12611,9 +13058,9 @@ export function openJournalStore(
     throw new Error('Repair Task crossed the conflict resolution claim boundary.')
   }
 
-  const claimNextReviewFixTask: JournalStore['claimNextReviewFixTask'] = (workerId, now, leaseMilliseconds) => {
+  const claimNextReviewFixTask: JournalStore['claimNextReviewFixTask'] = (workerId, now, leaseMilliseconds, held) => {
     loggedFindingStore.planLoggedFindingPickups(now)
-    const task = claimMutationTask('review_fix', workerId, now, leaseMilliseconds)
+    const task = claimMutationTask('review_fix', workerId, now, leaseMilliseconds, undefined, held)
     if (task === null || task.kind === 'review_fix') return task
     throw new Error('Conflict resolution Task crossed the repair claim boundary.')
   }
@@ -14442,6 +14889,7 @@ export function openJournalStore(
   }
 
   const stageReviewGateStatus: JournalStore['stageReviewGateStatus'] = (input) => {
+    input = { ...input, body: loggedFindingStore.decorateLoggedFindings(input.body, input.reviewRunId) }
     const outcome = derivedReviewOutcome(input.gates)
     const desiredOutcome = outcome === 'Ready' ? 'READY' : outcome === 'Pending' ? 'PENDING' : 'BLOCKED'
     if (desiredOutcome !== input.desiredOutcome)
@@ -16076,6 +16524,7 @@ export function openJournalStore(
         patchDigest: row.patch_digest,
         changedFiles: row.changed_files,
         outcomeUnknown: row.outcome_unknown === 1,
+        ...(loggedFindingStore.loggedFindingRepairsHead(row.task_id) ? { selectedFinding: true as const } : {}),
         workerId,
         fence,
         leaseExpiresAt,
@@ -16220,6 +16669,20 @@ export function openJournalStore(
         fence: task.task_fence,
         at: input.at,
       })
+      // Carry selections only through a confirmed Repair from their exact head.
+      // A contributor push or base change ends their authority.
+      database
+        .prepare(`
+        UPDATE OR IGNORE logged_finding_requests SET head_sha = publication.commit_sha
+        FROM publication_commands AS publication
+        JOIN logged_finding_requests AS selected ON selected.task_id = publication.task_id
+        WHERE publication.id = ? AND selected.on_head = 1
+          AND logged_finding_requests.task_id IS NULL AND logged_finding_requests.on_head = 1 AND logged_finding_requests.dismissed = 0
+          AND logged_finding_requests.subject_id = selected.subject_id
+          AND logged_finding_requests.head_sha = publication.expected_head_sha
+          AND logged_finding_requests.base_ref = publication.base_ref
+      `)
+        .run(input.commandId)
       resolveTaskIncidents(database, task.task_id, input.at)
       const combined = database
         .prepare(`
@@ -16313,12 +16776,20 @@ export function openJournalStore(
       const update = database
         .prepare(`
         UPDATE publication_commands
-        SET state_tag = 'Pending', outcome_unknown = 1, reason = ?, worker_id = NULL,
+        SET state_tag = 'Pending', outcome_unknown = ?, reason = ?, worker_id = NULL,
           lease_expires_at = NULL, updated_at = ?
         WHERE id = ? AND state_tag = 'Running' AND worker_id = ? AND fence = ?
           AND lease_expires_at > ?
       `)
-        .run(input.reason, input.at, input.commandId, input.workerId, input.fence, input.at)
+        .run(
+          Number(input.outcomeUnknown ?? true),
+          input.reason,
+          input.at,
+          input.commandId,
+          input.workerId,
+          input.fence,
+          input.at,
+        )
       if (update.changes === 1) {
         recordPublicationEvent(database, {
           commandId: input.commandId,
@@ -17244,6 +17715,50 @@ export function openJournalStore(
       )
       database.exec('COMMIT')
       return providerCircuitFromRow(updated)
+    } catch (error) {
+      database.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  const closeStaleUsageLimitCircuits: JournalStore['closeStaleUsageLimitCircuits'] = (input) => {
+    database.exec('BEGIN IMMEDIATE')
+    try {
+      const rows = database
+        .prepare(`
+        SELECT * FROM provider_circuits
+        WHERE provider = ? AND credential = ? AND failure_class = 'usage_limit'
+          AND state_tag = 'Open' AND updated_at < ?
+      `)
+        .all(input.provider, input.credential, input.readAt) as unknown as ProviderCircuitRow[]
+      let changed = 0
+      for (const row of rows) {
+        const updated =
+          database
+            .prepare(`
+          UPDATE provider_circuits
+          SET state_tag = 'Closed', failures = 0, retry_at = NULL,
+            canary_worker_id = NULL, canary_lease_expires_at = NULL, updated_at = ?
+          WHERE id = ? AND state_tag = 'Open'
+        `)
+            .run(input.at, row.id).changes === 1
+        if (!updated) continue
+        changed += 1
+        const closed = database
+          .prepare('SELECT * FROM provider_circuits WHERE id = ?')
+          .get(row.id) as unknown as ProviderCircuitRow
+        recordProviderCircuitEvent(
+          database,
+          closed,
+          'Closed',
+          row.state_tag,
+          'Closed',
+          input.at,
+          'The provider reported that usage is allowed.',
+        )
+      }
+      database.exec('COMMIT')
+      return changed
     } catch (error) {
       database.exec('ROLLBACK')
       throw error
@@ -18363,6 +18878,29 @@ export function openJournalStore(
         }
   }
 
+  const repairSource: JournalStore['repairSource'] = (revisionId) => {
+    const row = database
+      .prepare(`
+      SELECT review_runs.head_sha, review_runs.findings
+      FROM revisions
+      JOIN publication_commands ON publication_commands.state_tag = 'Published'
+        AND publication_commands.commit_sha = json_extract(revisions.payload, '$.headSha')
+      JOIN tasks AS repair ON repair.id = publication_commands.task_id
+        AND repair.kind = 'review_fix' AND repair.subject_id = revisions.subject_id
+      JOIN review_runs ON review_runs.subject_id = revisions.subject_id
+        AND review_runs.revision_id = repair.revision_id
+      WHERE revisions.id = ?
+      ORDER BY publication_commands.updated_at DESC, review_runs.completed_at DESC, review_runs.id DESC
+      LIMIT 1
+    `)
+      .get(revisionId) as { head_sha: string; findings: string } | undefined
+    if (row === undefined) return null
+    const fingerprints = (JSON.parse(row.findings) as ReviewFinding[]).flatMap((finding) =>
+      finding._tag === 'Open' && finding.details !== undefined ? [finding.details.fingerprint.toLowerCase()] : [],
+    )
+    return { headSha: row.head_sha, fingerprints }
+  }
+
   const recordQueuedReviewStatus: JournalStore['recordQueuedReviewStatus'] = (input) => {
     const bodySha256 = digest(input.body)
     const taskTable = input.taskKind === 'adversarial_review' ? 'worker_tasks' : 'tasks'
@@ -18463,8 +19001,12 @@ export function openJournalStore(
       ranked.findings,
       COALESCE(projection.confidence, ranked.confidence) AS confidence,
       ranked.merge_risk,
+      ranked.checked,
+      ranked.not_checked,
       published.github_comment_id,
-      published.body AS published_body
+      CASE WHEN finding_comment.source_body = published.body
+        AND finding_comment.comment_id = published.github_comment_id
+        THEN finding_comment.published_body ELSE published.body END AS published_body
     FROM ranked
     JOIN subjects ON subjects.id = ranked.subject_id
     JOIN repositories ON repositories.id = subjects.repository_id
@@ -18477,6 +19019,7 @@ export function openJournalStore(
       ORDER BY candidate.created_at DESC, candidate.id DESC
       LIMIT 1
     )
+    LEFT JOIN logged_finding_comments AS finding_comment ON finding_comment.subject_id = ranked.subject_id
     WHERE ranked.run_rank = 1
       AND (
         json_extract(ranked.gates, '$.review._tag') = 'Passed'
@@ -18543,6 +19086,9 @@ export function openJournalStore(
         WHERE repair.subject_id = ranked.subject_id AND repair.kind = 'review_fix'
           AND repair.state_tag IN ('Queued', 'ActionRequired', 'Running', 'Publishing')
           AND (repair.state_tag != 'ActionRequired' OR repair.updated_at >= ranked.started_at)
+          AND (repair.state_tag != 'ActionRequired' OR NOT EXISTS (
+            SELECT 1 FROM logged_finding_requests WHERE task_id = repair.id AND on_head = 1
+          ))
       )
     ORDER BY repositories.github, subjects.github_number
   `)
@@ -18571,6 +19117,8 @@ export function openJournalStore(
       findings: JSON.parse(row.findings) as ReviewFinding[],
       confidence: row.confidence ?? undefined,
       mergeRisk: row.merge_risk === null ? null : (JSON.parse(row.merge_risk) as MergeRiskRecord),
+      checked: row.checked,
+      notChecked: row.not_checked,
       commentId: row.github_comment_id,
       publishedBody: row.published_body,
     }))
@@ -18652,10 +19200,11 @@ export function openJournalStore(
       subjects.github_number,
       stopped.revision_id,
       json_extract(task_revisions.payload, '$.headSha') AS head_sha,
+      json_extract(task_revisions.payload, '$.baseRef') AS base_ref,
       current_revisions.id AS closure_revision_id,
       json_extract(current_revisions.payload, '$.headSha') AS current_head_sha,
       json_extract(current_revisions.payload, '$.baseSha') AS current_base_sha,
-      COALESCE(stopped.reason, stopped.evidence, 'The automated review stopped.') AS reason,
+      stopped.reason,
       json_extract(current_revisions.payload, '$.state') AS current_state,
       json_extract(current_revisions.payload, '$.mergedAt') AS current_merged_at,
       CASE
@@ -18748,6 +19297,7 @@ export function openJournalStore(
       pullRequestNumber: row.github_number,
       revisionId: row.revision_id,
       headSha: row.head_sha,
+      baseRef: row.base_ref,
       closureRevisionId: row.closure_revision_id,
       currentHeadSha: row.current_head_sha,
       currentBaseSha: row.current_base_sha,
@@ -18886,6 +19436,8 @@ export function openJournalStore(
         isAgentPullRequest(pullRequest, (JSON.parse(row.policy_json) as RepositoryMapping).writablePullRequestAuthors)
       )
         recordClosureSignal(database, { subjectId: row.subject_id, pullRequest, at: input.at })
+      // The rule is about the pull request a revert names, so it holds whoever wrote the revert.
+      recordRevertSignal(database, { subjectId: row.subject_id, pullRequest, at: input.at })
       database.exec('COMMIT')
     } catch (error) {
       database.exec('ROLLBACK')
@@ -19490,6 +20042,44 @@ export function openJournalStore(
   })
 
   /**
+   * The Candidates one run reported, each with the issue the controller filed.
+   *
+   * A known Candidate keeps the row an earlier run recorded, because one
+   * fingerprint holds one row per Routine. Its issue is that row's issue.
+   */
+  const listReportedCandidates = (routineId: string, fingerprints: readonly string[]): ReportedCandidate[] => {
+    if (fingerprints.length === 0) return []
+    const rows = database
+      .prepare(`
+      SELECT candidates.*, commands.state_tag AS issue_state, commands.github_issue_number AS issue_number
+      FROM candidates
+      LEFT JOIN candidate_issue_commands commands ON commands.candidate_id = candidates.id
+      WHERE candidates.routine_id = ? AND candidates.fingerprint IN (SELECT value FROM json_each(?))
+    `)
+      .all(routineId, JSON.stringify(fingerprints)) as unknown as Array<
+      CandidateRow & { issue_state: string | null; issue_number: number | null }
+    >
+    const byFingerprint = new Map(rows.map((row) => [row.fingerprint, row]))
+    return fingerprints.flatMap((fingerprint) => {
+      const row = byFingerprint.get(fingerprint)
+      if (row === undefined) return []
+      const issue: CandidateIssueState =
+        row.issue_state === null
+          ? { _tag: 'NotRequested' }
+          : row.issue_state === 'Published' && row.issue_number !== null
+            ? { _tag: 'Filed', number: row.issue_number }
+            : row.issue_state === 'Failed'
+              ? { _tag: 'Refused' }
+              : { _tag: 'Requested' }
+      // A blank title is stored as the claim by the scan parser, and as null by older rows.
+      const title = row.title?.trim() ?? ''
+      return [
+        { title: title === '' || title === row.claim.trim() ? null : title, result: readCandidateResult(row), issue },
+      ]
+    })
+  }
+
+  /**
    * Records the Candidates one run found, keeping only the ones never seen.
    *
    * The unique constraint on `(routine_id, fingerprint)` carries the rejection
@@ -19739,6 +20329,7 @@ export function openJournalStore(
             candidate.agent_selection_json === null
               ? undefined
               : (JSON.parse(candidate.agent_selection_json) as PinnedAgentSelection),
+            candidate.name as ClaimedRoutineRun['name'],
           ) !== false,
       )
       if (row === undefined) {
@@ -19884,9 +20475,9 @@ export function openJournalStore(
     insertRoutineReportCommand(command, at)
     database
       .prepare(
-        "UPDATE routine_report_commands SET body = ?, verdict_json = NULL, updated_at = ? WHERE id = ? AND state_tag = 'Pending'",
+        "UPDATE routine_report_commands SET body = ?, verdict_json = NULL, entry_json = ?, updated_at = ? WHERE id = ? AND state_tag = 'Pending'",
       )
-      .run(command.body, at, command.id)
+      .run(command.body, JSON.stringify(command.entry), at, command.id)
   }
 
   /**
@@ -20233,12 +20824,15 @@ export function openJournalStore(
       database
         .prepare(`
       INSERT INTO routine_report_commands (
-        id, routine_id, run_id, repository, routine_name, body, verdict_json, state_tag, created_at, updated_at
+        id, routine_id, run_id, repository, routine_name, body, verdict_json, entry_json, state_tag, created_at, updated_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
-      ON CONFLICT (run_id) DO UPDATE SET body = excluded.body, verdict_json = excluded.verdict_json, updated_at = excluded.updated_at
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
+      ON CONFLICT (run_id) DO UPDATE SET body = excluded.body, verdict_json = excluded.verdict_json,
+        entry_json = excluded.entry_json, updated_at = excluded.updated_at
       WHERE routine_report_commands.state_tag = 'Pending'
-        AND (routine_report_commands.body <> excluded.body OR routine_report_commands.verdict_json IS NOT excluded.verdict_json)
+        AND (routine_report_commands.body <> excluded.body
+          OR routine_report_commands.verdict_json IS NOT excluded.verdict_json
+          OR routine_report_commands.entry_json IS NOT excluded.entry_json)
     `)
         .run(
           command.id,
@@ -20248,6 +20842,7 @@ export function openJournalStore(
           command.routineName,
           command.body,
           command.verdict === null ? null : JSON.stringify(command.verdict),
+          JSON.stringify(command.entry),
           at,
           at,
         ).changes === 1
@@ -20328,7 +20923,9 @@ export function openJournalStore(
           routine_report_commands.routine_name,
           routine_report_commands.body,
           routine_report_commands.verdict_json,
+          routine_report_commands.entry_json,
           routine_report_commands.fence,
+          routine_runs.scheduled_for,
           routines.tracking_issue_number,
           repositories.policy_json
         FROM routine_report_commands
@@ -20353,8 +20950,10 @@ export function openJournalStore(
             repository: string
             routine_name: string
             verdict_json: string | null
+            entry_json: string | null
             body: string
             fence: number
+            scheduled_for: string
             tracking_issue_number: number | null
             policy_json: string
           }
@@ -20408,6 +21007,10 @@ export function openJournalStore(
       // below then carries them into the heading, the issue title derived
       // from it, and the proposal block the comment lists.
       const body = foldCandidatesIntoDailyHeading(content.body, candidates)
+      // Issues filed after staging are read here, so the run log names the
+      // issue that now owns each Candidate, new or known.
+      const entry = parseRunLogEntry(row.entry_json)
+      const reported = entry?._tag === 'Scanned' ? listReportedCandidates(row.routine_id, entry.fingerprints) : []
       database.exec('COMMIT')
       if (!claimed) return null
       return {
@@ -20419,8 +21022,11 @@ export function openJournalStore(
         verdict: content.verdict_json === null ? null : JSON.parse(content.verdict_json),
         repositoryMapping: JSON.parse(row.policy_json) as RepositoryMapping,
         body,
+        scheduledFor: row.scheduled_for,
+        entry,
         trackingIssueNumber: row.tracking_issue_number,
         candidates,
+        reported,
         fence,
         workerId,
       }
@@ -20549,7 +21155,9 @@ export function openJournalStore(
     ...agentTurnStore,
     ...paybackStore,
     ...trialStore,
+    ...routineYieldStore,
     ...implicitSignalStore,
+    ...timelineStore,
     ...reviewProofStore,
     ...loggedFindingStore,
     approveIssue,
@@ -20610,6 +21218,7 @@ export function openJournalStore(
     listRunningTaskItems,
     listQueuedReviewStatuses,
     priorReviewHistory,
+    repairSource,
     recordReviewApprovalLabelIntent,
     getReviewApprovalLabelIntent,
     clearReviewApprovalLabelIntent,
@@ -20704,6 +21313,7 @@ export function openJournalStore(
     renewProviderStart,
     recordProviderFailure,
     recordProviderSuccess,
+    closeStaleUsageLimitCircuits,
     listProviderCircuits,
     getWorkerSession,
     heartbeatPublication,
@@ -20720,6 +21330,7 @@ export function openJournalStore(
     hasCurrentReviewAuthority,
     getAutoMergeContext,
     storedReviewForHead,
+    latestReviewOfEarlierHead,
     recordAgentFeedback,
     needsAttentionTask,
     requestRestart,
@@ -20747,6 +21358,19 @@ export function openJournalStore(
     recordObservation,
     recordPollObservation,
     recordIncident,
+    retainPrivateDetails: (details) => {
+      const insert = database.prepare('INSERT OR IGNORE INTO private_details (kind, entry) VALUES (?, ?)')
+      for (const path of details.paths) insert.run('Path', path)
+      for (const host of details.hosts) insert.run('Link', host)
+      const rows = database.prepare('SELECT kind, entry FROM private_details ORDER BY entry').all() as Array<{
+        kind: 'Path' | 'Link'
+        entry: string
+      }>
+      return {
+        paths: rows.filter((row) => row.kind === 'Path').map((row) => row.entry),
+        hosts: rows.filter((row) => row.kind === 'Link').map((row) => row.entry),
+      }
+    },
     resolveIncident,
     resolveIncidents,
     resolveRunnerLostIncident,

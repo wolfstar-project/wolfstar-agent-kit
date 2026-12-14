@@ -8,7 +8,7 @@ import { AUTOMATED_ISSUE_TRIAGE_MARKER } from '../src/issue-triage-comment.ts'
 import { err, ok } from '../src/result.ts'
 import { AUTOMATED_REVIEW_MARKER, automatedDisclosure } from '../src/review-comment.ts'
 import { isRoutineTrackingIssue, trackingIssueBody } from '../src/routine-report-controller.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 const account: GitHubAccount = {
   login: 'im-brundlefly',
@@ -83,16 +83,32 @@ it('rechecks identity after a rejected credential is invalidated', async () => {
 })
 
 it('changes automated attribution while preserving evidence, markers, and commands', () => {
-  const disclosure = automatedDisclosure({
-    kind: 'triage',
-    disclaimer: "It is not Wolfstar's personal assessment or commitment.",
-  })
+  const disclosure = automatedDisclosure({ kind: 'triage', disclaimer: "not Wolfstar's commitment" })
   const evidence = `<!-- wolfstar-agent-kit:issue-triage -->\nWolfstar Agent Kit owns this code.\n\`\`\`text\n${disclosure}\n\`\`\`\n`
   const result = githubAccountBody(evidence + disclosure, account)
   expect(result).toBe(
-    `${evidence}> [Brundlefly](https://github.com/wolfstar-project/brundlefly) posted this automated triage. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source).`,
+    `${evidence}<sub>[Brundlefly](https://github.com/wolfstar-project/brundlefly) automated triage · [AI policy](https://redstar071.dev/blog/ai-in-open-source)</sub>`,
   )
   expect(githubAccountBody(evidence + disclosure)).toBe(evidence + disclosure)
+})
+
+it('still changes the quoted disclosure that a stored comment carries', () => {
+  // Frozen: the disclosure every comment carried before the Status line footer.
+  const stored =
+    "> [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated triage. It is not Wolfstar's personal assessment or commitment. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source)."
+  expect(githubAccountBody(stored, account)).toBe(
+    '> [Brundlefly](https://github.com/wolfstar-project/brundlefly) posted this automated triage. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source).',
+  )
+})
+
+it('names the account in a run log entry footer', () => {
+  const footer =
+    '<sub>[Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated Routine report, not Wolfstar. [AI policy](https://redstar071.dev/blog/ai-in-open-source).</sub>'
+  const quoted = `\`\`\`text\n${footer}\n\`\`\``
+
+  expect(githubAccountBody(`### ⚪ ci-review · Nov 22, 23:00 UTC\n\n${quoted}\n\n${footer}`, account)).toBe(
+    `### ⚪ ci-review · Nov 22, 23:00 UTC\n\n${quoted}\n\n<sub>[Brundlefly](https://github.com/wolfstar-project/brundlefly) posted this automated Routine report. [AI policy](https://redstar071.dev/blog/ai-in-open-source).</sub>`,
+  )
 })
 
 it('recognises both original and branded Routine logs for the configured repository', () => {
@@ -127,6 +143,7 @@ it('creates an account-owned issue comment after migration and updates it on the
     return { data: comment }
   })
   const source = createGitHubAgentSource({
+    publicText: testPublicText,
     actorLogin: () => account.login,
     ownAppId: 123,
     tokens: {
@@ -169,6 +186,7 @@ it('creates an account-owned issue comment after migration and updates it on the
 it('uses the account attribution for inline review findings', async () => {
   const createReviewComment = vi.fn(async () => ({ data: { id: 3 } }))
   const source = createGitHubAgentSource({
+    publicText: testPublicText,
     actorLogin: () => account.login,
     ownAppId: 123,
     tokens: {
@@ -204,6 +222,7 @@ it('refuses owner credentials when a dedicated account edits a legacy review', a
   }
   const updateComment = vi.fn(async () => undefined)
   const source = createGitHubAgentSource({
+    publicText: testPublicText,
     actorLogin: () => account.login,
     ownAppId: 123,
     tokens: {

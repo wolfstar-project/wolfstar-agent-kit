@@ -51,6 +51,22 @@ export function weeklyCodexCapacity(result: unknown): ProviderCapacity {
   if (typeof weekly.usedPercent !== 'number' || typeof weekly.resetsAt !== 'number')
     return { _tag: 'Unavailable', reason: 'Codex reported an unreadable seven-day window.' }
 
+  // A shorter window can run out while the week has room, and Codex can refuse
+  // usage outright. Either is a full reading until its window resets, so it
+  // stops starts and is never mistaken for a failed read or for spare usage.
+  const exhausted = windows.filter(
+    (candidate) =>
+      typeof candidate.usedPercent === 'number' &&
+      candidate.usedPercent >= 100 &&
+      typeof candidate.resetsAt === 'number',
+  )
+  if (exhausted.length > 0 || record.ordinaryUsageAllowed === false) {
+    const resets = (exhausted.length > 0 ? exhausted : windows)
+      .map((candidate) => candidate.resetsAt)
+      .filter((value): value is number => typeof value === 'number')
+    return { _tag: 'Available', usedPercent: 100, resetsAt: new Date(Math.min(...resets) * 1_000).toISOString() }
+  }
+
   return {
     _tag: 'Available',
     usedPercent: Math.max(0, Math.min(100, weekly.usedPercent)),
@@ -73,7 +89,7 @@ export interface CodexCapacityOptions {
  * remaining capacity.
  */
 export async function readCodexCapacity(options: CodexCapacityOptions = {}): Promise<ProviderCapacity> {
-  const timeoutMilliseconds = options.timeoutMilliseconds ?? 10_000
+  const timeoutMilliseconds = options.timeoutMilliseconds ?? 30_000
   const child =
     options.spawnCodex?.() ??
     (spawn(options.binaryPath ?? 'codex', ['app-server'], {
@@ -236,7 +252,7 @@ export async function readZaiCapacity(options: ZaiCapacityOptions = {}): Promise
   if (apiKey === null) return { _tag: 'Unpublished' }
 
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMilliseconds ?? 10_000)
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMilliseconds ?? 30_000)
   timeout.unref()
   try {
     const body =
@@ -272,6 +288,13 @@ export interface ProviderCapacitySource {
 
 export interface ProviderCapacitySourceOptions {
   intervalMilliseconds?: number
+  /** First retry after a failed read. Each further failure doubles it, up to the interval. */
+  retryMilliseconds?: number
+  /** How long a good reading still decides after later reads fail. */
+  staleMilliseconds?: number
+  now?: () => number
+  /** A fresh reading allows usage. Kept readings never count, because they prove nothing new. */
+  onUsageAllowed?: (provider: 'codex', readAt: number) => void
   onError: (error: unknown) => void
   readClaude?: () => Promise<ProviderCapacity>
   readCodex?: () => Promise<ProviderCapacity>
@@ -303,10 +326,17 @@ export function readOpencodeGoCapacity(configPath = OPENCODE_CONFIG_PATH): Provi
  * it. The refresh runs on its own interval and every turn reads the last
  * answer. A window moves over hours, so a reading minutes old still decides
  * correctly.
+ *
+ * A read can time out while the host is busy, as it is right after a restart.
+ * One failed read must not stop the fleet, so a good reading keeps deciding
+ * for up to an hour, and a failed read retries in seconds, not minutes.
  */
 export function createProviderCapacitySource(options: ProviderCapacitySourceOptions): ProviderCapacitySource {
   const intervalMilliseconds = options.intervalMilliseconds ?? 5 * 60_000
   const readClaude = options.readClaude ?? (() => Promise.resolve({ _tag: 'Unpublished' }))
+  const retryMilliseconds = options.retryMilliseconds ?? 30_000
+  const staleMilliseconds = options.staleMilliseconds ?? 60 * 60_000
+  const now = options.now ?? Date.now
   const readCodex = options.readCodex ?? (() => readCodexCapacity())
   const readOpencode = options.readOpencode ?? (() => readZaiCapacity())
   let claude: ProviderCapacity = { _tag: 'Unpublished' }
@@ -317,10 +347,29 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
   let timer: NodeJS.Timeout | undefined
   let stopped = true
   let active: Promise<void> = Promise.resolve()
+  let failures = 0
+  const lastGood = new Map<'codex' | 'opencode', { capacity: ProviderCapacity; at: number }>()
+
+  /** The reading that decides now, and whether this read failed. */
+  const settle = (
+    provider: 'codex' | 'opencode',
+    next: ProviderCapacity,
+  ): { capacity: ProviderCapacity; failed: boolean } => {
+    if (next._tag !== 'Unavailable') {
+      lastGood.set(provider, { capacity: next, at: now() })
+      return { capacity: next, failed: false }
+    }
+    const previous = lastGood.get(provider)
+    const fresh = previous !== undefined && now() - previous.at <= staleMilliseconds
+    return { capacity: fresh ? previous.capacity : next, failed: true }
+  }
 
   const refresh = (): Promise<void> => {
     active = active
       .then(async () => {
+        // A reading speaks for the moment it started. A limit hit during a slow
+        // read is newer than the reading, so the reading must not end it.
+        const readAt = now()
         // One failing provider must not stop the other being read, or a Codex
         // outage would make opencode look exhausted and stop the fleet.
         const [nextClaude, nextCodex, nextOpencode, nextGo] = await Promise.all([
@@ -338,17 +387,25 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
           ),
         ])
         claude = nextClaude
-        codex = nextCodex
-        opencode = nextOpencode
+        const settledCodex = settle('codex', nextCodex)
+        const settledOpencode = settle('opencode', nextOpencode)
+        codex = settledCodex.capacity
+        opencode = settledOpencode.capacity
         go = nextGo
+        failures = settledCodex.failed || settledOpencode.failed ? failures + 1 : 0
+        if (nextCodex._tag === 'Available' && nextCodex.usedPercent < 100) options.onUsageAllowed?.('codex', readAt)
       })
       .catch(options.onError)
     return active
   }
 
+  /** The interval after a clean read. After a failed read, 30s doubling up to the interval. */
+  const delay = (): number =>
+    failures === 0 ? intervalMilliseconds : Math.min(intervalMilliseconds, retryMilliseconds * 2 ** (failures - 1))
+
   const schedule = (): void => {
     if (stopped) return
-    timer = setTimeout(() => void refresh().finally(schedule), intervalMilliseconds)
+    timer = setTimeout(() => void refresh().finally(schedule), delay())
     timer.unref()
   }
 

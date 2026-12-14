@@ -8,6 +8,7 @@ import type {
   Routine,
 } from '../src/types.ts'
 import { describe, expect, it } from 'vitest'
+import { queueAttention } from '../dashboard/app/utils/attention.ts'
 import {
   activeAgentActivity,
   activeEntries,
@@ -537,26 +538,50 @@ describe('queueRecommendation', () => {
     })
   })
 
-  it.each(['ReviewRequired', 'NotRequired'] as const)(
-    'opens a conflicting pull request with %s without granting approval',
-    (approval) => {
-      const item = {
-        ...pullRequestItem({ repository: blocked.repository, number: blocked.number, mergeState: 'conflicting' }),
-        revisionId: blocked.revisionId,
-        observedAt: blocked.updatedAt,
-        dismissed: false,
-        approval: { _tag: approval },
-      }
-      expect(queueRecommendation(blocked, dashboardSnapshot({ items: [item] }))).toMatchObject(
-        approval === 'ReviewRequired'
-          ? { _tag: 'OpenGitHub', label: 'Approve on GitHub', url: blocked.subjectUrl }
-          : { _tag: 'Inspect', label: 'View access steps' },
-      )
+  describe('a merge conflict the Service cannot resolve', () => {
+    const conflictItem = (approval: 'ReviewRequired' | 'NotRequired', revisionId = blocked.revisionId) => ({
+      ...pullRequestItem({ repository: blocked.repository, number: blocked.number, mergeState: 'conflicting' }),
+      revisionId,
+      observedAt: blocked.updatedAt,
+      dismissed: false,
+      approval: { _tag: approval },
+    })
+    const stopped = (reason: string) =>
+      queueEntry({ state: { _tag: 'ActionRequired', reason, work: 'conflict_resolution' } })
+
+    it.each([
+      'Conflicts resolved, preserving gscdump 7.19.0. Merge main into feat/bing-data-totals by hand.',
+      'Branch feat-funnel-steps does not start with feat/. Merge main into it by hand. Use a writable prefix for the next branch.',
+      'The controller resolved this conflict 3 times in one day and the pull request conflicts again. Rebase it by hand.',
+    ])('shows the Service step verbatim and never asks to check access: %s', (reason) => {
+      const snapshot = dashboardSnapshot({ items: [conflictItem('NotRequired')] })
+      const attention = queueAttention(stopped(reason), snapshot)
+      const recommendation = queueRecommendation(stopped(reason), snapshot)
+
+      expect(attention).toMatchObject({ owner: 'You', blocker: 'Merge conflict', instructions: reason })
+      expect(recommendation).toMatchObject({ _tag: 'Inspect', label: 'View conflict steps', instructions: reason })
+      expect(JSON.stringify([attention, recommendation])).not.toMatch(/access|permission/i)
+    })
+
+    it('asks for Approval on GitHub when the contributor commit is unapproved', () => {
       expect(
-        queueRecommendation(blocked, dashboardSnapshot({ items: [{ ...item, revisionId: 'old' }] })),
-      ).toMatchObject({ _tag: 'Inspect', label: 'View blocker' })
-    },
-  )
+        queueRecommendation(stopped('Approval first.'), dashboardSnapshot({ items: [conflictItem('ReviewRequired')] })),
+      ).toMatchObject({ _tag: 'OpenGitHub', label: 'Approve on GitHub', url: blocked.subjectUrl })
+    })
+
+    it('keeps the conflict card when the snapshot has no current item', () => {
+      expect(
+        queueRecommendation(stopped('A step.'), dashboardSnapshot({ items: [conflictItem('ReviewRequired', 'old')] })),
+      ).toMatchObject({ _tag: 'Inspect', label: 'View conflict steps' })
+    })
+
+    it('does not call another stop on a conflicting pull request a merge conflict', () => {
+      expect(queueRecommendation(blocked, dashboardSnapshot({ items: [conflictItem('NotRequired')] }))).toMatchObject({
+        _tag: 'Inspect',
+        label: 'View blocker',
+      })
+    })
+  })
 
   it('recommends Dismiss only from a current open Dismissal finding', () => {
     const review = reviewAgent({
@@ -1287,40 +1312,42 @@ describe('system pane', () => {
 
 describe('routineReportPending', () => {
   it('stays quiet once the report is published, even with writes off', () => {
-    expect(routineReportPending(routineRun(), false, true)).toBe(false)
-    expect(
-      routineReportPending(
-        routineRun({ state: { _tag: 'Skipped', reason: 'Outside the catch-up window.' } }),
-        false,
-        true,
-      ),
-    ).toBe(false)
+    expect(routineReportPending(routineRun({ reportState: 'Published' }), false)).toBe(false)
   })
 
   it('reports a finished run whose report never published while writes are off', () => {
-    expect(routineReportPending(routineRun(), false, false)).toBe(true)
+    expect(routineReportPending(routineRun({ reportState: 'Pending' }), false)).toBe(true)
     expect(
       routineReportPending(
-        routineRun({ state: { _tag: 'Skipped', reason: 'Outside the catch-up window.' } }),
-        false,
+        routineRun({ state: { _tag: 'Failed', reason: 'Sentry timed out.' }, reportState: 'Pending' }),
         false,
       ),
     ).toBe(true)
   })
 
   it('stays quiet while writes are on, because the controller can still claim the report', () => {
-    expect(routineReportPending(routineRun(), true, false)).toBe(false)
+    expect(routineReportPending(routineRun({ reportState: 'Pending' }), true)).toBe(false)
   })
 
-  it('never reports a run that produces no report', () => {
+  it('never reports a run that staged no report', () => {
     expect(
-      routineReportPending(routineRun({ state: { _tag: 'Failed', reason: 'Sentry timed out.' } }), false, false),
+      routineReportPending(routineRun({ state: { _tag: 'Skipped', reason: 'Outside the catch-up window.' } }), false),
     ).toBe(false)
-    expect(routineReportPending(routineRun({ state: { _tag: 'Queued' } }), false, false)).toBe(false)
+    expect(routineReportPending(routineRun(), false)).toBe(false)
+  })
+
+  it('never offers writes for a report that used up its attempts, because enabling writes cannot send it', () => {
+    expect(routineReportPending(routineRun({ reportState: 'Failed' }), false)).toBe(false)
+  })
+
+  it('waits for a retrying run to settle', () => {
+    expect(routineReportPending(routineRun({ state: { _tag: 'Queued' }, reportState: 'Pending' }), false)).toBe(false)
     expect(
       routineReportPending(
-        routineRun({ state: { _tag: 'Running', workerId: 'worker-1', leaseExpiresAt: '2026-08-28T22:00:00.000Z' } }),
-        false,
+        routineRun({
+          state: { _tag: 'Running', workerId: 'worker-1', leaseExpiresAt: '2026-08-28T22:00:00.000Z' },
+          reportState: 'Pending',
+        }),
         false,
       ),
     ).toBe(false)

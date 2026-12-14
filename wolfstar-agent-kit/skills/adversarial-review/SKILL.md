@@ -116,8 +116,10 @@ Record every evidence-backed finding. Never cap the finding count.
 
 Give each finding an impact score, stable identity, exact location, and proof.
 Give every finding a proposed next action. Only findings above 80 receive `Repair` or `Dismissal` resolution.
-Describe findings at 80 or below as optional follow-ups. Show their proposed next action beside the finding.
+Write each title, proof, and next action to the [comment voice](../../references/comment-voice.md#finding) Finding rules.
+Findings at 80 or below are optional follow-ups. Show their proposed next action beside the finding.
 They never block Review or start automatic Repair.
+The status comment adds the optional follow-up label, so never start a next action with it.
 
 Decide the pull request premise once before classifying findings.
 
@@ -139,6 +141,10 @@ If no actionable findings remain, record completion. If fixes are unsafe, record
 If the pull request closes unmerged, stop Review.
 
 When the premise is sound and findings above 80 remain, queue one fresh Repair Agent with those exact findings. Never reuse the Review session.
+
+For automatic Repair on an open pull request, the Service shows Repair status on each inline finding comment.
+When a later Review clears the finding, the Service links the Repair commit in that comment, then resolves the thread.
+If the Review still reports the finding, keep the thread open.
 
 For an outside contributor, use the existing Approval. A new external Revision invalidates Approval. The exact controller repair commit continues the workflow.
 
@@ -170,7 +176,8 @@ Never blame a pull request for a confirmed baseline failure. For a maintained or
 
 ### 8. Freeze the outcome
 
-Return only the premise, scored findings, and confidence. The controller applies the exact `READY`, `PENDING`, or `BLOCKED` gates from the review contract.
+Return only the premise, scored findings, confidence, `checked`, and `notChecked`. The [review contract](references/review-contract.md#review-run-fields) defines the last two.
+The controller applies the exact `READY`, `PENDING`, or `BLOCKED` gates from the review contract.
 
 Refetch the PR immediately before posting. If the head SHA changed, restart the review.
 

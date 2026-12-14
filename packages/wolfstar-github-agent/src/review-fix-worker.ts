@@ -25,7 +25,7 @@ import { agentPhase } from './agent-progress.ts'
 import { runParsedAgentTurn } from './agent-turn.ts'
 import { mediaEvidenceLines, snapshotMedia } from './github-media.ts'
 import { repairRoundHistory } from './repair-rounds.ts'
-import { canRepairBaseline, canRepairPullRequestHead } from './repository-policy.ts'
+import { canRepairBaseline, canRepairPullRequestHead, canRepairSelectedFindingOnHead } from './repository-policy.ts'
 import { err, ok } from './result.ts'
 import { cleanLine } from './text.ts'
 import { collectRepairGitHubEvidence } from './worker-github-evidence.ts'
@@ -64,6 +64,7 @@ export interface ReviewFixWorkerOptions {
     Partial<Pick<GitHubAgentSource, 'getFailedJobContext'>>
   now: () => Date
   onProgressPublishFailure?: (task: ClaimedReviewFixTask, reason: string) => void
+  syncFindingThreads?: (task: ClaimedReviewFixTask, signal: AbortSignal) => Promise<void>
   runtime: AgentRuntimeSource
   status: Pick<ReviewStatusController, 'publishRepair'>
   store: Pick<
@@ -167,7 +168,11 @@ Head SHA: ${task.pullRequest.headSha}
 Owner request:
 ${JSON.stringify(task.request)}`
   }
-  return `Repair the exact material Review findings for ${task.repository}#${task.pullRequestNumber}.
+  const instruction =
+    task.pickup === undefined
+      ? 'Repair the exact material Review findings'
+      : 'Verify and fix the selected Review finding'
+  return `${instruction} for ${task.repository}#${task.pullRequestNumber}.
 
 Work as a fresh local Agent session inside this prepared Git worktree.
 ${instructionFilesLine(input.instructionFiles)}
@@ -233,7 +238,11 @@ export function createReviewFixWorker(options: ReviewFixWorkerOptions): ReviewFi
           at: options.now().toISOString(),
         })
         if (!saved) return err('This Agent is no longer assigned to the current pull request.')
-        if (task.pullRequest.state === 'closed' && task.pullRequest.mergedAt !== null) return ok(undefined)
+        if (
+          task.pickup?.target === 'head' ||
+          (task.pullRequest.state === 'closed' && task.pullRequest.mergedAt !== null)
+        )
+          return ok(undefined)
         const published = await options.status.publishRepair(task, signal)
         if (published._tag === 'Err' && !signal.aborted) options.onProgressPublishFailure?.(task, published.error)
         return ok(undefined)
@@ -267,10 +276,12 @@ export function createReviewFixWorker(options: ReviewFixWorkerOptions): ReviewFi
       }
       if (
         (current.state !== 'open' && !merged) ||
-        (task.pickup !== undefined && !merged) ||
+        (task.pickup !== undefined &&
+          (task.pickup.target === 'head' ? !canRepairSelectedFindingOnHead(validated.value, current) : !merged)) ||
         current.draft ||
         (!merged && current.mergeState !== 'clean') ||
         current.headSha !== task.pullRequest.headSha ||
+        (!merged && current.baseRef !== task.pullRequest.baseRef) ||
         (merged ? !canRepairBaseline(validated.value) : !canRepairPullRequestHead(validated.value, current))
       ) {
         return ok({
@@ -303,6 +314,8 @@ export function createReviewFixWorker(options: ReviewFixWorkerOptions): ReviewFi
       if (prepared._tag === 'Err') return prepared
       const ready = await progress(agentPhase('WorktreeReady', 'Repair worktree ready'))
       if (ready._tag === 'Err') return ready
+      if (!merged && task.pickup === undefined && task.request === undefined)
+        await options.syncFindingThreads?.(task, signal)
       const instructionFiles = await listInstructionFiles(prepared.value.path)
       // The slug comes from the primary checkout, never from this worktree.
       const memory =
@@ -352,6 +365,13 @@ export function createReviewFixWorker(options: ReviewFixWorkerOptions): ReviewFi
             _tag: 'ActionRequired',
             reason: turn.value.value.summary,
             evidence: JSON.stringify(task.request),
+            usage: turn.value.usage,
+          })
+        if (task.pickup?.target === 'head')
+          return ok({
+            _tag: 'ActionRequired',
+            reason: turn.value.value.summary,
+            evidence: JSON.stringify({ findings, checks: turn.value.value.checks }),
             usage: turn.value.usage,
           })
         if (merged)
@@ -425,7 +445,9 @@ export function createReviewFixWorker(options: ReviewFixWorkerOptions): ReviewFi
           ? frozen.value.pullRequest.mergedAt === null ||
             frozen.value.pullRequest.headSha !== current.headSha ||
             frozen.value.pullRequest.baseSha !== prepared.value.baseSha
-          : frozen.value.pullRequest.state !== 'open' || frozen.value.pullRequest.headSha !== prepared.value.headSha
+          : frozen.value.pullRequest.state !== 'open' ||
+            frozen.value.pullRequest.headSha !== prepared.value.headSha ||
+            frozen.value.pullRequest.baseRef !== current.baseRef
       ) {
         return err('The pull request changed before the controller committed the Repair.')
       }

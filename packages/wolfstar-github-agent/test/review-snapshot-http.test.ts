@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { ok } from '../src/result.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -56,6 +56,7 @@ function setup() {
     )
   })
   const source = createGitHubAgentSource({
+    publicText: testPublicText,
     actorLogin: () => 'wolfstar-github-agent[bot]',
     ownAppId: 98114,
     tokens: { getToken: async () => ok({ token: 'fixture', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => {} },

@@ -13,6 +13,7 @@ import type {
   PullRequestReviewSnapshot,
   RequiredChecks,
 } from './github-agent-source.ts'
+import type { ChangedLinesReader } from './github-changed-lines.ts'
 import type { GitHubMediaSource } from './github-media.ts'
 import type { IssueTriageCommentController } from './issue-triage-comment-controller.ts'
 import type { IssueTriageResult } from './issue-triage.ts'
@@ -22,11 +23,12 @@ import type { PullRequestCommand } from './repository-policy.ts'
 import type { Result } from './result.ts'
 import type { ReviewReasoningEffort, ReviewReasoningEffortPolicy } from './review-effort.ts'
 import type { ReviewStatusController } from './review-status-controller.ts'
-import type { JournalStore, QueuedReviewHistory } from './store.ts'
+import type { JournalStore, QueuedReviewHistory, RepairSource } from './store.ts'
 import type {
   ClaimedAdversarialReviewTask,
   ClaimedAgentTask,
   ClaimedIssueTriageTask,
+  CodexReasoningEffort,
   GitHubIssueItem,
   GitHubPullRequestItem,
   MergeRiskRecord,
@@ -39,7 +41,7 @@ import type {
   ReviewRun,
 } from './types.ts'
 import type { RoutineGitHubEvidenceSource } from './worker-github-evidence.ts'
-import type { AgentWorkspaceManager } from './worktree.ts'
+import type { AgentWorkspaceManager, PreparedWorkerWorkspace } from './worktree.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { findRepositoryMemory, GITHUB_MEDIA_LINES, repositoryMemoryLine, TOOLCHAIN_LINES } from './agent-context.ts'
 import { reviewVerdictLabel } from './agent-label.ts'
@@ -47,12 +49,13 @@ import { agentProfile } from './agent-profile.ts'
 import { agentPhase } from './agent-progress.ts'
 import { runParsedAgentTurn } from './agent-turn.ts'
 import { APPROVAL_LABELS } from './approval-labels.ts'
-import { REVIEW_REPAIR_REFUSALS } from './failure.ts'
+import { classifyFailure, REVIEW_REPAIR_REFUSALS } from './failure.ts'
+import { withFindingScopes } from './finding-scope.ts'
 import { githubAccountInstructions } from './github-account.ts'
 import { currentGitHubChecks } from './github-agent-source.ts'
 import { mediaEvidenceLines, snapshotMedia } from './github-media.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
-import { combineMergeRisk, describeMergeRisk, mergeRiskFloor } from './merge-risk.ts'
+import { combineMergeRisk, mergeRiskFloor } from './merge-risk.ts'
 import { queuedReviewHistoryLine } from './queue-position-sweep.ts'
 import { repairRoundLabel } from './repair-rounds.ts'
 import { acceptedPullRequestCommands, canRepairBaseline, canRepairPullRequestHead } from './repository-policy.ts'
@@ -60,19 +63,29 @@ import { err, ok } from './result.ts'
 import {
   AUTOMATED_REVIEW_MARKER,
   automatedDisclosure,
-  pullRequestCommandFooter,
-  reviewFindingCodeLink,
-  reviewFindingFollowUp,
+  commitLink,
+  findingNextAction,
+  fixedRows,
+  followUpBudget,
+  followUpSection,
+  issueRows,
+  plural,
+  statusLine,
 } from './review-comment.ts'
 import {
   applyReviewReasoningEffortBand,
   DEFAULT_REVIEW_REASONING_EFFORT_POLICY,
   reviewReasoningEffortBand,
 } from './review-effort.ts'
-import { cleanLine, cleanText, updatedAtLabel } from './text.ts'
+import { carriedCoverage, decideReviewReuse } from './review-reuse.ts'
+import { cleanLine, cleanText } from './text.ts'
 import { issueGitHubOwnershipLines } from './worker-github-evidence.ts'
 
 interface ReviewResponse {
+  /** What the Review exercised, as one clause. The canonical comment reads `Checked …`. */
+  checked: string
+  /** The largest part the Review did not exercise, or null when it skipped nothing. */
+  notChecked: string | null
   confidence: number
   findings: Array<{
     identity: string
@@ -143,6 +156,13 @@ export interface ItemAgentOptions {
 export interface ReviewWorkerOptions extends Omit<ItemAgentOptions, 'workspaces'> {
   /** Logins whose pull request comments count as commands: `github.allowed_owners`. Absent offers no command. */
   allowedAuthors?: readonly string[]
+  /**
+   * Reads the head lines the reviewed diff adds, so each follow-up knows its Finding scope.
+   *
+   * Absent leaves every scope unknown, which is how a test runs. An unknown
+   * scope routes a follow-up to an issue and never to Repair on the head.
+   */
+  changedLines?: ChangedLinesReader
   preflightRepair: (repository: string, signal: AbortSignal) => Promise<Result<void, string>>
   store: Pick<
     JournalStore,
@@ -165,8 +185,15 @@ export interface ReviewWorkerOptions extends Omit<ItemAgentOptions, 'workspaces'
     | 'supersedeReviewRun'
     | 'updateAgentProgress'
     | 'priorReviewHistory'
+    | 'repairSource'
+    | 'latestReviewOfEarlierHead'
   >
-  workspaces: Pick<AgentWorkspaceManager, 'prepareIssue' | 'prepareReview' | 'verifyReview'>
+  /**
+   * `readHeadAdvance` lets a clean base merge carry the Review of an earlier
+   * head. Absent reviews every head afresh, which is how most tests run.
+   */
+  workspaces: Pick<AgentWorkspaceManager, 'prepareIssue' | 'prepareReview' | 'verifyReview'> &
+    Partial<Pick<AgentWorkspaceManager, 'readHeadAdvance'>>
 }
 
 const reviewPolicy = `Review the prepared Git worktree using only controller Review tools and supplied context.
@@ -212,19 +239,26 @@ Return one evidence-based finding for every material consequence of a wrong prem
 Return every material defect.
 Score each finding's impact from 0 to 100 if the pull request merges unfixed. Weigh user harm, likelihood, blast radius, and reversibility.
 An impact of 81 to 100 calls for Repair or Dismissal. An impact of 0 to 80 is logged without Repair.
-For a Logged finding, return its proposed improvement in nextAction as an optional follow-up.
-Optional follow-ups never block Review or start automatic Repair.
+A Logged finding never blocks Review or starts automatic Repair.
 Use 81 to 90 for common broken paths or wrong results without a practical workaround.
 Use 91 to 100 for credible data loss, security bypass, or broad outage.
 Use 0 to 80 for limited, recoverable defects.
 Score independently of the effort to fix it. Do not inflate a score to trigger Repair.
 Each finding needs impact, stable identity, exact path and line, proof, summary, and next action. Every field is required, including summary.
-Example finding: {"identity":"buffered-byte-loss","impact":92,"path":"src/parser.ts","line":42,"proof":"A split UTF-8 sequence loses its first byte.","regressionTest":"Split one sequence across two chunks and assert the original string.","summary":"The parser drops data.","nextAction":"Keep the buffered bytes."}
+Write the summary as the consequence, in 10 words or fewer, in the present tense. A reader decides from the title alone whether to open the finding.
+Write the proof as the condition, then the effect, in one to three sentences. Name the input that triggers it. Use no hedge such as "might" without a stated condition.
+Write nextAction as one imperative sentence that starts with the verb. Never prefix it with "Optional follow-up" or "As an optional follow-up"; the comment adds the label.
+Never restate CI status, check counts, merge conflicts, or review approvals in any field. GitHub's merge box already shows them.
+Never describe your own process, such as "I reviewed" or "I ran". State the result.
+Example finding: {"identity":"buffered-byte-loss","impact":92,"path":"src/parser.ts","line":42,"proof":"When a UTF-8 sequence spans two chunks, the parser loses its first byte. That corrupts the decoded text.","regressionTest":"Split one sequence across two chunks and assert the original string.","summary":"Split UTF-8 sequences lose their first byte","nextAction":"Keep the buffered bytes until the next chunk arrives."}
 Keep the identity stable across line changes.
 For a sound premise, describe one test that fails before Repair and passes after it.
 Return null for regressionTest only when no test can cover the finding, such as a stale comment or documentation.
 For a wrong premise, return null for every regressionTest. The controller will recommend Dismissal.
 Return confidence as an integer from 0 to 100 when every gate you report passes.
+Return checked: one clause that names what this Review exercised. Name inputs, cases, or files. Example: "Timeline reads against overlapping, dense and daylight-saving windows".
+Return notChecked: one clause that names the largest gap, such as "the dashboard in a browser". Return null only when nothing was skipped.
+Never write "looks good", "LGTM", or a score explanation in either field.
 
 Also return mergeRisk: what a wrong merge of this pull request would cost, if nobody read it first.
 This routes the merge only. A person still reads every pull request this does not contain, and Review runs whatever you answer.
@@ -285,7 +319,10 @@ Choose exactly one route:
 - WAIT_TO_IMPLEMENT: duplicate or active work, an unresolved dependency, a platform limit, or poor benefit against maintenance cost makes work premature.
 Difficulty alone never means WAIT_TO_IMPLEMENT. Use READY_TO_SPEC for worthwhile complex work.
 For NEEDS_INFO, make nextAction the smallest concrete questions that unblock triage.
+For NEEDS_INFO, also return ask: the exact items that are missing, one noun phrase each, such as "The ogImage config block". Return [] for every other route.
 For every other route, make nextAction the exact next Agent or human action.
+Write summary to the person who opened the issue, in two sentences or fewer. Write nextAction to the implementing Agent; the comment folds it.
+Never restate CI status or merge state. Never describe your own process; state the result.
 Estimate difficulty and impact from 1 to 5.
 List relatedIssues: open issues in this repository that share a cause and need one fix. Check related open issues once, within the repository's investigation scope.
 Sharing a file alone does not mean issues need one fix. Return an empty array when none are known.
@@ -384,8 +421,10 @@ export function reviewFindingFingerprint(identity: string): string {
 const reviewSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['premise', 'findings', 'confidence', 'mergeRisk'],
+  required: ['premise', 'findings', 'confidence', 'mergeRisk', 'checked', 'notChecked'],
   properties: {
+    checked: { type: 'string' },
+    notChecked: { type: ['string', 'null'] },
     premise: {
       type: 'object',
       additionalProperties: false,
@@ -440,6 +479,7 @@ const issueTriageSchema = {
     'relatedIssues',
     'duplicateIssue',
     'relatedPullRequests',
+    'ask',
   ],
   properties: {
     _tag: { type: 'string', enum: ['READY_TO_IMPLEMENT', 'READY_TO_SPEC', 'NEEDS_INFO', 'WAIT_TO_IMPLEMENT'] },
@@ -466,6 +506,7 @@ const issueTriageSchema = {
         properties: { number: { type: 'integer', minimum: 1 }, reason: { type: 'string' } },
       },
     },
+    ask: { type: 'array', maxItems: 8, items: { type: 'string' } },
   },
 }
 
@@ -540,6 +581,42 @@ async function reviewChangedFiles(
   if (recorded !== null && recorded.headSha === task.pullRequest.headSha && recorded.files !== null)
     return ok(recorded.files)
   return options.github.listPullRequestFiles(task.repositoryMapping, task.pullRequestNumber, signal)
+}
+
+/**
+ * Stores each follow-up's Finding scope, read from the exact diff the Review covered.
+ *
+ * A Review with no Logged finding reads nothing. A failed read keeps every
+ * scope unknown, so a tick files an issue instead of Repair on the head. It
+ * records an Incident, because an unknown scope looks like an old run and
+ * would otherwise switch Repair before merge off unseen.
+ */
+async function scopeFollowUps(
+  options: ReviewWorkerOptions,
+  task: ClaimedAdversarialReviewTask,
+  findings: ReviewFinding[],
+  signal: AbortSignal,
+): Promise<ReviewFinding[]> {
+  if (options.changedLines === undefined || !findings.some((finding) => finding._tag === 'Logged'))
+    return withFindingScopes(findings, null)
+  const diff = await options.changedLines(
+    task.repositoryMapping,
+    task.pullRequest.baseSha,
+    task.pullRequest.headSha,
+    signal,
+  )
+  if (diff._tag === 'Err' && !signal.aborted) {
+    options.store.recordIncident({
+      scope: { _tag: 'Task', taskId: task.id, repository: task.repository, itemNumber: task.pullRequestNumber },
+      kind: classifyFailure({ message: diff.error }).kind,
+      severity: 'warning',
+      operation: 'finding_scope',
+      message: `The reviewed diff was unreadable, so every follow-up files an issue: ${diff.error}`,
+      recovery: { _tag: 'OnNextOperation' },
+      at: options.now().toISOString(),
+    })
+  }
+  return withFindingScopes(findings, diff._tag === 'Ok' ? diff.value : null)
 }
 
 function resolveMergeRisk(
@@ -622,8 +699,8 @@ function findingViolation(finding: unknown, index: number): string | undefined {
     return `${field('regressionTest')} must be null or a non-empty string.`
   if (typeof candidate.summary !== 'string' || cleanLine(candidate.summary).length === 0)
     return `${field('summary')} must be a non-empty string.`
-  if (typeof candidate.nextAction !== 'string' || cleanText(candidate.nextAction).length === 0)
-    return `${field('nextAction')} must be a non-empty string.`
+  if (typeof candidate.nextAction !== 'string' || findingNextAction(candidate.nextAction).length === 0)
+    return `${field('nextAction')} must be a non-empty string that names the action.`
   return undefined
 }
 
@@ -635,7 +712,7 @@ function findingViolation(finding: unknown, index: number): string | undefined {
  * the agent the same answer on every retry, so the two must never disagree.
  */
 function reviewViolation(value: Record<string, unknown>): string | undefined {
-  const allowed = new Set(['premise', 'findings', 'confidence', 'mergeRisk'])
+  const allowed = new Set(['premise', 'findings', 'confidence', 'mergeRisk', 'checked', 'notChecked'])
   const extra = Object.keys(value).find((key) => !allowed.has(key))
   if (extra !== undefined) return `${extra} is not a schema field.`
   const premise = value.premise as Record<string, unknown> | null | undefined
@@ -651,6 +728,10 @@ function reviewViolation(value: Record<string, unknown>): string | undefined {
   const confidence = value.confidence
   if (!(typeof confidence === 'number' && Number.isInteger(confidence) && confidence >= 0 && confidence <= 100))
     return 'confidence must be an integer from 0 to 100.'
+  if (typeof value.checked !== 'string' || cleanLine(value.checked).length === 0)
+    return 'checked must be a non-empty string that names what the Review exercised.'
+  if (!(value.notChecked === null || (typeof value.notChecked === 'string' && cleanLine(value.notChecked).length > 0)))
+    return 'notChecked must be null or a non-empty string that names the largest gap.'
   if (Object.hasOwn(value, 'mergeRisk')) {
     const mergeRisk = value.mergeRisk as Record<string, unknown> | null | undefined
     if (typeof mergeRisk !== 'object' || mergeRisk === null) return 'mergeRisk must be an object.'
@@ -689,6 +770,8 @@ export function parseReviewResponse(text: string): Promise<Result<ReviewResponse
           ? {}
           : { mergeRisk: { verdict: mergeRisk.verdict, reason: cleanLine(mergeRisk.reason) } }),
         confidence: response.confidence,
+        checked: cleanLine(response.checked),
+        notChecked: response.notChecked === null ? null : cleanLine(response.notChecked),
         findings: response.findings.map((finding) => ({
           identity: normalizedFindingIdentity(finding.identity),
           impact: finding.impact,
@@ -696,7 +779,9 @@ export function parseReviewResponse(text: string): Promise<Result<ReviewResponse
           // Only the summary must fit one line. The other fields reach the
           // Repair Agent whole, so it never re-reads the diff to finish a cut sentence.
           summary: cleanLine(finding.summary),
-          nextAction: cleanText(finding.nextAction),
+          // Every surface already says "Optional follow-up", so an Agent's own
+          // copy of it leaves here and no renderer prints it twice.
+          nextAction: findingNextAction(finding.nextAction),
           path: cleanLine(finding.path),
           proof: cleanText(finding.proof),
           // A wrong premise recommends Dismissal, which writes no test, so a
@@ -1217,70 +1302,158 @@ export function reviewOutcome(gates: ReviewGates): ReviewOutcomeName {
  * history line keeps the verdict a person already read in view
  * (unjs/unhead#1086, 2026-11-17).
  */
-export function progressComment(headSha: string, baseSha: string, history: QueuedReviewHistory): string {
+export function progressComment(
+  headSha: string,
+  baseSha: string,
+  history: QueuedReviewHistory,
+  repository?: string,
+): string {
   const workflow = JSON.stringify({ _tag: 'Reviewing', headSha, baseSha })
   const prior = queuedReviewHistoryLine(history)
   return [
     AUTOMATED_REVIEW_MARKER,
     `<!-- reviewed-sha: ${headSha} -->`,
     `<!-- workflow-state: ${workflow} -->`,
-    '### 🤖 REVIEWING',
+    `${statusLine('work', `Reviewing`)} ${commitLink(repository, headSha)} · this comment updates when it finishes`,
     '',
+    ...(prior === null ? [] : [`<sub>${prior}</sub>`, '']),
     automatedDisclosure({ kind: 'review' }),
-    '',
-    '> [!NOTE]',
-    `> The Review of \`${headSha.slice(0, 12)}\` is running. This comment changes when it finishes.`,
-    ...(prior === null ? [] : ['', prior]),
   ].join('\n')
 }
 
-function baselineWaitingComment(headSha: string, baseSha: string, at: string): string {
+/**
+ * The canonical comment while the default branch fails CI under this Review.
+ *
+ * It reads Stuck, because a person must merge or repair the Baseline repair
+ * before the Review can run. CI is named here because it is the only reason.
+ */
+function baselineWaitingComment(headSha: string, baseSha: string, at: string, repository: string): string {
   const workflow = JSON.stringify({ _tag: 'WaitingForBaselineRepair', baseSha })
-  return `${AUTOMATED_REVIEW_MARKER}
-<!-- reviewed-sha: ${headSha} -->
-<!-- workflow-state: ${workflow} -->
-### 🤖 WAITING
-
-${automatedDisclosure({ kind: 'status', updatedAt: updatedAtLabel(at) })}
-
-Base branch CI fails at \`${baseSha.slice(0, 12)}\`.
-
-Next: merge or repair the marked Baseline repair pull request.`
+  return [
+    AUTOMATED_REVIEW_MARKER,
+    `<!-- reviewed-sha: ${headSha} -->`,
+    `<!-- workflow-state: ${workflow} -->`,
+    statusLine('act', 'Stuck', `the default branch fails CI at ${commitLink(repository, baseSha)}`),
+    '',
+    'Review starts after the Baseline repair pull request merges.',
+    '',
+    automatedDisclosure({ kind: 'status', at }),
+  ].join('\n')
 }
 
-function gateSummary(name: 'Merge' | 'Review' | 'CI', gate: ReviewGateState, findings: ReviewFinding[]): string {
-  if (gate._tag === 'Passed')
-    return `- **${name} gate:** Passed.${name === 'Review' && findings.length === 0 ? ' No material issues.' : name === 'Review' && findings.some((finding) => finding._tag === 'Logged') ? ' No finding above 80/100.' : ''}`
-  const outcome = gate._tag === 'Pending' ? 'PENDING' : 'BLOCKED'
-  return `- **${name} gate:** ${outcome}. ${cleanLine(gate.reason)}`
+export interface TerminalCommentInput {
+  headSha: string
+  baseSha: string
+  gates: ReviewGates
+  findings: ReviewFinding[]
+  confidence: number | undefined
+  /** Failing checks GitHub does not require. They never decide the outcome. */
+  reportedChecks: string[]
+  /** Absent for a repository that never asked for Merge risk. */
+  mergeRisk?: MergeRisk | undefined
+  repository?: string | undefined
+  /** The target branch, which names where existing code lives in the follow-up fold. */
+  baseRef?: string | null | undefined
+  /** From `acceptedPullRequestCommands`. */
+  commands?: readonly PullRequestCommand[]
+  /** When the Review run completed. A stored time, so every re-render writes the same body. */
+  reviewedAt?: string | undefined
+  /** What the Review exercised. Null for a run recorded before the field existed. */
+  checked?: string | null | undefined
+  /** The largest part the Review did not exercise. */
+  notChecked?: string | null | undefined
+  /** The Review a published Repair answered, when Repair pushed this head. Null otherwise. */
+  repairedFrom?: RepairSource | null | undefined
+  /** Why the CI Review gate has not settled, so PENDING explains only what the merge box cannot show. */
+  ciCause?: CiGateCause | undefined
+}
+
+/**
+ * The PENDING causes GitHub's merge box does not show, or shows as the opposite.
+ *
+ * A lost runner reads as a failed check there, a broken base branch and an
+ * unreported required check do not show at all, and only the controller knows
+ * when it could not read the checks. A running or queued check shows there
+ * already, so the comment says nothing more about it.
+ */
+const unseenPendingCauses = new Set<CiGateCause['_tag']>([
+  'RunnerLost',
+  'BaseBranchFailed',
+  'NoCheckRun',
+  'ChecksUnreadable',
+])
+
+/** What the Review exercised, as the Agent wrote it, without a repeated "Checked" or a trailing stop. */
+function coverageClause(text: string, prefix: RegExp): string {
+  return cleanLine(text)
+    .replace(prefix, '')
+    .replace(/[.;,\s]+$/, '')
+}
+
+/** `Checked … Not checked: …`, the line only the Review knows. Null for a run without the field. */
+export function reviewCoverageLine(
+  checkedText: string | null | undefined,
+  notCheckedText: string | null | undefined,
+): string | null {
+  if (checkedText === null || checkedText === undefined) return null
+  const checked = coverageClause(checkedText, /^(?:i\s+)?checked:?\s+/i)
+  if (checked === '') return null
+  const notChecked =
+    notCheckedText === null || notCheckedText === undefined ? '' : coverageClause(notCheckedText, /^not checked:?\s+/i)
+  return `Checked ${checked}.${notChecked === '' ? '' : ` Not checked: ${notChecked}.`}`
+}
+
+/** The gates that fail, named in two or three words, for a BLOCKED Review that found nothing. */
+function failedGateWords(gates: ReviewGates): string {
+  return [
+    ...(gates.merge._tag === 'Failed' ? ['merge conflict'] : []),
+    ...(gates.ci._tag === 'Failed' ? ['CI failed'] : []),
+  ].join(' and ')
+}
+
+/**
+ * How many of the source Review's issues the Review of the Repair commit cleared.
+ *
+ * A Review can keep a source issue under its fingerprint at any impact, a
+ * Logged one included. That issue survived the Repair, so only fingerprints
+ * absent from this Review count as fixed.
+ */
+function repairFixedCount(source: RepairSource, findings: readonly ReviewFinding[]): number {
+  const surviving = new Set(
+    findings.flatMap((finding) =>
+      finding._tag !== 'Fixed' && finding.details !== undefined ? [finding.details.fingerprint.toLowerCase()] : [],
+    ),
+  )
+  return new Set(source.fingerprints.filter((fingerprint) => !surviving.has(fingerprint.toLowerCase()))).size
+}
+
+/** What a PENDING verdict waits for. */
+function pendingDetail(gates: ReviewGates): string {
+  return gates.ci._tag === 'Pending'
+    ? 'the review passed; the verdict waits for CI'
+    : 'the review passed; the verdict waits for GitHub to check mergeability'
 }
 
 /**
  * The canonical comment for a finished Review.
  *
+ * The first line answers whether a person must act. It never restates CI or a
+ * merge conflict, which GitHub's merge box already shows, unless a failed gate
+ * is the only reason for BLOCKED. The body says what only the Review knows:
+ * the issues to fix, what it checked, what Repair fixed, and the follow-ups.
+ *
  * `commands` comes from `acceptedPullRequestCommands`. The store refuses every
- * command while the pull request has merge conflicts, so the command line reads
- * the settled merge gate. A raw mergeable state of `unknown` would rewrite the
+ * command while the pull request has merge conflicts, so the footer reads the
+ * settled merge gate. A raw mergeable state of `unknown` would rewrite the
  * comment on every base branch push.
  */
-export function terminalComment(
-  headSha: string,
-  baseSha: string,
-  gates: ReviewGates,
-  findings: ReviewFinding[],
-  confidence: number | undefined,
-  reportedChecks: string[],
-  mergeRisk?: MergeRisk,
-  repository?: string,
-  commands: readonly PullRequestCommand[] = [],
-  ownership?: RepositoryMapping['ownership'],
-): string {
+export function terminalComment(input: TerminalCommentInput): string {
+  const { headSha, gates, findings, repository } = input
   const result = reviewOutcome(gates)
-  const heading = result === 'READY' && confidence !== undefined ? `${result} · ${confidence}/100` : result
   const workflow = JSON.stringify({
     _tag: 'Review',
     headSha,
-    baseSha,
+    baseSha: input.baseSha,
     outcome: result,
     gates: {
       merge: gates.merge._tag,
@@ -1288,69 +1461,84 @@ export function terminalComment(
       ci: gates.ci._tag,
     },
   })
-  const disclosure = automatedDisclosure({
-    kind: 'review',
-    disclaimer: `It is not Wolfstar's personal review or approval.`,
-    notes: ['A person still decides the merge.'],
-  })
-  const gateLines = [
-    gateSummary('Merge', gates.merge, findings),
-    gateSummary('Review', gates.review, findings),
-    gateSummary('CI', gates.ci, findings),
-    // A repository that never asked for Merge risk records no verdict, so its
-    // comment keeps the shape it always had.
-    ...(mergeRisk === undefined ? [] : [`- **Merge risk:** ${describeMergeRisk(mergeRisk)}`]),
+  const blocking = findings.filter(
+    (finding): finding is Extract<ReviewFinding, { _tag: 'Open' }> => finding._tag === 'Open',
+  )
+  const fixed = findings.filter((finding) => finding._tag === 'Fixed')
+  const status =
+    result === 'READY'
+      ? statusLine('ready', 'Ready', input.confidence === undefined ? undefined : `\`${input.confidence}/100\``)
+      : result === 'PENDING'
+        ? statusLine('work', 'Pending', pendingDetail(gates))
+        : blocking.length > 0
+          ? statusLine('act', 'Blocked', `${plural(blocking.length, 'issue')} to fix before merge`)
+          : statusLine('act', 'Blocked', `${failedGateWords(gates)}; the review itself passed`)
+  // A repository that never asked for Merge risk records no verdict, and a
+  // Contained one needs no reader, so only the other two print.
+  const mergeRisk =
+    input.mergeRisk === undefined || input.mergeRisk._tag === 'Contained'
+      ? []
+      : [`Merge risk: **${input.mergeRisk._tag}**. ${cleanLine(input.mergeRisk.reason)}`, '']
+  const repaired = input.repairedFrom
+  const repairedIssues = repaired === null || repaired === undefined ? 0 : repairFixedCount(repaired, findings)
+  const delta =
+    result === 'READY' && repaired !== null && repaired !== undefined && repairedIssues > 0
+      ? `Repair fixed ${plural(repairedIssues, 'issue')} from \`${repaired.headSha.slice(0, 7)}\`.`
+      : null
+  const coverage = reviewCoverageLine(input.checked, input.notChecked)
+  const reviewLine = [
+    delta,
+    coverage ?? (blocking.length === 0 ? `No issues found in ${commitLink(repository, headSha)}.` : null),
   ]
-  const visibleFindings: string[] = []
-  const loggedFindings: string[] = []
-  for (const finding of findings) {
-    const summary = cleanLine(finding.summary)
-    if (finding._tag === 'Fixed') {
-      visibleFindings.push(`- **Fixed:** ${summary}`)
-      continue
-    }
-    const sentence = `${summary}${/[.!?]$/.test(summary) ? '' : '.'}`
-    const link = reviewFindingCodeLink(repository, headSha, finding)
-    if (finding._tag === 'Logged') {
-      const destination = ownership === 'owned' ? loggedFindings : visibleFindings
-      destination.push(`- **Logged (${finding.impact}/100):** ${sentence}${link} ${reviewFindingFollowUp(finding)}`)
-      continue
-    }
-    const score = finding.impact === undefined ? '' : ` (${finding.impact}/100)`
-    visibleFindings.push(
-      finding.resolution === 'Dismissal'
-        ? `- **Dismissal recommended${score}:** ${sentence}${link} Next: ${cleanLine(finding.nextAction)}`
-        : `- **Open${score}:** ${sentence}${link} Next: ${cleanLine(finding.nextAction)}`,
-    )
-  }
-  const loggedSection =
-    loggedFindings.length === 0
+    .filter((line): line is string => line !== null)
+    .join(' ')
+  const reported =
+    input.reportedChecks.length === 0
       ? []
       : [
+          `<details><summary>${plural(input.reportedChecks.length, 'failed check')} GitHub does not require</summary>`,
           '',
-          '<details>',
-          `<summary>Logged findings (${loggedFindings.length})</summary>`,
-          ...loggedFindings.flatMap((line) => ['', line]),
+          ...input.reportedChecks.map((line) => `- ${cleanLine(line)}`),
           '',
           '</details>',
+          '',
         ]
-  const checkLines = reportedChecks.map((line) => `- **Reported:** ${cleanLine(line)}`)
-  const next = result === 'PENDING' ? ['', 'Next: The controller updates this comment when a Review gate changes.'] : []
-  const commandLine = gates.merge._tag === 'Passed' ? pullRequestCommandFooter(commands) : undefined
-  return [
+  // A PENDING verdict names its wait in small print only when the merge box
+  // cannot show it.
+  const waiting =
+    result === 'PENDING' &&
+    gates.ci._tag === 'Pending' &&
+    input.ciCause !== undefined &&
+    unseenPendingCauses.has(input.ciCause._tag)
+      ? gates.ci
+      : undefined
+  const above = [
     AUTOMATED_REVIEW_MARKER,
     `<!-- reviewed-sha: ${headSha} -->`,
     `<!-- workflow-state: ${workflow} -->`,
-    `### 🤖 ${heading}`,
+    status,
     '',
-    disclosure,
-    '',
-    ...gateLines,
-    ...visibleFindings.flatMap((line) => ['', line]),
-    ...loggedSection,
-    ...checkLines.flatMap((line) => ['', line]),
-    ...next,
-    ...(commandLine === undefined ? [] : ['', commandLine]),
+    ...(waiting === undefined ? [] : [`<sub>${cleanLine(waiting.reason)}</sub>`, '']),
+    ...mergeRisk,
+    ...(blocking.length === 0 ? [] : [...issueRows(repository, headSha, blocking), '']),
+    ...(fixed.length === 0 ? [] : [...fixedRows(fixed), '']),
+    ...(reviewLine === '' ? [] : [reviewLine, '']),
+  ]
+  const below = [
+    ...reported,
+    automatedDisclosure({
+      kind: 'review',
+      merge: true,
+      // PENDING is not settled yet, so it carries no time.
+      ...(result === 'PENDING' || input.reviewedAt === undefined ? {} : { at: input.reviewedAt }),
+      commands: gates.merge._tag === 'Passed' ? (input.commands ?? []) : [],
+    }),
+  ]
+  // The follow-ups take the room the verdict leaves, so the verdict always fits GitHub's limit.
+  return [
+    ...above,
+    ...followUpSection(repository, headSha, findings, input.baseRef ?? undefined, followUpBudget([...above, ...below])),
+    ...below,
   ].join('\n')
 }
 
@@ -1389,7 +1577,7 @@ async function reportReviewProgress(
   const posted = await options.status.publish(
     task,
     publicationPhase,
-    progressComment(task.pullRequest.headSha, task.pullRequest.baseSha, history),
+    progressComment(task.pullRequest.headSha, task.pullRequest.baseSha, history, task.repository),
     signal,
   )
   if (posted._tag === 'Err' && !signal.aborted) options.onProgressPublishFailure?.(task, posted.error)
@@ -1483,10 +1671,10 @@ export function reviewPrompt(
     repairedHeadFindings.length === 0
       ? ''
       : `
-A published Repair built this exact head commit, and its source Review reported these open findings:
+A published Repair built this exact head commit and targeted these findings:
 ${JSON.stringify(
   repairedHeadFindings.map((finding) =>
-    finding._tag === 'Open' ? { identity: finding.details?.identity ?? null, summary: finding.summary } : finding,
+    finding._tag !== 'Fixed' ? { identity: finding.details?.identity ?? null, summary: finding.summary } : finding,
   ),
 )}
 If one of these names the same defect you find, return its identity value exactly. Do not coin new wording for it.`
@@ -1688,18 +1876,23 @@ async function projectReviewRun(
     snapshot.pullRequest,
     options.allowedAuthors ?? [],
   )
-  const body = terminalComment(
-    task.pullRequest.headSha,
-    task.pullRequest.baseSha,
+  const body = terminalComment({
+    headSha: task.pullRequest.headSha,
+    baseSha: task.pullRequest.baseSha,
     gates,
     findings,
     confidence,
-    refreshed.reportedChecks,
-    run.mergeRisk?.combined,
-    task.repository,
+    reportedChecks: refreshed.reportedChecks,
+    mergeRisk: run.mergeRisk?.combined,
+    repository: task.repository,
+    baseRef: task.pullRequest.baseRef,
     commands,
-    task.repositoryMapping.ownership,
-  )
+    reviewedAt: run.completedAt,
+    ciCause: refreshed.ciCause,
+    checked: run.checked,
+    notChecked: run.notChecked,
+    repairedFrom: options.store.repairSource(task.revisionId),
+  })
   const durablePublication = options.status.stageTerminal !== undefined
   const staged = !durablePublication
     ? await options.status
@@ -1816,6 +2009,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
             task.pullRequest.headSha,
             snapshot.value.pullRequest.baseSha,
             options.now().toISOString(),
+            task.repository,
           )
           const waiting =
             options.status.stageTerminal === undefined
@@ -1867,6 +2061,16 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       // files are read once too: the Reasoning effort band needs them before
       // the turn, and Merge risk needs the same list after it.
       const changedFiles = await reviewChangedFiles(options, task, signal)
+      const reused = await reuseEarlierReview(
+        options,
+        task,
+        snapshot.value,
+        workspace.value,
+        changedFiles,
+        { forced: manualReview || task.rerun._tag !== 'NotRequested', startedAt },
+        signal,
+      )
+      if (reused !== undefined) return reused
       const band = reviewReasoningEffortBand(
         changedFiles._tag === 'Ok' ? changedFiles.value : null,
         reviewReasoningEffortPolicy(task),
@@ -1950,102 +2154,220 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
               details: { ...details, regressionTest: finding.regressionTest },
             }
       })
-      // Persist the expensive Agent report before any later GitHub read or
-      // write. A retry can now resume at the controller boundary.
+      const scoped = await scopeFollowUps(options, task, findings, signal)
       const { gates } = reviewGates(snapshot.value, response, repairsBaseline, {
         reviewStartedAt: startedAt,
         now: options.now(),
       })
-      const outcome = reviewOutcome(gates)
-      const mergeRisk = resolveMergeRisk(task, response, changedFiles)
-      const reviewRunId = randomUUID()
-      const completedAt = options.now().toISOString()
-      const recorded = options.store.recordReviewRun({
-        id: reviewRunId,
-        repository: task.repository,
-        pullRequestNumber: task.pullRequestNumber,
-        revisionId: task.revisionId,
-        headSha: task.pullRequest.headSha,
-        provider: reviewRuntime.profile.provider,
-        sessionId: turn.value.sessionId,
-        model: reviewRuntime.profile.roles.adversarial_review.model,
-        reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort ?? null,
-        agentVersion: '0.0.0',
-        skillDigest,
-        startedAt,
-        completedAt,
-        usage: turn.value.usage,
-        gates,
-        confidence: response.confidence,
-        findings,
-        mergeRisk,
-      })
-      if (recorded._tag === 'Rejected') return err(`The review result could not be saved: ${recorded.reason._tag}.`)
-      if (recorded._tag === 'Conflict') return err('A different review result already uses this ID.')
-
-      const frozen = await options.github.getPullRequestReviewSnapshot(
-        task.repositoryMapping,
-        task.pullRequestNumber,
-        signal,
-      )
-      if (frozen._tag === 'Err') return frozen
-      // A review describes one diff, so only the diff has to hold still. The
-      // stored report remains valid history if this head moved meanwhile.
-      if (
-        frozen.value.pullRequest.headSha !== snapshot.value.pullRequest.headSha ||
-        frozen.value.pullRequest.baseRef !== snapshot.value.pullRequest.baseRef ||
-        (frozen.value.pullRequest.state !== 'open' && frozen.value.pullRequest.mergedAt === null)
-      )
-        return err('The pull request changed before the review completed.')
-      // Saved, never published. The terminal comment replaces this line within
-      // seconds, so publishing it spent a GitHub write nobody read.
-      const checked = saveAgentProgress(options, task, agentPhase('Checked', 'Head commit and CI checked'))
-      if (checked._tag === 'Err') return checked
-
-      const storedOutcome =
-        outcome === 'READY'
-          ? { _tag: 'Ready' as const, confidence: response.confidence }
-          : outcome === 'PENDING'
-            ? { _tag: 'Pending' as const, confidence: response.confidence }
-            : { _tag: 'Blocked' as const, confidence: response.confidence }
-      return projectReviewRun(
+      return settleReviewRun(
         options,
         task,
-        frozen.value,
+        snapshot.value,
         {
-          id: reviewRunId,
-          gatePublication: { _tag: 'Unpublished' },
-          baseRef: task.pullRequest.baseRef ?? null,
-          repository: task.repository,
-          pullRequestNumber: task.pullRequestNumber,
-          revisionId: task.revisionId,
-          headSha: task.pullRequest.headSha,
           provider: reviewRuntime.profile.provider,
           sessionId: turn.value.sessionId,
           model: reviewRuntime.profile.roles.adversarial_review.model,
           reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort ?? null,
-          agentVersion: '0.0.0',
           skillDigest,
           startedAt,
-          completedAt,
           usage: turn.value.usage,
           gates,
-          outcome: storedOutcome,
-          findings,
-          mergeRisk,
-          feedback: null,
-          publications: [],
+          confidence: response.confidence,
+          findings: scoped,
+          mergeRisk: resolveMergeRisk(task, response, changedFiles),
+          checked: response.checked,
+          notChecked: response.notChecked,
         },
-        repairPreflight(
-          task.repositoryMapping,
-          frozen.value,
-          await options.preflightRepair(task.repository, signal),
-          repairRounds(options, frozen.value),
-        ),
         signal,
       )
     },
   }
+}
+
+/** What one Review concluded, before the controller records and publishes it. */
+interface ReviewRunAnswer {
+  provider: ReviewRun['provider']
+  sessionId: string
+  model: string
+  reasoningEffort: CodexReasoningEffort | null
+  skillDigest: string
+  startedAt: string
+  usage: AgentTokenUsage
+  gates: ReviewGates
+  confidence: number
+  findings: ReviewFinding[]
+  mergeRisk: MergeRiskRecord | null
+  checked: string | null
+  notChecked: string | null
+}
+
+/**
+ * Records a Review answer for the claimed head, then publishes it.
+ *
+ * The answer is persisted before any later GitHub read or write, so a retry
+ * resumes at the controller boundary instead of paying for another Agent turn.
+ */
+async function settleReviewRun(
+  options: ReviewWorkerOptions,
+  task: ClaimedAdversarialReviewTask,
+  snapshot: PullRequestReviewSnapshot,
+  answer: ReviewRunAnswer,
+  signal: AbortSignal,
+): Promise<Result<{ evidence: string; resolution: ReviewResolution }, string>> {
+  const outcome = reviewOutcome(answer.gates)
+  const reviewRunId = randomUUID()
+  const completedAt = options.now().toISOString()
+  const run = {
+    id: reviewRunId,
+    repository: task.repository,
+    pullRequestNumber: task.pullRequestNumber,
+    revisionId: task.revisionId,
+    headSha: task.pullRequest.headSha,
+    provider: answer.provider,
+    sessionId: answer.sessionId,
+    model: answer.model,
+    reasoningEffort: answer.reasoningEffort,
+    agentVersion: '0.0.0',
+    skillDigest: answer.skillDigest,
+    startedAt: answer.startedAt,
+    completedAt,
+    usage: answer.usage,
+    gates: answer.gates,
+    findings: answer.findings,
+    mergeRisk: answer.mergeRisk,
+    checked: answer.checked,
+    notChecked: answer.notChecked,
+  }
+  const recorded = options.store.recordReviewRun({ ...run, confidence: answer.confidence })
+  if (recorded._tag === 'Rejected') return err(`The review result could not be saved: ${recorded.reason._tag}.`)
+  if (recorded._tag === 'Conflict') return err('A different review result already uses this ID.')
+
+  const frozen = await options.github.getPullRequestReviewSnapshot(
+    task.repositoryMapping,
+    task.pullRequestNumber,
+    signal,
+  )
+  if (frozen._tag === 'Err') return frozen
+  // A review describes one diff, so only the diff has to hold still. The
+  // stored report remains valid history if this head moved meanwhile.
+  if (
+    frozen.value.pullRequest.headSha !== snapshot.pullRequest.headSha ||
+    frozen.value.pullRequest.baseRef !== snapshot.pullRequest.baseRef ||
+    (frozen.value.pullRequest.state !== 'open' && frozen.value.pullRequest.mergedAt === null)
+  )
+    return err('The pull request changed before the review completed.')
+  // Saved, never published. The terminal comment replaces this line within
+  // seconds, so publishing it spent a GitHub write nobody read.
+  const checked = saveAgentProgress(options, task, agentPhase('Checked', 'Head commit and CI checked'))
+  if (checked._tag === 'Err') return checked
+
+  const storedOutcome =
+    outcome === 'READY'
+      ? { _tag: 'Ready' as const, confidence: answer.confidence }
+      : outcome === 'PENDING'
+        ? { _tag: 'Pending' as const, confidence: answer.confidence }
+        : { _tag: 'Blocked' as const, confidence: answer.confidence }
+  return projectReviewRun(
+    options,
+    task,
+    frozen.value,
+    {
+      ...run,
+      gatePublication: { _tag: 'Unpublished' },
+      baseRef: task.pullRequest.baseRef ?? null,
+      outcome: storedOutcome,
+      feedback: null,
+      publications: [],
+    },
+    repairPreflight(
+      task.repositoryMapping,
+      frozen.value,
+      await options.preflightRepair(task.repository, signal),
+      repairRounds(options, frozen.value),
+    ),
+    signal,
+  )
+}
+
+/**
+ * Answers this head with the Review of an earlier head, when the new commits
+ * only merge the base branch without conflicts.
+ *
+ * Undefined means a fresh Review runs, which is also the answer when Git could
+ * not compare the two heads. No Agent turn starts here, so the run records zero
+ * usage. The merge and CI gates read the new head, as a fresh Review's would.
+ */
+async function reuseEarlierReview(
+  options: ReviewWorkerOptions,
+  task: ClaimedAdversarialReviewTask,
+  snapshot: PullRequestReviewSnapshot,
+  workspace: PreparedWorkerWorkspace,
+  changedFiles: Result<PullRequestFile[], string>,
+  context: { forced: boolean; startedAt: string },
+  signal: AbortSignal,
+): Promise<Result<{ evidence: string; resolution: ReviewResolution }, string> | undefined> {
+  const readHeadAdvance = options.workspaces.readHeadAdvance
+  if (readHeadAdvance === undefined || context.forced) return undefined
+  const earlier = options.store.latestReviewOfEarlierHead(
+    task.repository,
+    task.pullRequestNumber,
+    task.pullRequest.headSha,
+  )
+  const advance =
+    earlier === undefined
+      ? null
+      : await readHeadAdvance(workspace, earlier.headSha, signal).then((read) =>
+          read._tag === 'Ok' ? read.value : null,
+        )
+  const decision = decideReviewReuse({ forced: context.forced, earlier, advance })
+  if (decision._tag === 'Review') return undefined
+  const carried = decision.run
+  const { gates } = refreshControllerGates(carried.gates, snapshot, task.repositoryMapping, {
+    reviewStartedAt: context.startedAt,
+    now: options.now(),
+  })
+  return settleReviewRun(
+    options,
+    task,
+    snapshot,
+    {
+      provider: carried.provider,
+      sessionId: carried.sessionId,
+      model: carried.model,
+      reasoningEffort: carried.reasoningEffort ?? null,
+      skillDigest: carried.skillDigest,
+      startedAt: context.startedAt,
+      usage: { _tag: 'Available', input: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 },
+      gates,
+      // A run recorded before confidence existed carries none. Zero keeps such a
+      // carried Review away from Auto merge, which reads confidence as a bar.
+      confidence: carried.outcome.confidence ?? 0,
+      findings: await scopeFollowUps(options, task, carried.findings, signal),
+      mergeRisk: carriedMergeRisk(task, carried.mergeRisk ?? null, changedFiles),
+      checked: carriedCoverage(carried, task.pullRequest.baseRef ?? null),
+      notChecked: carried.notChecked ?? null,
+    },
+    signal,
+  )
+}
+
+/** The Merge risk of a carried Review: the earlier Agent claim over this head's own floor. */
+function carriedMergeRisk(
+  task: ClaimedAdversarialReviewTask,
+  earlier: MergeRiskRecord | null,
+  files: Result<PullRequestFile[], string>,
+): MergeRiskRecord | null {
+  const scope = task.repositoryMapping.autoMerge
+  if (scope._tag !== 'Contained') return null
+  const floor: MergeRisk =
+    files._tag === 'Err'
+      ? { _tag: 'Reviewable', reason: `The changed files could not be read: ${files.error}` }
+      : mergeRiskFloor(files.value, scope.policy)
+  const claim: MergeRisk = earlier?.claim ?? {
+    _tag: 'Reviewable',
+    reason: 'The carried Review recorded no Merge risk.',
+  }
+  return { claim, combined: combineMergeRisk(floor, claim), floor }
 }
 
 /**

@@ -101,7 +101,10 @@ export function parseKitServiceConfig(text: string): Result<KitServiceSettings> 
   }
 }
 
-/** Keep summaries automatic and preserve the existing Service's review ownership. */
+/**
+ * Run each workflow only on explicit request. The pr Skill writes the pull request
+ * description, and the existing Service owns automatic Review.
+ */
 export function buildKitOctorunConfig(options: KitOctorunOptions): Result<OperatorConfig> {
   const { settings, repository } = options
   if (
@@ -151,7 +154,10 @@ export function buildKitOctorunConfig(options: KitOctorunOptions): Result<Operat
           },
           workflowSource: {
             _tag: 'Inline',
-            definitions: [options.presets.summary, { ...options.presets.review, on: [] }],
+            definitions: [
+              { ...options.presets.summary, on: [] },
+              { ...options.presets.review, on: [] },
+            ],
           },
         },
       ],

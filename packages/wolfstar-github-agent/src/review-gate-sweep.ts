@@ -47,6 +47,7 @@ export interface ReviewGateSweepOptions {
   store: Pick<
     JournalStore,
     | 'listReviewGateRefreshes'
+    | 'repairSource'
     | 'queueBaselineRepairForGate'
     | 'queueReviewFixForGate'
     | 'recordCiRepairFinding'
@@ -156,18 +157,23 @@ export async function refreshReviewGates(
       )
     }
     const commands = acceptedPullRequestCommands(mapping, live.value.pullRequest, options.allowedAuthors ?? [])
-    const body = terminalComment(
-      review.headSha,
-      live.value.pullRequest.baseSha,
+    const body = terminalComment({
+      headSha: review.headSha,
+      baseSha: live.value.pullRequest.baseSha,
       gates,
       findings,
       confidence,
       reportedChecks,
-      review.mergeRisk?.combined,
-      review.repository,
+      mergeRisk: review.mergeRisk?.combined,
+      repository: review.repository,
+      baseRef: review.baseRef,
       commands,
-      mapping.ownership,
-    )
+      reviewedAt: review.completedAt,
+      ciCause,
+      checked: review.checked,
+      notChecked: review.notChecked,
+      repairedFrom: options.store.repairSource(review.revisionId),
+    })
     // A red default branch holds this review PENDING until someone repairs
     // it. No review lease exists here, so this is the only place that can
     // queue that repair. The store answers Existing on every later pass.

@@ -126,8 +126,15 @@ export {
   trackingIssueBody,
   trackingIssueTitle,
 } from './routine-report-controller.ts'
-export { DEFAULT_CATCH_UP_MINUTES, dueRoutine, matchesCron, parseCron, wallClockParts } from './routine-schedule.ts'
-export type { CronExpression, DueRoutine } from './routine-schedule.ts'
+export {
+  cronInstants,
+  DEFAULT_CATCH_UP_MINUTES,
+  dueRoutine,
+  matchesCron,
+  parseCron,
+  wallClockParts,
+} from './routine-schedule.ts'
+export type { CronExpression, CronSchedule, DueRoutine } from './routine-schedule.ts'
 export { parseRoutineSpec, ROUTINE_MODES, ROUTINE_SPEC_PATH } from './routine-spec.ts'
 export { createRoutineScanWorker } from './routine-worker.ts'
 export { ROUTINE_NAMES } from './routines/index.ts'
@@ -145,11 +152,12 @@ export { createWebhookControls } from './webhook-controls.ts'
 export {
   createReconcileHint,
   createWebhookApp,
+  deliveryRecord,
   HINTED_WEBHOOK_EVENTS,
   verifyWebhookSignature,
   webhookHint,
 } from './webhook.ts'
-export type { WebhookHint } from './webhook.ts'
+export type { DeliveryRecord, WebhookHint } from './webhook.ts'
 export { createWorkerTaskScheduler } from './worker-task-scheduler.ts'
 export {
   confirmRepairRecoveryRegression,

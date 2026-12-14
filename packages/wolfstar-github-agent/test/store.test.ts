@@ -313,7 +313,11 @@ describe('journal store', () => {
         routineId: routine.id,
         routineName: routine.name,
         run: { id: run.id, scheduledFor: run.scheduledFor },
-        report: { _tag: 'Completed', evidence: 'No open Sentry issues.' },
+        report: {
+          _tag: 'Scanned',
+          evidence: 'No open Sentry issues.',
+          tally: { found: 0, fresh: 0, known: 0, outsideScope: 0, oversized: null, fingerprints: [] },
+        },
       }),
       at: '2026-08-28T21:00:02.000Z',
     })
@@ -403,7 +407,11 @@ describe('journal store', () => {
         routineId: routine.id,
         routineName: routine.name,
         run: { id: run.id, scheduledFor: run.scheduledFor },
-        report: { _tag: 'Completed', evidence: 'No open Sentry issues.' },
+        report: {
+          _tag: 'Scanned',
+          evidence: 'No open Sentry issues.',
+          tally: { found: 0, fresh: 0, known: 0, outsideScope: 0, oversized: null, fingerprints: [] },
+        },
       }),
       at: '2026-08-28T07:00:01.000Z',
     })
@@ -855,7 +863,11 @@ describe('journal store', () => {
     expect(snapshot.queue).toContainEqual(
       expect.objectContaining({
         number: 24,
-        state: { _tag: 'ActionRequired', reason: 'The mutation failed for an unknown reason.' },
+        state: {
+          _tag: 'ActionRequired',
+          reason: 'The mutation failed for an unknown reason. Merge main into fix/broken-thing by hand.',
+          work: 'conflict_resolution',
+        },
       }),
     )
   })
@@ -875,7 +887,86 @@ describe('journal store', () => {
 
     expect(store.getDashboardSnapshot('2026-08-13T01:00:00.000Z').queue[0]?.state).toEqual({
       _tag: 'ActionRequired',
-      reason: 'Conflict resolution is off for this repository. Enable it or resolve the merge conflicts on GitHub.',
+      reason:
+        'Conflict resolution is off for wolfstar-project/example. Set conflict_resolution: true for wolfstar-project/example in the Service configuration, or merge main into fix/broken-thing by hand.',
+      work: 'conflict_resolution',
+    })
+  })
+
+  it('names the branch rule a conflict waits on instead of a switch that is on', () => {
+    const store = createStore()
+    store.syncRepositories(
+      [repositoryMapping({ writablePullRequestHeadPrefixes: ['feat/'] })],
+      '2026-08-13T00:00:00.000Z',
+    )
+    store.recordObservation({
+      externalId: 'slashless',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem({ headRef: 'feat-funnel-steps' }),
+    })
+
+    expect(store.getDashboardSnapshot('2026-08-13T01:00:01.000Z').queue[0]?.state).toEqual({
+      _tag: 'ActionRequired',
+      reason:
+        'Branch feat-funnel-steps does not start with feat/. Merge main into it by hand. Use a writable prefix for the next branch.',
+      work: 'conflict_resolution',
+    })
+  })
+
+  it('names a step when a cancelled conflict leaves no live Task', () => {
+    const store = createStore()
+    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem(),
+    })
+    const task = store
+      .getDashboardSnapshot('2026-08-13T01:00:01.000Z')
+      .tasks.find((value) => value.kind === 'resolve_conflict')
+    if (task === undefined) throw new Error('Expected a conflict Task.')
+    store.cancelTask({ taskId: task.id, at: '2026-08-13T01:00:02.000Z' })
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-08-13T01:00:03.000Z',
+      source: 'poll',
+      subject: pullRequestItem(),
+    })
+
+    expect(store.getDashboardSnapshot('2026-08-13T01:00:04.000Z').queue[0]?.state).toEqual({
+      _tag: 'ActionRequired',
+      reason:
+        'No conflict resolution is running for this head commit. Merge main into fix/broken-thing by hand. A new head commit starts another.',
+      work: 'conflict_resolution',
+    })
+  })
+
+  it('marks an Agent conflict stop as conflict resolution work', () => {
+    const store = createStore()
+    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem(),
+    })
+    const task = store.claimNextConflictTask('worker', '2026-08-13T01:00:01.000Z', 60_000)
+    if (task === null) throw new Error('Expected a running conflict Task.')
+    store.needsAttentionTask({
+      taskId: task.id,
+      workerId: task.state.workerId,
+      fence: task.state.fence,
+      at: '2026-08-13T01:00:02.000Z',
+      reason: 'Intent is ambiguous. Merge main into fix/broken-thing by hand.',
+      evidence: 'local fixture',
+    })
+
+    expect(store.getDashboardSnapshot('2026-08-13T01:00:03.000Z').queue[0]?.state).toEqual({
+      _tag: 'ActionRequired',
+      reason: 'Intent is ambiguous. Merge main into fix/broken-thing by hand.',
+      work: 'conflict_resolution',
     })
   })
 
@@ -1013,7 +1104,8 @@ describe('journal store', () => {
     expect(store.claimNextConflictTask('worker', '2026-08-13T01:01:01.000Z', 60_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:01:02.000Z').tasks[0]?.state).toEqual({
       _tag: 'ActionRequired',
-      reason: 'The controller cannot write this pull request branch.',
+      reason:
+        'Branch fix/broken-thing does not start with feat/. Merge main into it by hand. Use a writable prefix for the next branch.',
     })
   })
 
@@ -1072,7 +1164,8 @@ describe('journal store', () => {
       expect(store.claimNextConflictTask('worker', '2026-10-29T00:01:02.000Z', 60_000)).toBeNull()
       expect(store.getDashboardSnapshot('2026-10-29T00:01:03.000Z').tasks[0]?.state).toEqual({
         _tag: 'ActionRequired',
-        reason: 'The controller cannot write this pull request branch.',
+        reason:
+          'Branch fix/broken-thing does not start with feat/. Merge main into it by hand. Use a writable prefix for the next branch.',
       })
 
       store.syncRepositories([mapping], '2026-10-29T00:01:04.000Z')
@@ -1139,6 +1232,7 @@ describe('journal store', () => {
       _tag: 'ActionRequired',
       reason:
         'The base branch changed before publication. The controller resolved this conflict 6 times without publishing. Resolve it by hand, or push a new commit to the pull request.',
+      work: 'conflict_resolution',
     })
     // A later poll of the same head commit must not wake it again.
     store.recordObservation({ externalId: 'base-race', observedAt: at(), source: 'poll', subject })
@@ -1187,6 +1281,7 @@ describe('journal store', () => {
       _tag: 'ActionRequired',
       reason:
         'The controller resolved this conflict 5 times in one day and the pull request conflicts again. Rebase it by hand.',
+      work: 'conflict_resolution',
     })
     // The same head polled again must not wake it.
     store.recordObservation({
@@ -3012,13 +3107,123 @@ describe('journal store', () => {
     )
 
     expect(results).toEqual([ok({ _tag: 'Published', repository: 'wolfstar-project/example', pullRequestNumber: 24 })])
-    expect(edits).toEqual([{ commentId: 42, body: expect.stringContaining('### 🤖 MERGED') }])
+    expect(edits).toEqual([{ commentId: 42, body: expect.stringContaining('🟣 **Merged**') }])
     expect(closure).toEqual(
       expect.objectContaining({
         disposition: { _tag: 'Merged' },
         result: expect.objectContaining({ _tag: 'Published', commentId: 42 }),
       }),
     )
+  })
+
+  it('never reads a completed Review run id as the reason a merged comment prints', async () => {
+    const store = createStore()
+    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    const pullRequest = pullRequestItem({ mergeState: 'clean' })
+    store.recordObservation({
+      externalId: 'merged-review-run-id',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequest,
+    })
+    const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
+    if (review === null) throw new Error('Expected the Review Task.')
+    const staged = store.stageReviewStatus({
+      taskKind: 'adversarial_review',
+      phase: 'terminal',
+      taskId: review.id,
+      workerId: review.state.workerId,
+      fence: review.state.fence,
+      at: '2026-08-13T01:02:00.000Z',
+      revisionId: review.revisionId,
+      expectedHeadSha: pullRequest.headSha,
+      body: '### 🤖 READY',
+    })
+    if (staged._tag === 'Rejected') throw new Error(staged.reason)
+    const command = store.claimReviewStatus(staged.commandId, 'status-worker', '2026-08-13T01:02:01.000Z', 60_000)
+    if (command === null) throw new Error('Expected the review status command.')
+    store.completeReviewStatus({
+      commandId: command.id,
+      workerId: command.workerId,
+      fence: command.fence,
+      at: '2026-08-13T01:02:02.000Z',
+      commentId: 42,
+      url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42',
+    })
+    // A completed Review records its Review run id as evidence, as the Review worker does.
+    const reviewRunId = '1d4a472c-510a-4f31-a16c-a3e9cde817bd'
+    expect(
+      store.completeWorkerTask({
+        taskId: review.id,
+        workerId: review.state.workerId,
+        fence: review.state.fence,
+        at: '2026-08-13T01:02:03.000Z',
+        evidence: reviewRunId,
+      }),
+    ).toBe(true)
+    const merged = store.recordObservation({
+      externalId: 'merged-review-run-id-closed',
+      observedAt: '2026-08-13T01:07:00.000Z',
+      source: 'poll',
+      subject: {
+        ...pullRequest,
+        state: 'closed',
+        mergedAt: '2026-08-13T01:07:00.000Z',
+        updatedAt: '2026-08-13T01:07:00.000Z',
+      },
+    })
+    if (merged._tag !== 'Inserted') throw new Error('Expected the merged pull request Revision.')
+    expect(
+      store.recordVerifiedPullRequestClosure({
+        repository: 'wolfstar-project/example',
+        pullRequestNumber: 24,
+        revisionId: merged.revisionId,
+        headSha: pullRequest.headSha,
+        baseSha: pullRequest.baseSha,
+        disposition: { _tag: 'Merged' },
+        at: '2026-08-13T01:07:00.000Z',
+      }),
+    ).toBe(true)
+
+    expect(store.listStoppedReviews()).toEqual([
+      expect.objectContaining({ reason: null, disposition: { _tag: 'Merged' } }),
+    ])
+
+    const edits: string[] = []
+    await publishStoppedReviews(
+      {
+        github: {
+          clearAgentLabels: () => Promise.resolve(ok(undefined)),
+          getPullRequestReviewSnapshot: () => {
+            throw new Error('A merged pull request needs no snapshot.')
+          },
+          upsertReviewCheckRun: () => Promise.resolve(ok(undefined)),
+          editReviewStatus: (_repository, _number, commentId, _expectedBody, body) => {
+            edits.push(body)
+            return Promise.resolve(
+              ok({
+                _tag: 'Edited',
+                commentId,
+                url: `https://github.com/wolfstar-project/example/pull/24#issuecomment-${commentId}`,
+              }),
+            )
+          },
+        },
+        now: () => new Date('2026-08-13T01:08:00.000Z'),
+        reportCheckRun: () => undefined,
+        repositories: [repositoryMapping()],
+        store: {
+          recordReviewClosure: () => true,
+          recordDeletedReviewComment: () => true,
+          listStoppedReviews: () => store.listStoppedReviews(),
+          recordStoppedReviewStatus: () => true,
+        },
+      },
+      new AbortController().signal,
+    )
+
+    expect(edits).toEqual([expect.stringContaining('🟣 **Merged**')])
+    expect(edits[0]).not.toContain(reviewRunId)
   })
 
   it('closes the READY status that replaced a PENDING Review', () => {

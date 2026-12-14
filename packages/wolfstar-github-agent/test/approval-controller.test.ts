@@ -87,12 +87,15 @@ describe('approval controller', () => {
         new AbortController().signal,
       ),
     ).toEqual(ok(undefined))
-    expect(body).toContain(
-      '[Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) posted this automated status.',
-    )
+    expect(body).toContain('🟠 **Approval needed** · outside contributor')
     expect(body).toContain('<!-- reviewed-sha: abc123 -->')
-    expect(body).toContain('`wolfstar-agent-review` label')
-    expect(body).toContain('head commit `abc123`')
+    expect(body).toContain('<kbd>wolfstar-agent-review</kbd> label')
+    expect(body).toContain(
+      'repair of [`abc123`](https://github.com/wolfstar-project/example/commit/abc123) wait for Wolfstar',
+    )
+    expect(body.split('\n').at(-1)).toBe(
+      "<sub>[Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) automated status, not Wolfstar's · [AI policy](https://redstar071.dev/blog/ai-in-open-source)</sub>",
+    )
   })
 
   it.each([false, true])(

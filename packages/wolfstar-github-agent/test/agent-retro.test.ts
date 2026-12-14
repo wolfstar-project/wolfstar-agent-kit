@@ -42,6 +42,7 @@ describe('agent retro evidence', () => {
         listWorkflowEvents: () => [{ ...event, reason: `Bearer abcdefghijklmnopqrstuvwxyz ${'x'.repeat(1000)}` }],
         summarizeWorkflowEvents: () => [],
         groupWorkflowFailures: () => [group],
+        listRoutineYieldRuns: () => [],
       },
       new Date(at),
     )
@@ -71,6 +72,7 @@ describe('agent retro evidence', () => {
         listWorkflowEvents: () => [],
         summarizeWorkflowEvents: () => [],
         groupWorkflowFailures: () => groups,
+        listRoutineYieldRuns: () => [],
       },
       new Date(at),
     )

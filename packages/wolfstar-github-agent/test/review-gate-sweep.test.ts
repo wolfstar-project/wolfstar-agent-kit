@@ -60,6 +60,8 @@ function gateRefresh(overrides: Partial<ReviewGateRefresh> = {}): ReviewGateRefr
     findings: [],
     confidence: 88,
     mergeRisk: null,
+    checked: null,
+    notChecked: null,
     gatesUpdatedAt: '2026-08-27T08:20:00.000Z',
     commentId: 42,
     publishedBody: '### 🤖 PENDING',
@@ -154,7 +156,14 @@ function recordPublishedRefreshReview(store: ReturnType<typeof openJournalStore>
       },
     }),
   ).toEqual({ _tag: 'Inserted', publicationId: 'published-refresh-publication' })
-  const body = terminalComment('abc123', 'base123', gates, [], 88, refreshed.reportedChecks)
+  const body = terminalComment({
+    headSha: 'abc123',
+    baseSha: 'base123',
+    gates,
+    findings: [],
+    confidence: 88,
+    reportedChecks: refreshed.reportedChecks,
+  })
   expect(
     store.stageReviewGateStatus({
       reviewRunId: 'published-refresh-review',
@@ -261,6 +270,7 @@ function harness(options: {
         repositories: [repositoryMapping()],
         store: {
           listReviewGateRefreshes: () => [options.review ?? gateRefresh()],
+          repairSource: () => null,
           repairRoundPlan: () => options.rounds ?? { _tag: 'Allowed', number: 1 },
           queueReviewFixForGate: ({ at: _at, ...input }) => {
             recorded.fixQueued.push(input)
@@ -698,7 +708,7 @@ describe('refreshReviewGates', () => {
       }),
     ])
     expect(recorded.edited).toBeUndefined()
-    expect(recorded.staged[0]?.body).toContain('### 🤖 READY · 88/100')
+    expect(recorded.staged[0]?.body).toContain('🟢 **Ready** · `88/100`')
     expect(recorded.staged[0]?.body).not.toContain('Waiting:')
     expect(recorded.stamped).toEqual([])
   })
@@ -710,8 +720,8 @@ describe('refreshReviewGates', () => {
     await owned.run()
     await unconfigured.run()
 
-    expect(owned.recorded.staged[0]?.body.split('\n').at(-1)).toBe(
-      'Comment `@wolfstar-agent <change to make>` to request a change, or `@wolfstar-agent rerun` to review this commit again.',
+    expect(owned.recorded.staged[0]?.body.split('\n').at(-1)).toMatch(
+      / · `@wolfstar-agent rerun` · `@wolfstar-agent stop` · `@wolfstar-agent <change>`<\/sub>$/,
     )
     expect(unconfigured.recorded.staged[0]?.body).not.toContain('@wolfstar-agent')
   })
@@ -726,7 +736,7 @@ describe('refreshReviewGates', () => {
         reviewRunId: 'run-1',
         outcome: 'READY',
         ci: 'Passed',
-        body: expect.stringContaining('### 🤖 READY'),
+        body: expect.stringContaining('🟢 **Ready**'),
       },
     ])
   })
@@ -792,7 +802,7 @@ describe('refreshReviewGates', () => {
         outcome: 'BLOCKED',
       }),
     ])
-    expect(recorded.staged[0]?.body).toContain('### 🤖 BLOCKED')
+    expect(recorded.staged[0]?.body).toContain('🟠 **Blocked**')
     // The score belongs to a passing verdict, so a blocked one never names it.
     expect(recorded.staged[0]?.body).not.toContain('88/100')
     expect(recorded.stamped).toEqual([])
@@ -835,7 +845,7 @@ describe('refreshReviewGates', () => {
         outcome: 'BLOCKED',
       }),
     ])
-    expect(recorded.staged[0]?.body).toContain('**Merge gate:** BLOCKED. The pull request has merge conflicts.')
+    expect(recorded.staged[0]?.body).toContain('🟠 **Blocked** · merge conflict; the review itself passed')
     expect(recorded.staged).toHaveLength(1)
     expect(recorded.stamped).toEqual([])
   })
@@ -1006,6 +1016,8 @@ describe('refreshReviewGates against the journal store', () => {
         gates,
         confidence: 88,
         findings: [],
+        checked: 'the parser against split chunks',
+        notChecked: 'Windows line endings',
       }),
     ).toEqual({ _tag: 'Inserted', reviewRunId: 'run-pending' })
     expect(
@@ -1085,8 +1097,15 @@ describe('refreshReviewGates against the journal store', () => {
     expect(publication).toMatchObject({
       reviewRunId: 'run-pending',
       desiredOutcome: 'READY',
-      body: expect.stringContaining('### 🤖 READY'),
+      body: expect.stringContaining('🟢 **Ready**'),
     })
+    // The restated comment keeps what the Review checked, read back from the Journal.
+    expect(publication?.body).toContain('Checked the parser against split chunks. Not checked: Windows line endings.')
+    expect(
+      store
+        .listReviewRuns('wolfstar-project/example', 24)
+        .every((run) => run.checked === 'the parser against split chunks'),
+    ).toBe(true)
   })
 
   it.each(['Dismissal', 'Pause', 'writes', 'policy'] as const)(

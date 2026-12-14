@@ -9,8 +9,8 @@ import { choice } from 'advocaat'
 import { APPROVAL_LABELS } from './approval-labels.ts'
 import { err, ok } from './result.ts'
 import { mirrorReviewCheckRun, reviewCheckRunUpdate } from './review-check-run.ts'
-import { AUTOMATED_REVIEW_MARKER, automatedDisclosure } from './review-comment.ts'
-import { cleanLine, updatedAtLabel } from './text.ts'
+import { AUTOMATED_REVIEW_MARKER, automatedDisclosure, statusLine } from './review-comment.ts'
+import { cleanLine } from './text.ts'
 
 export const PULL_REQUEST_TRIAGE_STATES = ['ADVERSARIAL_REVIEW_REQUIRED', 'ADVERSARIAL_REVIEW_SKIPPED'] as const
 
@@ -52,7 +52,14 @@ const PROSE_FILE_PATTERN = /(?:^|\/)(?:[^/]+\.(?:md|mdx|txt)|LICENSE[^/]*|CHANGE
 const PROSE_DIRECTORY_PATTERN = /^docs\//
 /** Agent instructions are behaviour, so they leave the prose set even when they end in `.md`. */
 const BEHAVIOUR_PATTERN =
-  /(?:^|\/)(?:SKILL\.md|AGENTS\.md|CLAUDE\.md|GLOSSARY\.md)$|(?:^|\/)(?:\.github|\.claude|\.codex[^/]*|agent-context)\//
+  /(?:^|\/)(?:SKILL\.md|AGENTS\.md|CLAUDE\.md|GLOSSARY\.md|REVIEW\.md)$|(?:^|\/)(?:\.github|\.claude|\.codex[^/]*|agent-context)\//
+/**
+ * Files GitHub or git read as repository policy. GitHub reads `CODEOWNERS` at
+ * the root, in `docs/`, and in `.github/`, which the instruction set already
+ * covers. git reads `.gitattributes` in any directory and `.gitmodules` at the
+ * root only.
+ */
+const REPOSITORY_POLICY_PATTERN = /^(?:docs\/)?CODEOWNERS$|(?:^|\/)\.gitattributes$|^\.gitmodules$/
 
 /**
  * Whether an agent reads this file as instructions.
@@ -64,8 +71,19 @@ export function isInstructionPath(path: string): boolean {
   return BEHAVIOUR_PATTERN.test(path)
 }
 
+/**
+ * Whether Auto merge must never merge a change to this file.
+ *
+ * It covers agent instructions, CI workflows, and repository policy files. A
+ * wrong change to one alters what every later agent, check run, or merge
+ * enforces, so no label and no Merge risk verdict lets it merge unread.
+ */
+export function isProtectedPath(path: string): boolean {
+  return isInstructionPath(path) || REPOSITORY_POLICY_PATTERN.test(path)
+}
+
 export function isProsePath(path: string): boolean {
-  if (isInstructionPath(path)) return false
+  if (isProtectedPath(path)) return false
   return PROSE_FILE_PATTERN.test(path) || PROSE_DIRECTORY_PATTERN.test(path)
 }
 
@@ -83,6 +101,9 @@ export function classifyPullRequestPaths(changedFiles: readonly string[]): PullR
 /**
  * The canonical comment a skip publishes. Carries the head commit marker, so
  * the next Review on a new head replaces it.
+ *
+ * Only a prose-only change reaches a skip: the path rule requires Review for
+ * every other path. The stored reason stays in small print for the audit.
  */
 export function reviewSkippedComment(
   headSha: string,
@@ -91,15 +112,16 @@ export function reviewSkippedComment(
   at: string,
 ): string {
   const workflow = JSON.stringify({ _tag: 'ReviewSkipped', headSha, baseSha })
-  return `${AUTOMATED_REVIEW_MARKER}
-<!-- reviewed-sha: ${headSha} -->
-<!-- workflow-state: ${workflow} -->
-### 🤖 REVIEW SKIPPED
-
-${automatedDisclosure({ kind: 'triage', updatedAt: updatedAtLabel(at) })}
-
-- **Reason:** ${cleanLine(result.reason)}
-- **Override:** Add the \`${APPROVAL_LABELS.review}\` label to force an adversarial Review.`
+  return [
+    AUTOMATED_REVIEW_MARKER,
+    `<!-- reviewed-sha: ${headSha} -->`,
+    `<!-- workflow-state: ${workflow} -->`,
+    statusLine('work', 'Review skipped', 'prose-only change'),
+    '',
+    `<sub>${cleanLine(result.reason)} Add the <kbd>${APPROVAL_LABELS.review}</kbd> label to review it anyway.</sub>`,
+    '',
+    automatedDisclosure({ kind: 'triage', at }),
+  ].join('\n')
 }
 
 export interface PullRequestTriageController {

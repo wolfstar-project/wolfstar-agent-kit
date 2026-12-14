@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { collectJobWorkflowContext } from '../src/job-workflow-context.ts'
 import { err, ok } from '../src/result.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 it('supplies preparation and default working directory absent from the failed log', async () => {
   const accesses: string[] = []
@@ -40,6 +40,7 @@ jobs:
     },
   } as unknown as Octokit
   const source = createGitHubAgentSource({
+    publicText: testPublicText,
     actorLogin: () => 'bot',
     ownAppId: 1,
     createClient: () => client,
@@ -179,6 +180,7 @@ it('preserves job logs when workflow metadata is unavailable', async () => {
     },
   } as unknown as Octokit
   const source = createGitHubAgentSource({
+    publicText: testPublicText,
     actorLogin: () => 'bot',
     ownAppId: 1,
     createClient: () => client,
