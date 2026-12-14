@@ -46,6 +46,12 @@
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/pre-commit-push.sh",
             "timeout": 10,
             "statusMessage": "Adding the commit format"
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/cf-d1-routing.sh",
+            "timeout": 10,
+            "statusMessage": "Checking D1 query tool"
           }
         ]
       }
