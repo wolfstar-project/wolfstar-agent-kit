@@ -7,6 +7,7 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fail=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# No git repository here, so merged-branch-guard.sh exits early unless a case builds one.
 cd "$work" || exit 1
 
 bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
@@ -89,10 +90,27 @@ expect_surface() {
 expect_hit 'wt-only deny' wt-only.sh "$(command_input 'git worktree add ../x TOKEN=s3cr3t-value')" deny claude CLAUDE_PROJECT_DIR=/project
 expect_hit 'pnpm-only rewrite' pnpm-only.sh "$(command_input 'npm install s3cr3t-value')" rewrite opencode WOLFSTAR_AGENT_HOOK_SURFACE=opencode
 expect_hit 'npx rewrite' pnpm-only.sh "$(command_input 'npx eslint .')" rewrite claude CLAUDE_PROJECT_DIR=/project
+expect_hit 'himalaya deny' himalaya-read-only.sh "$(command_input 'himalaya message delete 1')" deny claude CLAUDE_PROJECT_DIR=/project
+expect_hit 'pr-skill-only deny' pr-skill-only.sh "$(command_input 'gh pr create --title x --body s3cr3t-value')" deny claude CLAUDE_PROJECT_DIR=/project
+expect_hit 'github read deny' github-read-routing.sh "$(command_input 'gh pr view 1 --repo owner/public')" deny claude CLAUDE_PROJECT_DIR=/project
+expect_hit 'github watch deny' github-read-routing.sh "$(command_input 'WOLFSTAR_AGENT_GITHUB_PRIVATE=owner/private gh run watch 1 --repo owner/private')" deny codex PLUGIN_ROOT=/plugin
+
+# merged-branch-guard.sh denies from its session cache, so no GitHub call runs.
+repo="$work/merged-repo"
+git init -q -b feat/merged "$repo"
+session="hit-log-test-$RANDOM-$RANDOM"
+printf 'feat/merged\n' > "/tmp/claude-merged-branch-$session"
+merged_input=$(jq -nc --arg s "$session" '{session_id:$s,tool_input:{command:"git commit -m x"}}')
+(cd "$repo" || exit 1; expect_hit 'merged branch deny' merged-branch-guard.sh "$merged_input" deny claude CLAUDE_PROJECT_DIR=/project; exit "$fail") || fail=1
+rm -f "/tmp/claude-merged-branch-$session"
 
 # An allowed call logs nothing.
 expect_silent 'wt list' wt-only.sh 'wt list --format=json'
 expect_silent 'pnpm install' pnpm-only.sh 'pnpm install'
+expect_silent 'himalaya read' himalaya-read-only.sh 'himalaya envelope list'
+expect_silent 'agent-gh read' github-read-routing.sh 'agent-gh pr view 1 --repo owner/public'
+expect_silent 'pr skill create' pr-skill-only.sh 'WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --fill'
+expect_silent 'commit context' pre-commit-push.sh 'git commit -m "fix: x"'
 
 # Surface inference. The opencode plugin names itself. Claude Code sets
 # CLAUDE_PROJECT_DIR on every Hook. Codex user Hooks inherit only the Codex
@@ -123,7 +141,7 @@ run_hook wt-only.sh "$(call_input call-1)" "$state" PLUGIN_ROOT=/plugin >/dev/nu
 expect_lines 'one call, two runs' 1 "$state"
 run_hook wt-only.sh "$(call_input call-2)" "$state" >/dev/null
 expect_lines 'a second call' 2 "$state"
-run_hook pnpm-only.sh "$(jq -nc '{session_id:"session-1",tool_use_id:"call-2",tool_input:{command:"npm install"}}')" "$state" >/dev/null
+run_hook pr-skill-only.sh "$(jq -nc '{session_id:"session-1",tool_use_id:"call-2",tool_input:{command:"gh pr create --fill"}}')" "$state" >/dev/null
 expect_lines 'another Hook on the same call' 3 "$state"
 state="$work/state-parallel"
 for _ in 1 2 3 4; do run_hook wt-only.sh "$(call_input call-3)" "$state" >/dev/null & done
@@ -146,7 +164,7 @@ printf '%s' "$deny_input" | env -i PATH="$PATH" HOME="$work/home" CLAUDE_PROJECT
 # A failed write changes nothing. A regular file blocks the directory, even for root.
 blocked="$work/blocked-state"
 : > "$blocked"
-for case in "wt-only.sh|git worktree add ../x" "pnpm-only.sh|npm install"; do
+for case in "wt-only.sh|git worktree add ../x" "pnpm-only.sh|npm install" "github-read-routing.sh|gh api repos/owner/public"; do
   hook=${case%%|*}
   command=${case#*|}
   writable="$work/state-$RANDOM-$RANDOM"
