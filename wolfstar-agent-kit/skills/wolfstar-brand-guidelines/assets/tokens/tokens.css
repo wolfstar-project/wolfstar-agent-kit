@@ -1,0 +1,250 @@
+/* Wolfstar Design System — generated from tokens.json */
+:root,
+[data-theme='default'] {
+  --wolf-blurple: #5865f2;
+  --wolf-blurple-hover: #4752c4;
+  --wolf-blurple-active: #3c45a5;
+  --wolf-blurple-soft: #5865f21f;
+  --wolf-red: #ff0000;
+  --wolf-red-deep: #ac2222;
+  --wolf-black: #000000;
+  --ink-900: #18191c;
+  --ink-800: #202225;
+  --ink-700: #2b2d31;
+  --ink-600: #313338;
+  --ink-500: #383a40;
+  --ink-400: #404249;
+  --ink-300: #4f555c;
+  --ink-200: #99aab5;
+  --ink-100: #b5bbc0;
+  --ink-050: #dbdee1;
+  --white: #ffffff;
+  --status-online: #3ba55c;
+  --status-idle: #faa61a;
+  --status-dnd: #ed4245;
+  --status-offline: #80848e;
+  --status-stream: #593695;
+  --success: #3ba55c;
+  --warning: #faa61a;
+  --danger: #ed4245;
+  --info: #5865f2;
+  --spectrum-red: #fd0000;
+  --spectrum-orange: #fc8b00;
+  --spectrum-yellow: #fee400;
+  --spectrum-green: #119e0b;
+  --spectrum-blue: #0644b2;
+  --spectrum-purple: #c12edb;
+  --boost-pink: #ff73fa;
+  --boost-mauve: #e090a9;
+  --boost-violet: #c37cdc;
+  --bg-app: var(--ink-900);
+  --surface-rail: var(--ink-800);
+  --surface-base: var(--ink-700);
+  --surface-raised: var(--ink-600);
+  --surface-input: var(--ink-500);
+  --surface-hover: #ffffff0a;
+  --surface-active: #ffffff14;
+  --border-subtle: #ffffff0d;
+  --border-default: var(--ink-400);
+  --border-strong: var(--ink-300);
+  --text-primary: var(--ink-050);
+  --text-secondary: var(--ink-100);
+  --text-muted: var(--ink-200);
+  --text-link: #00a8fc;
+  --text-on-brand: var(--white);
+  --focus-ring: var(--wolf-blurple);
+  --shadow-low: 0 1px 0 rgba(0, 0, 0, 0.2), 0 1.5px 0 rgba(0, 0, 0, 0.05), 0 2px 0 rgba(0, 0, 0, 0.05);
+  --shadow-medium: 0 4px 4px rgba(0, 0, 0, 0.16);
+  --shadow-high: 0 8px 16px rgba(0, 0, 0, 0.24);
+  --shadow-modal: 0 0 0 1px rgba(0, 0, 0, 0.15), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-glow: 0 0 0 3px #5865f21f;
+}
+[data-theme='light'] {
+  --bg-app: #f2f3f5;
+  --surface-rail: #e3e5e8;
+  --surface-base: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-input: #ebedef;
+  --surface-hover: #00000008;
+  --surface-active: #00000012;
+  --border-subtle: #0000000d;
+  --border-default: #e0e1e5;
+  --border-strong: #c4c9ce;
+  --text-primary: #060607;
+  --text-secondary: #4e5058;
+  --text-muted: #80848e;
+  --text-link: #006ce7;
+  --text-on-brand: #ffffff;
+  --focus-ring: var(--wolf-blurple);
+}
+:root {
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --rail-width: 72px;
+  --sidebar-width: 240px;
+  --header-height: 48px;
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+  --radius-rail: 24px;
+  --ease-standard: cubic-bezier(0.3, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 100ms;
+  --dur-base: 170ms;
+  --dur-slow: 250ms;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --lh-tight: 1.1;
+  --lh-snug: 1.25;
+  --lh-normal: 1.4;
+  --lh-relaxed: 1.6;
+  --ls-tight: -0.02em;
+  --ls-normal: 0;
+  --ls-wide: 0.08em;
+  --font-display: 'Geist', 'Whitney', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Geist', 'Whitney', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-legacy: 'Whitney', 'Geist', -apple-system, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --text-fs-display: 400 44px/1.4 var(--font-body);
+  --text-fs-h1: 400 32px/1.4 var(--font-body);
+  --text-fs-h2: 400 24px/1.4 var(--font-body);
+  --text-fs-h3: 400 20px/1.4 var(--font-body);
+  --text-fs-title: 400 16px/1.4 var(--font-body);
+  --text-fs-body: 400 15px/1.4 var(--font-body);
+  --text-fs-sm: 400 14px/1.4 var(--font-body);
+  --text-fs-label: 400 12px/1.4 var(--font-body);
+  --text-fs-xs: 400 11px/1.4 var(--font-body);
+}
+.fs-display {
+  font-family: var(--font-body);
+  font-size: 44px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.fs-h1 {
+  font-family: var(--font-body);
+  font-size: 32px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.fs-h2 {
+  font-family: var(--font-body);
+  font-size: 24px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.fs-h3 {
+  font-family: var(--font-body);
+  font-size: 20px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.fs-title {
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.fs-body {
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.fs-sm {
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.fs-label {
+  font-family: var(--font-body);
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+.fs-xs {
+  font-family: var(--font-body);
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('../fonts/Geist-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('../fonts/Geist-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('../fonts/Geist-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('../fonts/Geist-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../fonts/GeistMono-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../fonts/GeistMono-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../fonts/GeistMono-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../fonts/GeistMono-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
