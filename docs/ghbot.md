@@ -40,6 +40,8 @@ Open a new shell afterwards.
 Any owner other than `wolfstar-project`, a directory that is not a repository, and a repository it cannot name all stop with an error, and 1Password is never asked.
 `ghbot whoami` is the only call that skips the check.
 
+Without `-R`, `ghbot` also sets `GH_REPO` to the repository of `origin` for that call. `gh` otherwise prefers a remote named `upstream`, so a fork of another owner's repository would send `ghbot pr view` there. A `GH_REPO` already in your environment is checked instead of `origin`.
+
 The check reads the repository, not an API path: `ghbot api repos/other/x` from inside a `wolfstar-project` checkout passes it.
 The token's own permissions are the limit there.
 

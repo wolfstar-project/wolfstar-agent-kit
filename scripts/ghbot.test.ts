@@ -45,6 +45,7 @@ interface Outcome {
   stdout: string
   ghArgs: string | null
   ghToken: string | null
+  ghRepo: string | null
   opCalls: string | null
 }
 
@@ -58,6 +59,7 @@ function outcome(root: string, result: ReturnType<typeof spawnSync>): Outcome {
     stdout: String(result.stdout).replace(/\r\n/g, '\n'),
     ghArgs: gh?.match(/^args:(.*)$/m)?.[1] ?? null,
     ghToken: gh?.match(/^token:(.*)$/m)?.[1] ?? null,
+    ghRepo: gh?.match(/^repo:(.*)$/m)?.[1] ?? null,
     opCalls: read(join(root, 'op.txt')),
   }
 }
@@ -73,7 +75,7 @@ function runBash(cwd: string, args: string[], extra: Record<string, string> = {}
   )
   writeFileSync(
     join(bin, 'gh'),
-    `#!/bin/sh\nprintf 'args:%s\\ntoken:%s\\n' "$*" "\${GH_TOKEN:-}" > "${root}/gh.txt"\n`,
+    `#!/bin/sh\nprintf 'args:%s\\ntoken:%s\\nrepo:%s\\n' "$*" "\${GH_TOKEN:-}" "\${GH_REPO:-}" > "${root}/gh.txt"\n`,
     { mode: 0o755 },
   )
   const result = spawnSync(
@@ -90,7 +92,7 @@ function runPwsh(cwd: string, args: string[], extra: Record<string, string> = {}
   const script = [
     `. ${quote(ghbotPs1)}`,
     `function op { Add-Content -LiteralPath ${quote(join(root, 'op.txt'))} -Value ($args -join ' '); if ($env:OP_FAIL) { $global:LASTEXITCODE = 1; return }; $global:LASTEXITCODE = 0; 'token-fixture' }`,
-    `function gh { Set-Content -LiteralPath ${quote(join(root, 'gh.txt'))} -Value ('args:' + ($args -join ' ') + [Environment]::NewLine + 'token:' + $env:GH_TOKEN); $global:LASTEXITCODE = 0 }`,
+    `function gh { Set-Content -LiteralPath ${quote(join(root, 'gh.txt'))} -Value ('args:' + ($args -join ' ') + [Environment]::NewLine + 'token:' + $env:GH_TOKEN + [Environment]::NewLine + 'repo:' + $env:GH_REPO); $global:LASTEXITCODE = 0 }`,
     `$a = @(${quote(JSON.stringify(args))} | ConvertFrom-Json)`,
     `ghbot @a`,
     `$code = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }`,
@@ -125,6 +127,23 @@ function behaviour(name: string, run: Runner) {
       const result = run(directory, ['pr', 'create'])
       expect(result.ghArgs).toBe('pr create')
       expect(result.ghToken).toBe('token-fixture')
+    })
+
+    it('pins gh to origin so a second remote cannot redirect the command', () => {
+      const root = temporaryRoot()
+      const directory = repository(root, 'kit', 'git@github.com:wolfstar-project/wolfstar-agent-kit.git')
+      spawnSync('git', ['remote', 'add', 'upstream', 'git@github.com:someone/else-kit.git'], { cwd: directory })
+      const result = run(directory, ['pr', 'view', '49'])
+      expect(result.ghRepo).toBe('wolfstar-project/wolfstar-agent-kit')
+      expect(run(tmpdir(), ['-R', 'wolfstar-project/x', 'pr', 'view', '1']).ghRepo).toBe('')
+    })
+
+    it('follows GH_REPO from the environment and checks its owner', () => {
+      const allowed = run(tmpdir(), ['pr', 'view', '1'], { GH_REPO: 'wolfstar-project/x' })
+      expect(allowed.ghArgs).toBe('pr view 1')
+      const refused = run(tmpdir(), ['pr', 'view', '1'], { GH_REPO: 'other/x' })
+      expect(refused.ghArgs).toBeNull()
+      expect(refused.stderr).toContain('only wolfstar-project repositories')
     })
 
     it.each([

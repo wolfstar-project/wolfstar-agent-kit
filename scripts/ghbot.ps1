@@ -5,7 +5,9 @@
 # Each call reads the token from 1Password and gives it to that one gh command as
 # GH_TOKEN, then restores the old value. Nothing is written to disk, and the
 # active gh login is untouched. It refuses any owner other than wolfstar-project,
-# and any repository it cannot name. scripts/ghbot.sh is the bash twin.
+# and any repository it cannot name. Without -R it pins gh to the repository of
+# origin (GH_REPO), so a second remote such as upstream cannot redirect the command.
+# scripts/ghbot.sh is the bash twin.
 #
 #   ghbot pr create ...            repository of the current directory
 #   ghbot -R wolfstar-project/x pr view 1
@@ -20,6 +22,7 @@ function ghbot {
   $field = if ($env:WOLFSTAR_GHBOT_OP_FIELD) { $env:WOLFSTAR_GHBOT_OP_FIELD } else { 'credenziale' }
   # PowerShell reads `--json number,title` as an array; gh wants the one string back.
   $passArgs = @(foreach ($argument in $args) { if ($argument -is [array]) { $argument -join ',' } else { $argument } })
+  $pinned = $null
   $whoami = ($passArgs.Count -eq 1 -and $passArgs[0] -eq 'whoami')
 
   if (-not $whoami) {
@@ -30,9 +33,12 @@ function ghbot {
     }
     if ($repo) {
       $target = ($repo -replace '^(https?://)?([^/]+\.[^/]+/)?', '').Split('/')[0]
+    } elseif ($env:GH_REPO) {
+      $target = ($env:GH_REPO -replace '^(https?://)?([^/]+\.[^/]+/)?', '').Split('/')[0]
     } else {
+      # Pin gh to origin: another remote (upstream) must not decide where the command goes.
       $remote = git remote get-url origin 2>$null
-      $target = if ($remote -match '[:/]([^/:]+)/[^/]+?(\.git)?$') { $Matches[1] } else { $null }
+      if ($remote -match '[:/]([^/:]+)/([^/]+?)(\.git)?$') { $target = $Matches[1]; $pinned = "$($Matches[1])/$($Matches[2])" } else { $target = $null }
     }
     if ($target -ne $owner) {
       Write-Error "ghbot: only $owner repositories (this one: '$target'). Use gh for anything else."
@@ -48,11 +54,14 @@ function ghbot {
     return
   }
   $previous = $env:GH_TOKEN
+  $previousRepo = $env:GH_REPO
   $env:GH_TOKEN = $raw.Trim()
+  if ($pinned) { $env:GH_REPO = $pinned }
   try {
     if ($whoami) { gh api user --jq .login } else { gh @passArgs }
   } finally {
     $env:GH_TOKEN = $previous
+    $env:GH_REPO = $previousRepo
     Remove-Variable raw -ErrorAction SilentlyContinue
   }
 }
