@@ -2,12 +2,8 @@
 # ghbot: run gh as the wolfstarbot machine account, for wolfstar-project repositories only.
 #
 # Dot-source this file; scripts/setup-ghbot.ps1 does that from your profile.
-# Each call reads the token from 1Password and gives it to that one gh command as
-# GH_TOKEN, then restores the old value. Nothing is written to disk, and the
-# active gh login is untouched. It refuses any owner other than wolfstar-project,
-# and any repository it cannot name. Without -R it pins gh to the repository of
-# origin (GH_REPO), so a second remote such as upstream cannot redirect the command.
-# scripts/ghbot.sh is the bash twin.
+# Uses 1Password or an isolated GitHub CLI profile. The active gh login is untouched.
+# scripts/ghbot.sh is the Bash twin.
 #
 #   ghbot pr create ...            repository of the current directory
 #   ghbot -R wolfstar-project/x pr view 1
@@ -22,46 +18,102 @@ function ghbot {
   $field = if ($env:WOLFSTAR_GHBOT_OP_FIELD) { $env:WOLFSTAR_GHBOT_OP_FIELD } else { 'credenziale' }
   # PowerShell reads `--json number,title` as an array; gh wants the one string back.
   $passArgs = @(foreach ($argument in $args) { if ($argument -is [array]) { $argument -join ',' } else { $argument } })
-  $pinned = $null
   $whoami = ($passArgs.Count -eq 1 -and $passArgs[0] -eq 'whoami')
 
-  if (-not $whoami) {
-    $repo = $null
+  $isLogin = ($passArgs.Count -eq 1 -and $passArgs[0] -eq 'login')
+  $auth = if ($env:WOLFSTAR_GHBOT_AUTH) { $env:WOLFSTAR_GHBOT_AUTH } else { '1password' }
+  if ($auth -cnotin '1password', 'gh') {
+    [Console]::Error.WriteLine('ghbot: WOLFSTAR_GHBOT_AUTH must be 1password or gh')
+    $global:LASTEXITCODE = 2
+    return
+  }
+
+  $repo = $null
+  if (-not $whoami -and -not $isLogin) {
     for ($i = 0; $i -lt $passArgs.Count; $i++) {
-      if ($passArgs[$i] -in '-R', '--repo' -and $i + 1 -lt $passArgs.Count) { $repo = $passArgs[$i + 1]; break }
-      if ($passArgs[$i] -like '--repo=*') { $repo = $passArgs[$i].Substring(7); break }
+      $arg = $passArgs[$i]
+      if ($arg -ceq '--') { break }
+      if ($arg -clike '--hostname*' -or ($arg -clike '-R?*')) {
+        [Console]::Error.WriteLine('ghbot: only github.com is supported; use -R OWNER/REPO')
+        $global:LASTEXITCODE = 2
+        return
+      }
+      if ($arg -cin '-R', '--repo' -or $arg -clike '--repo=*') {
+        if ($null -ne $repo) {
+          [Console]::Error.WriteLine('ghbot: specify the repository only once')
+          $global:LASTEXITCODE = 2
+          return
+        }
+        $repo = if ($arg -clike '--repo=*') { $arg.Substring(7) } elseif (++$i -lt $passArgs.Count) { $passArgs[$i] }
+        if ([string]::IsNullOrWhiteSpace($repo)) { $global:LASTEXITCODE = 2; return }
+      }
     }
-    if ($repo) {
-      $target = ($repo -replace '^(https?://)?([^/]+\.[^/]+/)?', '').Split('/')[0]
-    } elseif ($env:GH_REPO) {
-      $target = ($env:GH_REPO -replace '^(https?://)?([^/]+\.[^/]+/)?', '').Split('/')[0]
+    if ($null -eq $repo -and $env:GH_REPO) { $repo = $env:GH_REPO }
+    if ($null -ne $repo) {
+      $repo = $repo -creplace '^(https://)?github\.com/', ''
     } else {
-      # Pin gh to origin: another remote (upstream) must not decide where the command goes.
       $remote = git remote get-url origin 2>$null
-      if ($remote -match '[:/]([^/:]+)/([^/]+?)(\.git)?$') { $target = $Matches[1]; $pinned = "$($Matches[1])/$($Matches[2])" } else { $target = $null }
+      $repo = if ($remote -match '[:/]([^/:]+/[^/]+)$') { $Matches[1] -replace '\.git$', '' }
     }
-    if ($target -ne $owner) {
-      Write-Error "ghbot: only $owner repositories (this one: '$target'). Use gh for anything else."
+    $target = if ($repo -match '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$') { $repo.Split('/')[0] }
+    if ($target -cne $owner) {
+      [Console]::Error.WriteLine("ghbot: only $owner repositories (this one: '$target'). Use gh for anything else.")
       $global:LASTEXITCODE = 1
       return
     }
   }
 
-  $raw = op item get $item --fields "label=$field" --reveal 2>$null
-  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($raw)) {
-    Write-Error 'ghbot: could not read the token from 1Password (is it unlocked?)'
-    $global:LASTEXITCODE = 1
-    return
+  # Restore the caller's environment even if a command fails.
+  $saved = @{}
+  foreach ($name in 'GH_CONFIG_DIR', 'GH_HOST', 'GH_REPO', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN') {
+    $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
   }
-  $previous = $env:GH_TOKEN
-  $previousRepo = $env:GH_REPO
-  $env:GH_TOKEN = $raw.Trim()
-  if ($pinned) { $env:GH_REPO = $pinned }
+  $PSNativeCommandUseErrorActionPreference = $false
   try {
-    if ($whoami) { gh api user --jq .login } else { gh @passArgs }
+    foreach ($name in 'GH_REPO', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN') {
+      [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
+    $config = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $HOME '.config' }
+    $env:GH_CONFIG_DIR = if ($env:WOLFSTAR_GHBOT_CONFIG_DIR) { $env:WOLFSTAR_GHBOT_CONFIG_DIR } else { Join-Path $config 'wolfstar-ghbot' }
+    $env:GH_HOST = 'github.com'
+
+    if ($isLogin) {
+      if ($auth -cne 'gh') {
+        [Console]::Error.WriteLine('ghbot: login is only needed in GitHub CLI mode')
+        $global:LASTEXITCODE = 2
+        return
+      }
+      gh auth login --hostname github.com --web --git-protocol ssh --skip-ssh-key
+      if ($LASTEXITCODE -ne 0) { return }
+    }
+
+    if ($auth -ceq 'gh') {
+      $raw = gh auth token --hostname github.com 2>$null
+      $message = 'ghbot: no credential in the bot profile; run ghbot login'
+    } else {
+      $raw = op item get $item --fields "label=$field" --reveal 2>$null
+      $message = 'ghbot: could not read the token from 1Password (is it unlocked?)'
+    }
+    if ($LASTEXITCODE -ne 0 -or $raw -isnot [string] -or [string]::IsNullOrWhiteSpace($raw)) {
+      [Console]::Error.WriteLine($message)
+      $global:LASTEXITCODE = 1
+      return
+    }
+
+    $env:GH_TOKEN = $raw.Trim()
+    $login = gh api --hostname github.com user --jq .login 2>$null
+    if ($LASTEXITCODE -ne 0 -or $login -isnot [string] -or $login -cne 'wolfstarbot') {
+      [Console]::Error.WriteLine('ghbot: could not verify the credential as wolfstarbot on github.com; no command was run')
+      $global:LASTEXITCODE = 1
+      return
+    }
+    if ($whoami -or $isLogin) {
+      $login
+    } else {
+      $env:GH_REPO = "github.com/$repo"
+      gh @passArgs
+    }
   } finally {
-    $env:GH_TOKEN = $previous
-    $env:GH_REPO = $previousRepo
-    Remove-Variable raw -ErrorAction SilentlyContinue
+    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
   }
 }

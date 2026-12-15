@@ -8,6 +8,8 @@
   safe to repeat. scripts/setup-ghbot.sh does the same for bash and WSL.
 .PARAMETER ProfilePath
   The profile to edit. Defaults to the current user's profile for this host.
+.PARAMETER Auth
+  Credential source: gh for an isolated GitHub CLI profile, or 1password.
 .PARAMETER Uninstall
   Remove the block and the installed copy.
 .NOTES
@@ -15,6 +17,7 @@
 #>
 param(
   [string]$ProfilePath = $PROFILE.CurrentUserCurrentHost,
+  [ValidateSet('gh', '1password')][string]$Auth,
   [switch]$Uninstall
 )
 
@@ -37,12 +40,30 @@ if ($Uninstall) {
   return
 }
 
+if ($Auth) {
+  $Auth = $Auth.ToLowerInvariant()
+} else {
+  $Auth = '1password'
+  $managed = [regex]::Match($current, $pattern).Value
+  if ($managed -match 'WOLFSTAR_GHBOT_AUTH = ''(gh|1password)''') { $Auth = $Matches[1] }
+  $nonInteractive = [Environment]::GetCommandLineArgs() -match '^-(?:noni|noninteractive)$'
+  if (-not $nonInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
+    $choice = Read-Host "GitHub login: gh (without 1Password) or 1password [$Auth]"
+    if ($choice) { $Auth = $choice.ToLowerInvariant() }
+    if ($Auth -cnotin 'gh', '1password') { throw 'Choose gh or 1password.' }
+  }
+}
+
 New-Item -ItemType Directory -Force -Path $destDir, (Split-Path -Parent $ProfilePath) | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ghbot.ps1') -Destination (Join-Path $destDir 'ghbot.ps1') -Force
 if ((Test-Path -LiteralPath $ProfilePath) -and -not (Test-Path -LiteralPath "$ProfilePath.bak-before-ghbot")) {
   Copy-Item -LiteralPath $ProfilePath -Destination "$ProfilePath.bak-before-ghbot"
 }
 $installed = (Join-Path $destDir 'ghbot.ps1').Replace("'", "''")
-$block = "$begin`n. '$installed'`n$end"
+$block = "$begin`n`$env:WOLFSTAR_GHBOT_AUTH = '$Auth'`n. '$installed'`n$end"
 Set-Content -LiteralPath $ProfilePath -Value ($stripped.TrimEnd() + "`n`n" + $block) -Encoding utf8
-Write-Host "ghbot installed in $ProfilePath (open a new shell, then run: ghbot whoami)"
+if ($Auth -eq 'gh') {
+  Write-Host "ghbot installed in $ProfilePath (open a new shell, run ghbot login as wolfstarbot, then ghbot whoami)"
+} else {
+  Write-Host "ghbot installed in $ProfilePath (open a new shell, then run: ghbot whoami)"
+}

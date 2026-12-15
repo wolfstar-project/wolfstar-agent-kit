@@ -3,7 +3,7 @@
 # ~/.local/share/wolfstar-agent-kit and sources it from a marked block in the
 # profile. Running it again replaces the block, so it is safe to repeat.
 #
-#   scripts/setup-ghbot.sh [--profile FILE] [--uninstall]
+#   scripts/setup-ghbot.sh [--profile FILE] [--auth gh|1password] [--uninstall]
 #
 # The profile defaults to ~/.bashrc. WOLFSTAR_GHBOT_HOME moves the install directory.
 set -euo pipefail
@@ -14,12 +14,18 @@ source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dest_dir=${WOLFSTAR_GHBOT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/wolfstar-agent-kit}
 profile=$HOME/.bashrc
 uninstall=0
+auth=""
 
 while [ "$#" -gt 0 ]; do
   case $1 in
     --profile)
       [ "$#" -ge 2 ] || { echo "setup-ghbot: --profile needs a file" >&2; exit 2; }
       profile=$2
+      shift 2
+      ;;
+    --auth)
+      [ "$#" -ge 2 ] || { echo "setup-ghbot: --auth needs gh or 1password" >&2; exit 2; }
+      case $2 in gh|1password) auth=$2 ;; *) echo "setup-ghbot: --auth must be gh or 1password" >&2; exit 2 ;; esac
       shift 2
       ;;
     --uninstall)
@@ -64,6 +70,23 @@ if [ "$uninstall" -eq 1 ]; then
   exit 0
 fi
 
+if [ -z "$auth" ]; then
+  auth=1password
+  if [ -f "$profile" ]; then
+    saved_auth=$(awk -v begin="$begin" -v end="$end" '
+      $0 == begin { managed = 1; next }
+      $0 == end { managed = 0 }
+      managed && /^export WOLFSTAR_GHBOT_AUTH=(gh|1password)$/ { sub(/.*=/, ""); print; exit }
+    ' "$profile")
+    auth=${saved_auth:-$auth}
+  fi
+  if [ -t 0 ] && [ -t 1 ]; then
+    read -r -p "GitHub login: gh (without 1Password) or 1password [$auth]: " choice
+    auth=${choice:-$auth}
+    case $auth in gh|1password) ;; *) echo "setup-ghbot: choose gh or 1password" >&2; exit 2 ;; esac
+  fi
+fi
+
 mkdir -p "$dest_dir" "$(dirname "$profile")"
 cp "$source_dir/ghbot.sh" "$dest_dir/ghbot.sh"
 if [ -f "$profile" ] && [ ! -e "$profile.bak-before-ghbot" ]; then
@@ -73,7 +96,12 @@ current=$(strip_block)
 write_profile "${current:+$current
 }
 $begin
+export WOLFSTAR_GHBOT_AUTH=$auth
 [ -f \"$dest_dir/ghbot.sh\" ] && . \"$dest_dir/ghbot.sh\"
 $end
 "
-echo "ghbot installed in $profile (open a new shell, then run: ghbot whoami)"
+if [ "$auth" = gh ]; then
+  echo "ghbot installed in $profile (open a new shell, run ghbot login as wolfstarbot, then ghbot whoami)"
+else
+  echo "ghbot installed in $profile (open a new shell, then run: ghbot whoami)"
+fi
