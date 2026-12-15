@@ -312,7 +312,7 @@ const kindIcon = { issue: 'i-octicon-issue-opened-16', pull_request: 'i-octicon-
 </script>
 
 <template>
-  <div class="relative flex h-full flex-col">
+  <div class="relative flex h-full flex-col bg-(--canvas-ground)">
     <h1 class="sr-only">Timeline</h1>
 
     <BoardIncidentRow
