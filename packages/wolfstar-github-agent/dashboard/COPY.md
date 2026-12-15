@@ -218,6 +218,12 @@ The dashboard uses short, direct controls and specific state descriptions.
 | Conflict stop summary             | The Service cannot resolve this merge conflict.                                                                                  | Needs you card for a stopped Conflict resolution                                       |
 | Conflict stop control             | View conflict steps                                                                                                              | Opens the Service reason, which names one exact step                                   |
 | Conflict stop control description | Read the exact step below. This button changes nothing.                                                                          | Conflict stop control                                                                  |
+| Sidebar collapse                  | Collapse                                                                                                                         | Sidebar foot control                                                                   |
+| Sidebar collapse label            | Collapse sidebar                                                                                                                 | Accessible name and tooltip                                                            |
+| Sidebar expand label              | Expand sidebar                                                                                                                   | Accessible name and tooltip of the collapsed sidebar                                   |
+| Tab bar more                      | More                                                                                                                             | Phone tab for reference pages                                                          |
+| Attention show                    | Show {Needs you or Agent tasks}                                                                                                  | Accessible name of the Board toggle while collapsed                                    |
+| Attention hide                    | Hide {Needs you or Agent tasks}                                                                                                  | Accessible name of the Board toggle while open                                         |
 
 ## Register by context
 

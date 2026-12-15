@@ -97,7 +97,8 @@ describe.skipIf(!available)('worktree sweep task installer', () => {
     expect(run(['update', '--root', tmpdir(), '--force']).status).toBe(2)
     expect(run(['status', 'extra']).status).toBe(2)
     expect(run([]).status).toBe(2)
-  })
+    // Seven PowerShell starts in a row: about 5 s on a loaded Windows runner, so the default budget is too tight.
+  }, 30_000)
 
   it.skipIf(windows)('refuses to register a task outside Windows', () => {
     const root = home()

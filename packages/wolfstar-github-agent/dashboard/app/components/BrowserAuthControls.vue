@@ -1,5 +1,7 @@
 <script setup lang="ts">
 defineOptions({ inheritAttrs: false })
+/** In the sidebar the control is a labelled row, elsewhere an icon. */
+const { labelled = false } = defineProps<{ labelled?: boolean }>()
 const auth = useBrowserAuth()
 const open = ref(false)
 const error = ref('')
@@ -22,7 +24,12 @@ async function signOut() {
       icon="i-octicon-sign-out-16"
       color="neutral"
       variant="ghost"
-      class="w-full min-h-11 min-w-11 justify-center rounded-none"
+      :label="labelled ? 'Sign out' : undefined"
+      :class="
+        labelled
+          ? 'h-9 w-full justify-start gap-3 rounded-md px-2.5 text-sm font-medium text-muted hover:bg-accented/50 hover:text-highlighted'
+          : 'size-9 justify-center rounded-md'
+      "
       :disabled="auth.pending.value !== null"
       @click="confirmSignOut"
     />
