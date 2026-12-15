@@ -1,23 +1,22 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useMediaQuery } from '@vueuse/core'
-import { mobileBarPaths, pageTabs, settingsTab } from '../utils/navigation.ts'
 import { restartNotice } from '../utils/system.ts'
 
 /**
  * Everything that is not a decision: Selection mode, Restart, Notifications,
- * Theme, Keyboard, How it works. Below `md` the pages the bottom bar leaves out
- * live here too. The trigger is replaceable, so the bottom bar can label it.
+ * Theme, Keyboard. Below `lg` Pause lives here too, because the header
+ * shows it only on wide screens. Pages live in the sidebar and the tab bar.
  */
-const { side = 'bottom' } = defineProps<{ side?: 'top' | 'bottom' }>()
 const emit = defineEmits<{ keyboard: [] }>()
 
-const { snapshot, controlsUnavailable, controlPending, setSelectionMode, requestRestart } = useDashboard()
+const { snapshot, controlsUnavailable, controlPending, setSelectionMode, setAgentControl, requestRestart } =
+  useDashboard()
 const notifications = useNotifications()
 const colorMode = useColorMode()
 const toast = useToast()
 
-const wide = useMediaQuery('(min-width: 48rem)')
+const wide = useMediaQuery('(min-width: 64rem)')
 const route = useRoute()
 const sessionPage = computed(() => route.path === '/sessions')
 
@@ -25,6 +24,8 @@ const restart = computed(() => restartNotice(snapshot.value.restartRequest))
 const restartActive = computed(
   () => snapshot.value.restartRequest?._tag === 'Requested' || snapshot.value.restartRequest?._tag === 'Restarting',
 )
+const paused = computed(() => snapshot.value.agentControl._tag === 'Paused')
+
 async function toggleNotifications(): Promise<void> {
   const result = await notifications.toggle()
   if (result._tag === 'Blocked')
@@ -38,14 +39,19 @@ const themes = [
 ] as const
 
 const items = computed<DropdownMenuItem[][]>(() => {
-  // The Sessions page has no bottom bar, so its menu lists every page. Elsewhere the
-  // bar holds the main pages and Pause, and this menu holds the rest.
   const compact: DropdownMenuItem[][] = wide.value
     ? []
     : [
-        [...pageTabs, settingsTab]
-          .filter((tab) => sessionPage.value || !mobileBarPaths.includes(tab.to))
-          .map(({ label, to, icon }) => ({ label, to, icon })),
+        sessionPage.value
+          ? []
+          : [
+              {
+                label: paused.value ? 'Resume' : 'Pause',
+                icon: paused.value ? 'i-octicon-play-16' : 'i-octicon-stop-16',
+                disabled: controlPending.value || controlsUnavailable.value,
+                onSelect: () => setAgentControl(paused.value ? 'resume' : 'pause'),
+              },
+            ],
       ]
   return [
     ...compact,
@@ -107,7 +113,6 @@ const items = computed<DropdownMenuItem[][]>(() => {
         kbds: ['?'],
         onSelect: () => emit('keyboard'),
       },
-      { label: 'How it works', to: '/flow', icon: 'i-octicon-workflow-16' },
     ],
     sessionPage.value
       ? []
@@ -129,17 +134,15 @@ const items = computed<DropdownMenuItem[][]>(() => {
 </script>
 
 <template>
-  <UDropdownMenu :items="items" :content="{ align: 'end', side }" :ui="{ content: 'w-80 max-w-[calc(100vw-1rem)]' }">
-    <slot>
-      <UButton
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        square
-        icon="i-octicon-kebab-horizontal-16"
-        aria-label="More"
-        title="More"
-      />
-    </slot>
+  <UDropdownMenu :items="items" :content="{ align: 'end' }" :ui="{ content: 'w-80' }">
+    <UButton
+      color="neutral"
+      variant="ghost"
+      size="sm"
+      square
+      icon="i-octicon-kebab-horizontal-16"
+      aria-label="More"
+      title="More"
+    />
   </UDropdownMenu>
 </template>
