@@ -175,6 +175,21 @@ function behaviour(name: string, run: Runner) {
 describe.skipIf(!bashAvailable)('bash', () => behaviour('bash', runBash))
 describe.skipIf(!pwshAvailable)('powershell', () => behaviour('PowerShell', runPwsh))
 
+describe.skipIf(!pwshAvailable)('ghbot typed at a PowerShell prompt', () => {
+  it('keeps a comma list such as --json number,title as one argument', () => {
+    const root = temporaryRoot()
+    const quote = (value: string) => `'${value.replaceAll("'", "''")}'`
+    const script = [
+      `. ${quote(ghbotPs1)}`,
+      `function op { $global:LASTEXITCODE = 0; 'token-fixture' }`,
+      `function gh { Set-Content -LiteralPath ${quote(join(root, 'gh.txt'))} -Value ('args:' + ($args -join '|')); $global:LASTEXITCODE = 0 }`,
+      `ghbot -R wolfstar-project/x pr list --json number,title,url --limit 5`,
+    ].join('\n')
+    spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' })
+    expect(read(join(root, 'gh.txt'))).toBe('args:-R|wolfstar-project/x|pr|list|--json|number,title,url|--limit|5')
+  })
+})
+
 describe.skipIf(!bashAvailable)('setup-ghbot.sh', () => {
   it('installs one block, keeps the rest of the profile, and uninstalls cleanly', () => {
     const root = temporaryRoot()

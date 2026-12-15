@@ -18,13 +18,15 @@ function ghbot {
   $owner = if ($env:WOLFSTAR_GHBOT_OWNER) { $env:WOLFSTAR_GHBOT_OWNER } else { 'wolfstar-project' }
   $item = if ($env:WOLFSTAR_GHBOT_OP_ITEM) { $env:WOLFSTAR_GHBOT_OP_ITEM } else { 'github-wolfstar-personal-token' }
   $field = if ($env:WOLFSTAR_GHBOT_OP_FIELD) { $env:WOLFSTAR_GHBOT_OP_FIELD } else { 'credenziale' }
-  $whoami = ($args.Count -eq 1 -and $args[0] -eq 'whoami')
+  # PowerShell reads `--json number,title` as an array; gh wants the one string back.
+  $passArgs = @(foreach ($argument in $args) { if ($argument -is [array]) { $argument -join ',' } else { $argument } })
+  $whoami = ($passArgs.Count -eq 1 -and $passArgs[0] -eq 'whoami')
 
   if (-not $whoami) {
     $repo = $null
-    for ($i = 0; $i -lt $args.Count; $i++) {
-      if ($args[$i] -in '-R', '--repo' -and $i + 1 -lt $args.Count) { $repo = $args[$i + 1]; break }
-      if ($args[$i] -like '--repo=*') { $repo = $args[$i].Substring(7); break }
+    for ($i = 0; $i -lt $passArgs.Count; $i++) {
+      if ($passArgs[$i] -in '-R', '--repo' -and $i + 1 -lt $passArgs.Count) { $repo = $passArgs[$i + 1]; break }
+      if ($passArgs[$i] -like '--repo=*') { $repo = $passArgs[$i].Substring(7); break }
     }
     if ($repo) {
       $target = ($repo -replace '^(https?://)?([^/]+\.[^/]+/)?', '').Split('/')[0]
@@ -48,7 +50,7 @@ function ghbot {
   $previous = $env:GH_TOKEN
   $env:GH_TOKEN = $raw.Trim()
   try {
-    if ($whoami) { gh api user --jq .login } else { gh @args }
+    if ($whoami) { gh api user --jq .login } else { gh @passArgs }
   } finally {
     $env:GH_TOKEN = $previous
     Remove-Variable raw -ErrorAction SilentlyContinue
