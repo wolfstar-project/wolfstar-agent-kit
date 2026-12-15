@@ -88,7 +88,7 @@ One shell for every page: a sidebar on desktop, a tab bar on a phone, and a 48px
 - Phone tab bar: `Sessions`, `Board`, `Timeline`, `More` for the reference pages. It steps aside on Sessions.
 - Header: the page name, then **System** chip, Agent selection, Pause or Resume, overflow menu. Agent selection and Pause show from `lg`; below it Pause moves into the menu.
 - The System chip reads `n/3` agents with a state dot. Grey is normal. Amber means work cannot start (Paused, Manual, writes off, Reserve reached, capacity unavailable, restart requested) and the chip names the reason. Red means an unresolved Incident and the chip carries the count. Red outranks amber. Before the first snapshot the chip shows a grey placeholder and no reason. Clicking it opens the System slideover.
-- The overflow menu holds `Selection mode`, `Restart after current work`, `Notifications`, `Theme`, `Keyboard`.
+- The overflow menu holds `Selection mode`, `Restart after current work`, `Notifications`, `Theme`, `Keyboard`. On Sessions below `md` the tab bar steps aside, so the menu lists the pages too.
 - Needs you and Agent tasks start collapsed on Board and Timeline. `j` opens them.
 - Terminal views may show their host and input ownership in a quiet status bar. Per-role models stay in the Agent selection menu.
 

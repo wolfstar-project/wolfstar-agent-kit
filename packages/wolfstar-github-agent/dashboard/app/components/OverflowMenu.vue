@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useMediaQuery } from '@vueuse/core'
+import { navigationItems, utilityItems } from '../utils/navigation.ts'
 import { restartNotice } from '../utils/system.ts'
 
 /**
  * Everything that is not a decision: Selection mode, Restart, Notifications,
  * Theme, Keyboard. Below `lg` Pause lives here too, because the header
- * shows it only on wide screens. Pages live in the sidebar and the tab bar.
+ * shows it only on wide screens. Pages live in the sidebar and the tab bar; on a
+ * phone Sessions hides the bar, so this menu lists the pages there.
  */
 const emit = defineEmits<{ keyboard: [] }>()
 
@@ -17,6 +19,7 @@ const colorMode = useColorMode()
 const toast = useToast()
 
 const wide = useMediaQuery('(min-width: 64rem)')
+const phone = useMediaQuery('(max-width: 47.999rem)')
 const route = useRoute()
 const sessionPage = computed(() => route.path === '/sessions')
 
@@ -53,7 +56,12 @@ const items = computed<DropdownMenuItem[][]>(() => {
               },
             ],
       ]
+  const pages: DropdownMenuItem[][] =
+    sessionPage.value && phone.value
+      ? [[...navigationItems, ...utilityItems].map(({ label, to, icon }) => ({ label, to, icon }))]
+      : []
   return [
+    ...pages,
     ...compact,
     sessionPage.value
       ? []
