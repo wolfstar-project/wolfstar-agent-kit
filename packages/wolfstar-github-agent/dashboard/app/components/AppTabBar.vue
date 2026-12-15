@@ -37,6 +37,7 @@ const needsYou = (to: string): number => (to === '/' || to === '/timeline' ? dec
       <span
         v-if="needsYou(item.to) > 0"
         class="absolute top-2 left-1/2 ms-2 size-2 rounded-full bg-warning"
+        role="img"
         :aria-label="`${needsYou(item.to)} need you`"
       />
     </NuxtLink>
@@ -51,7 +52,8 @@ const needsYou = (to: string): number => (to === '/' || to === '/timeline' ? dec
         <span
           v-if="unhealthyRepositories > 0"
           class="absolute top-2 left-1/2 ms-2 size-2 rounded-full bg-error"
-          aria-hidden="true"
+          role="img"
+          aria-label="A repository needs attention"
         />
       </button>
     </UDropdownMenu>
