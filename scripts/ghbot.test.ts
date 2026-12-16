@@ -75,13 +75,40 @@ function runBash(cwd: string, args: string[], extra: Record<string, string> = {}
   )
   writeFileSync(
     join(bin, 'gh'),
-    `#!/bin/sh\nprintf 'args:%s\\ntoken:%s\\nrepo:%s\\n' "$*" "\${GH_TOKEN:-}" "\${GH_REPO:-}" > "${root}/gh.txt"\n`,
+    [
+      '#!/bin/sh',
+      'case "$1 $2" in',
+      '  "auth token")',
+      '    [ -z "$GH_TOKEN$GITHUB_TOKEN" ] && [ -z "$GH_PROFILE_MISSING" ] || exit 1',
+      `    [ "$GH_CONFIG_DIR" = "${root}/profile" ] || exit 1`,
+      '    echo profile-token; exit 0 ;;',
+      '  "auth login")',
+      '    [ -z "$GH_TOKEN$GITHUB_TOKEN" ] && [ "$GH_HOST" = github.com ]; exit $? ;;',
+      '  "api --hostname")',
+      '    [ "$3" = github.com ] && [ "$4" = user ] && [ "$GH_HOST" = github.com ] || exit 1',
+      '    [ "$GH_TOKEN" = token-fixture ] || [ "$GH_TOKEN" = profile-token ] || exit 1',
+      '    [ -z "$GH_IDENTITY_FAIL" ] || exit 1',
+      '    echo "${GH_LOGIN:-wolfstarbot}"; exit 0 ;;',
+      'esac',
+      `printf 'args:%s\\ntoken:%s\\nrepo:%s\\n' "$*" "$GH_TOKEN" "$GH_REPO" > "${root}/gh.txt"`,
+    ].join('\n') + '\n',
     { mode: 0o755 },
   )
   const result = spawnSync(
     'bash',
     ['-c', `. "${ghbotSh}"; ghbot "$@"; code=$?; echo "after:\${GH_TOKEN:-}"; exit $code`, '_', ...args],
-    { cwd, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_TOKEN: '', ...extra }, encoding: 'utf8' },
+    {
+      cwd,
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        GH_TOKEN: '',
+        WOLFSTAR_GHBOT_AUTH: '1password',
+        WOLFSTAR_GHBOT_CONFIG_DIR: join(root, 'profile'),
+        ...extra,
+      },
+      encoding: 'utf8',
+    },
   )
   return outcome(root, result)
 }
@@ -92,7 +119,24 @@ function runPwsh(cwd: string, args: string[], extra: Record<string, string> = {}
   const script = [
     `. ${quote(ghbotPs1)}`,
     `function op { Add-Content -LiteralPath ${quote(join(root, 'op.txt'))} -Value ($args -join ' '); if ($env:OP_FAIL) { $global:LASTEXITCODE = 1; return }; $global:LASTEXITCODE = 0; 'token-fixture' }`,
-    `function gh { Set-Content -LiteralPath ${quote(join(root, 'gh.txt'))} -Value ('args:' + ($args -join ' ') + [Environment]::NewLine + 'token:' + $env:GH_TOKEN + [Environment]::NewLine + 'repo:' + $env:GH_REPO); $global:LASTEXITCODE = 0 }`,
+    `$fixtureProfile = ${quote(join(root, 'profile'))}`,
+    `function gh {
+      $global:LASTEXITCODE = 0
+      if ($args[0] -eq 'auth' -and $args[1] -eq 'token') {
+        if ($env:GH_TOKEN -or $env:GITHUB_TOKEN -or $env:GH_PROFILE_MISSING -or $env:GH_CONFIG_DIR -ne $fixtureProfile) { $global:LASTEXITCODE = 1; return }
+        'profile-token'; return
+      }
+      if ($args[0] -eq 'auth' -and $args[1] -eq 'login') {
+        if ($env:GH_TOKEN -or $env:GITHUB_TOKEN -or $env:GH_HOST -ne 'github.com') { $global:LASTEXITCODE = 1 }
+        return
+      }
+      if ($args[0] -eq 'api' -and $args[1] -eq '--hostname') {
+        if ($args[2] -ne 'github.com' -or $args[3] -ne 'user' -or $env:GH_HOST -ne 'github.com' -or $env:GH_TOKEN -notin 'token-fixture', 'profile-token' -or $env:GH_IDENTITY_FAIL) { $global:LASTEXITCODE = 1; return }
+        if ($env:GH_LOGIN) { $env:GH_LOGIN } else { 'wolfstarbot' }
+        return
+      }
+      Set-Content -LiteralPath ${quote(join(root, 'gh.txt'))} -Value @('args:' + ($args -join ' '); 'token:' + $env:GH_TOKEN; 'repo:' + $env:GH_REPO)
+    }`,
     `$a = @(${quote(JSON.stringify(args))} | ConvertFrom-Json)`,
     `ghbot @a`,
     `$code = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }`,
@@ -101,7 +145,13 @@ function runPwsh(cwd: string, args: string[], extra: Record<string, string> = {}
   ].join('\n')
   const result = spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-Command', script], {
     cwd,
-    env: { ...process.env, GH_TOKEN: '', ...extra },
+    env: {
+      ...process.env,
+      GH_TOKEN: '',
+      WOLFSTAR_GHBOT_AUTH: '1password',
+      WOLFSTAR_GHBOT_CONFIG_DIR: join(root, 'profile'),
+      ...extra,
+    },
     encoding: 'utf8',
   })
   return outcome(root, result)
@@ -126,24 +176,20 @@ function behaviour(name: string, run: Runner) {
       const directory = repository(root, 'kit', 'git@github-wolfstarbot:wolfstar-project/wolfstar-agent-kit.git')
       const result = run(directory, ['pr', 'create'])
       expect(result.ghArgs).toBe('pr create')
+      expect(result.ghRepo).toBe('github.com/wolfstar-project/wolfstar-agent-kit')
       expect(result.ghToken).toBe('token-fixture')
     })
 
-    it('pins gh to origin so a second remote cannot redirect the command', () => {
-      const root = temporaryRoot()
-      const directory = repository(root, 'kit', 'git@github.com:wolfstar-project/wolfstar-agent-kit.git')
-      spawnSync('git', ['remote', 'add', 'upstream', 'git@github.com:someone/else-kit.git'], { cwd: directory })
-      const result = run(directory, ['pr', 'view', '49'])
-      expect(result.ghRepo).toBe('wolfstar-project/wolfstar-agent-kit')
-      expect(run(tmpdir(), ['-R', 'wolfstar-project/x', 'pr', 'view', '1']).ghRepo).toBe('')
-    })
-
-    it('follows GH_REPO from the environment and checks its owner', () => {
+    it('validates and pins the inherited repository when no -R was supplied', () => {
       const allowed = run(tmpdir(), ['pr', 'view', '1'], { GH_REPO: 'wolfstar-project/x' })
-      expect(allowed.ghArgs).toBe('pr view 1')
-      const refused = run(tmpdir(), ['pr', 'view', '1'], { GH_REPO: 'other/x' })
-      expect(refused.ghArgs).toBeNull()
-      expect(refused.stderr).toContain('only wolfstar-project repositories')
+      expect(allowed.status).toBe(0)
+      expect(allowed.ghRepo).toBe('github.com/wolfstar-project/x')
+      for (const GH_REPO of ['other/x', 'enterprise.invalid/wolfstar-project/x']) {
+        const refused = run(tmpdir(), ['pr', 'view', '1'], { GH_REPO })
+        expect(refused.status).not.toBe(0)
+        expect(refused.ghArgs).toBeNull()
+        expect(refused.opCalls).toBeNull()
+      }
     })
 
     it.each([
@@ -173,8 +219,73 @@ function behaviour(name: string, run: Runner) {
 
     it('answers whoami anywhere through the API', () => {
       const result = run(tmpdir(), ['whoami'])
-      expect(result.ghArgs).toBe('api user --jq .login')
-      expect(result.ghToken).toBe('token-fixture')
+      expect(result.stdout).toContain('wolfstarbot\n')
+      expect(result.ghArgs).toBeNull()
+      expect(result.status).toBe(0)
+    })
+
+    it.each(['1password', 'gh'])('refuses the personal login with %s', (auth) => {
+      const result = run(tmpdir(), ['-R', 'wolfstar-project/x', 'pr', 'create'], {
+        WOLFSTAR_GHBOT_AUTH: auth,
+        GH_LOGIN: 'RedStar071',
+        GH_TOKEN: 'personal-fixture',
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain('could not verify the credential as wolfstarbot')
+      expect(result.ghArgs).toBeNull()
+      expect(result.stdout).toContain('after:personal-fixture\n')
+    })
+
+    it('does not forward a command when GitHub cannot confirm identity', () => {
+      const result = run(tmpdir(), ['-R', 'wolfstar-project/x', 'pr', 'create'], { GH_IDENTITY_FAIL: '1' })
+      expect(result.status).toBe(1)
+      expect(result.ghArgs).toBeNull()
+    })
+
+    it('uses the isolated gh profile instead of 1Password or inherited tokens', () => {
+      const result = run(tmpdir(), ['pr', 'create', '-R', 'wolfstar-project/x'], {
+        WOLFSTAR_GHBOT_AUTH: 'gh',
+        GH_TOKEN: 'personal-fixture',
+        GITHUB_TOKEN: 'other-personal-fixture',
+        GH_HOST: 'enterprise.invalid',
+        GH_REPO: 'other/repo',
+      })
+      expect(result.status).toBe(0)
+      expect(result.ghToken).toBe('profile-token')
+      expect(result.ghRepo).toBe('github.com/wolfstar-project/x')
+      expect(result.opCalls).toBeNull()
+      expect(result.stdout).toContain('after:personal-fixture\n')
+    })
+
+    it('does not fall back when the isolated profile has no credential', () => {
+      const result = run(tmpdir(), ['-R', 'wolfstar-project/x', 'pr', 'create'], {
+        WOLFSTAR_GHBOT_AUTH: 'gh',
+        GH_PROFILE_MISSING: '1',
+        GH_TOKEN: 'personal-fixture',
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain('run ghbot login')
+      expect(result.opCalls).toBeNull()
+      expect(result.ghArgs).toBeNull()
+    })
+
+    it('verifies the isolated account after login without launching a write', () => {
+      const result = run(tmpdir(), ['login'], { WOLFSTAR_GHBOT_AUTH: 'gh', GH_TOKEN: 'personal-fixture' })
+      expect(result.status).toBe(0)
+      expect(result.stdout).toContain('wolfstarbot\n')
+      expect(result.opCalls).toBeNull()
+      expect(result.ghArgs).toBeNull()
+    })
+
+    it.each([
+      ['-R', 'enterprise.invalid/wolfstar-project/x', 'pr', 'create'],
+      ['-R', 'wolfstar-project/x', '--repo=other/x', 'pr', 'create'],
+      ['-R', 'wolfstar-project/x', 'api', '--hostname', 'enterprise.invalid', 'user'],
+    ])('refuses an ambiguous repository or another host: %j', (...args) => {
+      const result = run(tmpdir(), args)
+      expect(result.status).not.toBe(0)
+      expect(result.opCalls).toBeNull()
+      expect(result.ghArgs).toBeNull()
     })
 
     it('does not run gh when 1Password cannot give the token', () => {
@@ -201,7 +312,7 @@ describe.skipIf(!pwshAvailable)('ghbot typed at a PowerShell prompt', () => {
     const script = [
       `. ${quote(ghbotPs1)}`,
       `function op { $global:LASTEXITCODE = 0; 'token-fixture' }`,
-      `function gh { Set-Content -LiteralPath ${quote(join(root, 'gh.txt'))} -Value ('args:' + ($args -join '|')); $global:LASTEXITCODE = 0 }`,
+      `function gh { if ($args[0] -eq 'api') { $global:LASTEXITCODE = 0; 'wolfstarbot'; return }; Set-Content -LiteralPath ${quote(join(root, 'gh.txt'))} -Value ('args:' + ($args -join '|')); $global:LASTEXITCODE = 0 }`,
       `ghbot -R wolfstar-project/x pr list --json number,title,url --limit 5`,
     ].join('\n')
     spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' })
@@ -219,11 +330,12 @@ describe.skipIf(!bashAvailable)('setup-ghbot.sh', () => {
     const run = (...args: string[]) =>
       spawnSync('bash', [setupSh, '--profile', profile, ...args], { env, encoding: 'utf8' })
 
-    expect(run().status).toBe(0)
+    expect(run('--auth', 'gh').status).toBe(0)
     expect(run().status).toBe(0)
     const installed = readFileSync(profile, 'utf8')
     expect(installed.split(BEGIN)).toHaveLength(2)
     expect(installed).toContain('export KEEP=1')
+    expect(installed).toContain('export WOLFSTAR_GHBOT_AUTH=gh')
     expect(existsSync(join(home, 'ghbot.sh'))).toBe(true)
     expect(existsSync(`${profile}.bak-before-ghbot`)).toBe(true)
     const defined = spawnSync('bash', ['-c', `. "${profile}"; type ghbot`], { env, encoding: 'utf8' })
@@ -255,11 +367,12 @@ describe.skipIf(!pwshAvailable)('setup-ghbot.ps1', () => {
         encoding: 'utf8',
       })
 
-    expect(run().status).toBe(0)
+    expect(run('-Auth', 'gh').status).toBe(0)
     expect(run().status).toBe(0)
     const installed = readFileSync(profile, 'utf8')
     expect(installed.split(BEGIN)).toHaveLength(2)
     expect(installed).toContain('$env:KEEP = "1"')
+    expect(installed).toContain("$env:WOLFSTAR_GHBOT_AUTH = 'gh'")
     expect(existsSync(join(home, 'ghbot.ps1'))).toBe(true)
     expect(existsSync(`${profile}.bak-before-ghbot`)).toBe(true)
     const defined = spawnSync(

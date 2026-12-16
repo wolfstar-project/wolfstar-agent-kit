@@ -4,16 +4,13 @@
 Use it to open a pull request or push a review reply under the bot's name while your own `gh` login stays yours.
 [agent-gh](agent-gh.md) is the read-only twin for public data.
 
-Each call reads the token from 1Password, hands it to that one `gh` command as `GH_TOKEN`, and forgets it.
-Nothing is written to disk, and the `gh` account you are signed in as does not change.
+Before forwarding a command, `ghbot` asks GitHub which user owns the credential. It stops unless GitHub confirms `wolfstarbot`, including when the lookup fails. It never falls back to your normal `gh` account or an inherited token.
 
 ```text
 ghbot pr create ...
 ghbot -R wolfstar-project/wolfstar.rocks pr view 829
 ghbot whoami
 ```
-
-`ghbot whoami` prints the login the token belongs to. It should say `wolfstarbot`.
 
 ## Install
 
@@ -32,46 +29,61 @@ pwsh -File scripts/setup-ghbot.ps1
 Each script copies `ghbot` to `~/.local/share/wolfstar-agent-kit` and adds one marked block to your profile (`~/.bashrc`, or the PowerShell profile).
 Running it again replaces the block. `--uninstall` (`-Uninstall`) removes the block and the copy.
 `--profile FILE` (`-ProfilePath FILE`) edits another profile. The first run keeps the old profile as `<profile>.bak-before-ghbot`.
-Open a new shell afterwards.
+The interactive installer asks how to authenticate. For unattended setup, choose `--auth gh|1password` in Bash or `-Auth gh|1password` in PowerShell. Without a choice, an unattended run preserves the installed mode or defaults to 1Password for a first install. Open a new shell afterwards.
 
-## What it refuses
+### Without 1Password
 
-`ghbot` names the repository before it reads the token. It takes the owner from `-R`, `--repo` or `--repo=`, and otherwise from `origin` of the current directory.
-Any owner other than `wolfstar-project`, a directory that is not a repository, and a repository it cannot name all stop with an error, and 1Password is never asked.
-`ghbot whoami` is the only call that skips the check.
+Install the [GitHub CLI](https://cli.github.com), select `gh` in setup, then run:
 
-Without `-R`, `ghbot` also sets `GH_REPO` to the repository of `origin` for that call. `gh` otherwise prefers a remote named `upstream`, so a fork of another owner's repository would send `ghbot pr view` there. A `GH_REPO` already in your environment is checked instead of `origin`.
+```text
+ghbot login
+ghbot whoami
+```
 
-The check reads the repository, not an API path: `ghbot api repos/other/x` from inside a `wolfstar-project` checkout passes it.
-The token's own permissions are the limit there.
+In the browser, authorize the login as `wolfstarbot`, not your personal account. `ghbot whoami` must print `wolfstarbot`. The login uses a separate configuration directory for the bot, sets its Git protocol to SSH, and does not upload or generate an SSH key. GitHub CLI uses its normal OS credential store when available and may save the token in the separate config directory if no credential store is available. If you do not want that fallback, use 1Password instead.
 
-## Prerequisites
+### With 1Password
 
-- The [GitHub CLI](https://cli.github.com) and the [1Password CLI](https://developer.1password.com/docs/cli) (`op`), signed in and unlocked. In WSL, the Windows `op.exe` works too.
-- A 1Password item holding the bot's token. By default it is the item `github-wolfstar-personal-token`, field `credenziale`.
+Select `1password`. Install and unlock the [1Password CLI](https://developer.1password.com/docs/cli); the Windows `op.exe` also works from WSL. Store the bot's token in the configured item and field, then run `ghbot whoami`. `ghbot` reads the token only for that invocation.
 
-| Variable                  | Default                             | Meaning                   |
-| ------------------------- | ----------------------------------- | ------------------------- |
-| `WOLFSTAR_GHBOT_OWNER`    | `wolfstar-project`                  | The only owner it allows  |
-| `WOLFSTAR_GHBOT_OP_ITEM`  | `github-wolfstar-personal-token`    | The 1Password item        |
-| `WOLFSTAR_GHBOT_OP_FIELD` | `credenziale`                       | The field with the token  |
-| `WOLFSTAR_GHBOT_HOME`     | `~/.local/share/wolfstar-agent-kit` | Where the setup copies it |
+## Repository selection
+
+`ghbot` uses `-R`, `--repo`, or `--repo=` if present; otherwise it checks `GH_REPO`, falling back to `origin`. It pins the validated repository for the command, ignores inherited `GH_HOST`, and rejects repeated selectors, an unrecognized repository, or a non-GitHub.com selector or an owner outside the configured organization before fetching the credential. `whoami` and `login` work outside a checkout, but do not forward repository commands.
+
+This is a convenience check, not an API allowlist: for example, an explicit `gh api` path is still governed by the credential's permissions.
+
+| Variable                    | Default                                                         | Meaning                     |
+| --------------------------- | --------------------------------------------------------------- | --------------------------- |
+| `WOLFSTAR_GHBOT_AUTH`       | `1password` without an installed choice                         | `gh` or `1password`         |
+| `WOLFSTAR_GHBOT_CONFIG_DIR` | `$XDG_CONFIG_HOME/wolfstar-ghbot` or `~/.config/wolfstar-ghbot` | Separate GitHub CLI profile |
+| `WOLFSTAR_GHBOT_OWNER`      | `wolfstar-project`                                              | The only owner it allows    |
+| `WOLFSTAR_GHBOT_OP_ITEM`    | `github-wolfstar-personal-token`                                | The 1Password item          |
+| `WOLFSTAR_GHBOT_OP_FIELD`   | `credenziale`                                                   | The field with the token    |
+| `WOLFSTAR_GHBOT_HOME`       | `~/.local/share/wolfstar-agent-kit`                             | Where the setup copies it   |
+
+Uninstalling the wrapper keeps the separate GitHub CLI profile and its credential so setup can be rerun without another login.
 
 ## Push over SSH as wolfstarbot
 
-`ghbot` covers the GitHub API. A `git push` as the bot needs the bot's SSH key.
-With the key in the 1Password SSH agent, point a `Host` alias at it and use that alias as the remote:
+SSH authenticates Git transport, not the GitHub API calls that open PRs. Either credential mode can be paired with the bot's SSH key. Configure it under an alias in `~/.ssh/config`:
 
 ```text
 Host github-wolfstarbot
   HostName github.com
   User git
-  IdentityFile ~/.ssh/id_ed25519_wolfstarbot.pub
+  IdentityFile ~/.ssh/id_ed25519_wolfstarbot_auth
   IdentitiesOnly yes
 ```
 
-`IdentityFile` names the public key, so the agent signs with the matching private key.
-On Windows, the SSH agent is the 1Password pipe, and 1Password may ask you to approve each new session.
+Use the path to your existing local bot key, never your personal key. If using the 1Password SSH agent instead, point `IdentityFile` at the matching public key. From a WolfStar checkout (example: `wolfstar.rocks`):
+
+```sh
+ssh -T git@github-wolfstarbot
+git remote set-url --push origin git@github-wolfstarbot:wolfstar-project/wolfstar.rocks.git
+git remote -v
+```
+
+GitHub should greet `wolfstarbot`. This changes only the push URL. Push the branch explicitly with `git push` before opening a PR with `ghbot`; keep reviews and approvals in your personal account.
 
 ## Tests
 
