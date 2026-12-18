@@ -17,5 +17,38 @@
   description: Lets wolfstar-github-agent merge this after a READY review
   color: '0e8a16'
 - name: wolfstar-agent-review
-  description: Requests automated Review and repair
+  description: Approve automated work for the current issue state or pull request head commit.
   color: '8250df'
+- name: wolfstar-agent-running
+  description: An Agent holds a Task on this issue or pull request right now.
+  color: '1d76db'
+- name: wolfstar-agent-ready
+  description: The automated Review passed every gate on this head commit.
+  color: '0e8a16'
+- name: wolfstar-agent-pending
+  description: The automated Review is waiting on a gate for this head commit.
+  color: 'fbca04'
+- name: wolfstar-agent-blocked
+  description: The automated Review found a material defect in this head commit.
+  color: 'd73a4a'
+- name: wolfstar-agent-review-required
+  description: Pull request triage requires an adversarial Review for this head commit.
+  color: 'd73a4a'
+- name: wolfstar-agent-review-skipped
+  description: Pull request triage found no need for an adversarial Review on this head commit.
+  color: '6e7781'
+- name: wolfstar-agent-ready-to-implement
+  description: Issue triage found bounded work ready for an implementation Agent.
+  color: '0e8a16'
+- name: wolfstar-agent-ready-to-spec
+  description: Issue triage found work that needs a specification before implementation.
+  color: '8250df'
+- name: wolfstar-agent-needs-info
+  description: Issue triage needs more information before work can continue.
+  color: 'fbca04'
+- name: wolfstar-agent-wait-to-implement
+  description: Issue triage found work that should wait before implementation.
+  color: '6e7781'
+- name: wolfstar-agent-discussion
+  description: Issue triage found a discussion with no change to make yet.
+  color: 'c5def5'
