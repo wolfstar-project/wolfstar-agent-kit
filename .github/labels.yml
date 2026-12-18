@@ -1,0 +1,21 @@
+- name: automerge
+  description: Kodiak merges this pull request once its checks pass
+  color: '0e8a16'
+- name: pulld:blocked
+  description: A review finding or failed check blocks this change.
+  color: 'd73a4a'
+- name: pulld:needs-review
+  description: Check the review or CI before merging.
+  color: 'fb8c00'
+- name: pulld:working
+  description: Pulld is reviewing, repairing or waiting for checks.
+  color: '1d76db'
+- name: release
+  description: Release the version
+  color: '68d7f0'
+- name: wolfstar-agent-auto-merge
+  description: Lets wolfstar-github-agent merge this after a READY review
+  color: '0e8a16'
+- name: wolfstar-agent-review
+  description: Requests automated Review and repair
+  color: '8250df'
