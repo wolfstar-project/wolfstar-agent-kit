@@ -1,0 +1,81 @@
+- name: automerge
+  description: Kodiak merges this pull request once its checks pass
+  color: '0e8a16'
+- name: pulld:blocked
+  description: A review finding or failed check blocks this change.
+  color: 'd73a4a'
+- name: pulld:needs-review
+  description: Check the review or CI before merging.
+  color: 'fb8c00'
+- name: pulld:working
+  description: Pulld is reviewing, repairing or waiting for checks.
+  color: '1d76db'
+- name: release
+  description: Release the version
+  color: '68d7f0'
+- name: wolfstar-agent-auto-merge
+  description: Lets wolfstar-github-agent merge this after a READY review
+  color: '0e8a16'
+- name: wolfstar-agent-review
+  description: Approve automated work for the current issue state or pull request head commit.
+  color: '8250df'
+- name: wolfstar-agent-running
+  description: An Agent holds a Task on this issue or pull request right now.
+  color: '1d76db'
+- name: wolfstar-agent-ready
+  description: The automated Review passed every gate on this head commit.
+  color: '0e8a16'
+- name: wolfstar-agent-pending
+  description: The automated Review is waiting on a gate for this head commit.
+  color: 'fbca04'
+- name: wolfstar-agent-blocked
+  description: The automated Review found a material defect in this head commit.
+  color: 'd73a4a'
+- name: wolfstar-agent-review-required
+  description: Pull request triage requires an adversarial Review for this head commit.
+  color: 'd73a4a'
+- name: wolfstar-agent-review-skipped
+  description: Pull request triage found no need for an adversarial Review on this head commit.
+  color: '6e7781'
+- name: wolfstar-agent-ready-to-implement
+  description: Issue triage found bounded work ready for an implementation Agent.
+  color: '0e8a16'
+- name: wolfstar-agent-ready-to-spec
+  description: Issue triage found work that needs a specification before implementation.
+  color: '8250df'
+- name: wolfstar-agent-needs-info
+  description: Issue triage needs more information before work can continue.
+  color: 'fbca04'
+- name: wolfstar-agent-wait-to-implement
+  description: Issue triage found work that should wait before implementation.
+  color: '6e7781'
+- name: wolfstar-agent-discussion
+  description: Issue triage found a discussion with no change to make yet.
+  color: 'c5def5'
+- name: wolfstar-agent-follow-up
+  description: The Service filed this issue as a follow-up for Issue triage.
+  color: 'c5def5'
+- name: wolfstar-agent-baseline-repair
+  description: Marks a pull request that repairs default branch CI.
+  color: '8250df'
+- name: pulld:implement
+  description: Pulld implements this issue.
+  color: '1d76db'
+- name: routine:agent-retro
+  description: Result of the agent-retro Routine.
+  color: 'ededed'
+- name: routine:agent-feedback
+  description: Result of the agent-feedback Routine.
+  color: 'ededed'
+- name: routine:ci-review
+  description: Result of the ci-review Routine.
+  color: 'ededed'
+- name: routine:dependency-updates
+  description: Result of the dependency-updates Routine.
+  color: 'ededed'
+- name: routine:ready-digest
+  description: Result of the ready-digest Routine.
+  color: 'ededed'
+- name: routine:daily-checkin
+  description: Result of the daily-checkin Routine.
+  color: 'ededed'

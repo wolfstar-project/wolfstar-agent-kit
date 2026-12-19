@@ -205,7 +205,6 @@ pnpm service:status    # Show the service state
 pnpm service:update    # Rebuild and restart
 ```
 
-
 ## Reference
 
 The Skills defer to these when the rules get long:
