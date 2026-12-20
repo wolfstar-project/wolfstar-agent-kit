@@ -73,5 +73,16 @@ expect deny "$(printf 'gh \\\npr create --fill')"
 # A heredoc body that names the call is still prose.
 expect allow "$(printf 'cat > /tmp/pr.md <<EOF\ngh pr create --fill\nEOF')"
 
+# ghbot runs gh as wolfstarbot, so it takes the same rule.
+expect deny 'ghbot pr create --fill'
+expect deny 'ghbot pr edit 42 --body-file /tmp/pr.md'
+expect deny 'cd /repo && ghbot -R wolfstar-project/x pr create --fill'
+expect deny 'gh --repo owner/x pr create --fill'
+expect allow 'WOLFSTAR_AGENT_PR_SKILL=1 ghbot pr create --fill'
+expect allow 'WOLFSTAR_AGENT_PR_SKILL=1 ghbot pr edit 42 --body-file /tmp/pr.md'
+expect allow 'WOLFSTAR_AGENT_PR_SKILL=1 ghbot -R wolfstar-project/x pr create --fill'
+expect allow 'ghbot pr edit 42 --add-label ready'
+expect allow 'ghbot pr view 42'
+
 [ "$fail" -eq 0 ] && echo 'pr-skill-only hook tests passed'
 exit "$fail"

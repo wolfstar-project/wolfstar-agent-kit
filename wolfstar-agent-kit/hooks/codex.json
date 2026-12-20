@@ -37,6 +37,12 @@
           },
           {
             "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/ghbot-routing.sh",
+            "timeout": 10,
+            "statusMessage": "Checking GitHub write account"
+          },
+          {
+            "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/merged-branch-guard.sh",
             "timeout": 10,
             "statusMessage": "Checking for a merged branch"

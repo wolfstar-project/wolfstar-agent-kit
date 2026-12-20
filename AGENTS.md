@@ -29,7 +29,7 @@ pnpm release patch|minor|major  # Bump version, tag, push (syncs plugin.json, ma
 **Hook lifecycle** (`wolfstar-agent-kit/hooks/`, wired in `.claude-plugin/plugin.json`):
 
 - `SessionStart`: detect project type (Nuxt module/app, UnJS, Vue, Node), show git info, warn if not pnpm
-- `PreToolUse` (Bash): block npm/yarn/npx (`pnpm-only.sh`); block raw `git worktree` mutation and `.claude/worktrees` paths (`wt-only.sh`); keep email read only (`himalaya-read-only.sh`); require the PR skill (`pr-skill-only.sh`); block work on an already-merged branch (`merged-branch-guard.sh`); on commit/push/PR run `check` and block on failure (`pre-commit-push.sh`)
+- `PreToolUse` (Bash): block npm/yarn/npx (`pnpm-only.sh`); block raw `git worktree` mutation and `.claude/worktrees` paths (`wt-only.sh`); keep email read only (`himalaya-read-only.sh`); require the PR skill (`pr-skill-only.sh`); send GitHub writes on `wolfstar-project` repositories through `ghbot` (`ghbot-routing.sh`); block work on an already-merged branch (`merged-branch-guard.sh`); on commit/push/PR run `check` and block on failure (`pre-commit-push.sh`)
 - `PostToolUse` (Write|Edit): Oxlint autofix and Oxfmt on the edited file
 - `WorktreeCreate` and `WorktreeRemove`: create and remove harness worktrees with `wt` (`wt-worktree-create.sh`, `wt-worktree-remove.sh`), so subagent, background, and Remote Control worktrees never land in `.claude/worktrees`. Create prints only the path on stdout. Remove never forces, so uncommitted work keeps the worktree.
 - `PostToolUse` (Bash): append a `command-not-found.sh` install or BSD/GNU flag suggestion to the shell output, once per session per command

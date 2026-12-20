@@ -34,6 +34,7 @@ Running the git and `gh` commands by hand is the failure mode this skill exists 
 - **Never `--no-verify`** -- if hooks fail, fix the underlying issue.
 - **`gh pr merge` refuses a pull request that has a child** -- GitHub asks for the stack merge. Use `gh stack merge`, and expect a child to turn CONFLICTING when its parent squash merges alone. Repair steps in [references/stacked-prs.md](references/stacked-prs.md).
 - **Never move unknown changes** -- primary checkout changes may belong to another task. Copy only changes this task owns.
+- **A `wolfstar-project` repository takes `ghbot` for every GitHub write** -- `ghbot` runs `gh` as `wolfstarbot`. Plain `gh` writes as the owner's personal account, and the `ghbot-routing` Hook denies it. Use `ghbot` in place of `gh` in every write below, with the same arguments. If `ghbot` fails, stop and report it. Never fall back to `gh`. Other owners keep `gh`.
 - **`gh pr create` fails silently with bad body** -- always use HEREDOC for the body, never inline quotes.
 - **CI flakes vs real failures** -- if the same check fails twice with different errors, it's flaky. If same error, it's real. Don't retry flakes more than once.
 - **CodeRabbit reviews can be noisy** -- fix security and correctness findings you can show. Style suggestions and nitpicks get one Follow-up reply. Resolve only bot threads outside the Service.
@@ -197,7 +198,7 @@ Run `check` before pushing (lint, typecheck, tests). Add `pnpm build` when the p
 git push -u origin HEAD
 ```
 
-**If PR exists** -> update it:
+**If PR exists** -> update it. In a `wolfstar-project` repository, write `ghbot` for `gh` here and in every later write:
 
 ```bash
 WOLFSTAR_AGENT_PR_SKILL=1 gh pr edit NUMBER --title "TITLE" --body "$(cat <<'EOF'

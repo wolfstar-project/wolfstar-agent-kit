@@ -85,6 +85,7 @@ Never publish under my name without approval. Draft it, show the exact text, wai
 - `agent-gh --full` reads with Wolfstar's own `gh` login and needs no token. Use it only when Wolfstar asks, for example on a host that runs no controller. The read policy stays.
 - The public CLI refuses writes and raw GraphQL. Use `pr view`, `issue view`, or `search` for GraphQL reads.
 - Authorized controller writes and private access keep their existing GitHub credentials.
+- For GitHub writes on a `wolfstar-project` repository, use `ghbot`. It runs `gh` as `wolfstarbot`. The `ghbot-routing` Hook denies plain `gh` there. If `ghbot` fails, stop. Never fall back to `gh`.
 - Before a private read, verify the repository is private. Set `WOLFSTAR_AGENT_GITHUB_PRIVATE=owner/repo` on that `gh` command.
 - Specify the matching repository with `--repo`, `-R`, a `repo view` argument, or a `repos/owner/repo` API path.
 - The exception applies to that command only. It never permits credential fallback after `agent-gh` fails.

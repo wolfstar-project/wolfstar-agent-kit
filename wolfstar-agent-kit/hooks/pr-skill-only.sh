@@ -25,10 +25,13 @@ lead="((${lead_item})[[:space:]]+)*"
 # assignment itself must be exactly WOLFSTAR_AGENT_PR_SKILL=1.
 skill_item='WOLFSTAR_AGENT_PR_SKILL=1|env|timeout([[:space:]]+[^[:space:]]+)?'
 skill_lead="((${skill_item})[[:space:]]+)*WOLFSTAR_AGENT_PR_SKILL=1[[:space:]]+(${wrap}[[:space:]]+)*"
-pr_create="${command_start}${lead}gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)"
-pr_body_edit="${command_start}${lead}gh[[:space:]]+pr[[:space:]]+edit[[:space:]][^|&;]*(--body-file|--body|-b)(=|[[:space:]]|$)"
-skill_create="${command_start}${skill_lead}gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)"
-skill_body_edit="${command_start}${skill_lead}gh[[:space:]]+pr[[:space:]]+edit[[:space:]][^|&;]*(--body-file|--body|-b)(=|[[:space:]]|$)"
+# ghbot forwards to gh as wolfstarbot, so it takes the same rule. A repository
+# selector may sit between the executable and its subcommand.
+cli='gh(bot)?[[:space:]]+((--repo|-R)[[:space:]]+[^[:space:]]+[[:space:]]+|--repo=[^[:space:]]+[[:space:]]+)*'
+pr_create="${command_start}${lead}${cli}pr[[:space:]]+create([[:space:]]|$)"
+pr_body_edit="${command_start}${lead}${cli}pr[[:space:]]+edit[[:space:]][^|&;]*(--body-file|--body|-b)(=|[[:space:]]|$)"
+skill_create="${command_start}${skill_lead}${cli}pr[[:space:]]+create([[:space:]]|$)"
+skill_body_edit="${command_start}${skill_lead}${cli}pr[[:space:]]+edit[[:space:]][^|&;]*(--body-file|--body|-b)(=|[[:space:]]|$)"
 
 if [[ "$code" =~ $skill_create ]] || [[ "$code" =~ $skill_body_edit ]]; then
   exit 0
