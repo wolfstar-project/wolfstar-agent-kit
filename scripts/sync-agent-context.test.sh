@@ -97,15 +97,29 @@ for command in "${codex_commands[@]}"; do
     exit 1
   fi
 done
-# A Codex hook file someone else wrote stays untouched, and the sync stops.
+# Hooks another tool keeps in the Codex hook file stay, and the kit groups are merged in once.
 foreign_home="$test_root/foreign-home"
 mkdir -p "$foreign_home/.codex"
-printf '%s\n' '{"hooks":{}}' > "$foreign_home/.codex/hooks.json"
-if WOLFSTAR_AGENT_CONTEXT_HOME="$foreign_home" WOLFSTAR_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null 2>&1; then
-  printf '%s\n' 'The sync replaced a Codex hook file it does not own.' >&2
+printf '%s\n' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"orca-status"}]}],"PreToolUse":[{"hooks":[{"type":"command","command":"orca-status"}]}]}}' > "$foreign_home/.codex/hooks.json"
+for run in 1 2; do
+  WOLFSTAR_AGENT_CONTEXT_HOME="$foreign_home" WOLFSTAR_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+done
+test "$(jq -r '[.hooks[][].hooks[] | select(.command == "orca-status")] | length' "$foreign_home/.codex/hooks.json")" = 2
+foreign_kit=$(jq -r --arg dir "$foreign_home/.local/share/wolfstar-agent-kit/hooks/" '[.hooks.PreToolUse[].hooks[] | select(.command | startswith($dir))] | length' "$foreign_home/.codex/hooks.json")
+source_kit=$(jq -r '[.hooks.PreToolUse[].hooks[]] | length' "$repo_root/wolfstar-agent-kit/hooks/codex.json")
+if [ "$foreign_kit" != "$source_kit" ]; then
+  printf '%s\n' "The merged Codex hook file holds $foreign_kit kit guards, not $source_kit." >&2
   exit 1
 fi
-test "$(cat "$foreign_home/.codex/hooks.json")" = '{"hooks":{}}'
+# A Codex hook file that is not JSON stays untouched, and the sync stops.
+broken_home="$test_root/broken-home"
+mkdir -p "$broken_home/.codex"
+printf '%s\n' 'not json' > "$broken_home/.codex/hooks.json"
+if WOLFSTAR_AGENT_CONTEXT_HOME="$broken_home" WOLFSTAR_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null 2>&1; then
+  printf '%s\n' 'The sync replaced a Codex hook file that is not JSON.' >&2
+  exit 1
+fi
+test "$(cat "$broken_home/.codex/hooks.json")" = 'not json'
 # The opencode plugin reads its hook list from the installed manifest.
 cmp "$repo_root/wolfstar-agent-kit/.claude-plugin/plugin.json" \
   "$test_home/.local/share/wolfstar-agent-kit/.claude-plugin/plugin.json"

@@ -21,10 +21,13 @@ $lead = "((${leadItem})\s+)*"
 # assignment itself must be exactly WOLFSTAR_AGENT_PR_SKILL=1.
 $skillItem = 'WOLFSTAR_AGENT_PR_SKILL=1|env|timeout(\s+\S+)?'
 $skillLead = "((${skillItem})\s+)*WOLFSTAR_AGENT_PR_SKILL=1\s+(${wrap}\s+)*"
-$prCreate = "${commandStart}${lead}gh\s+pr\s+create(\s|$)"
-$prBodyEdit = "${commandStart}${lead}gh\s+pr\s+edit\s[^|&;]*(--body-file|--body|-b)(=|\s|$)"
-$skillCreate = "${commandStart}${skillLead}gh\s+pr\s+create(\s|$)"
-$skillBodyEdit = "${commandStart}${skillLead}gh\s+pr\s+edit\s[^|&;]*(--body-file|--body|-b)(=|\s|$)"
+# ghbot forwards to gh as wolfstarbot, so it takes the same rule. A repository
+# selector may sit between the executable and its subcommand.
+$cli = 'gh(bot)?\s+((--repo|-R)\s+\S+\s+|--repo=\S+\s+)*'
+$prCreate = "${commandStart}${lead}${cli}pr\s+create(\s|$)"
+$prBodyEdit = "${commandStart}${lead}${cli}pr\s+edit\s[^|&;]*(--body-file|--body|-b)(=|\s|$)"
+$skillCreate = "${commandStart}${skillLead}${cli}pr\s+create(\s|$)"
+$skillBodyEdit = "${commandStart}${skillLead}${cli}pr\s+edit\s[^|&;]*(--body-file|--body|-b)(=|\s|$)"
 
 if ($code -cmatch $skillCreate -or $code -cmatch $skillBodyEdit) { exit 0 }
 

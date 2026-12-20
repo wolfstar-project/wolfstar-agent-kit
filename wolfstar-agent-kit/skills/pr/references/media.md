@@ -38,7 +38,7 @@ WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --title "TITLE" --body-file BODY.md \
   --attach ./.playwright/before.png --attach ./.playwright/after.png
 ```
 
-On an existing pull request use `gh pr edit NUMBER --body-file BODY.md --attach ...` with the same pairing. Use `--attach 'file.png#Alt text'` to set alt text. Up to 50 files, 10 MB each for images.
+On an existing pull request use `gh pr edit NUMBER --body-file BODY.md --attach ...` with the same pairing. In a `wolfstar-project` repository, run both with `ghbot` in place of `gh`, so the upload uses the `wolfstarbot` token. Use `--attach 'file.png#Alt text'` to set alt text. Up to 50 files, 10 MB each for images.
 
 ## B: the `pr-assets` branch
 

@@ -14,13 +14,23 @@ const manifest = JSON.parse(readFileSync(resolve(root, 'hooks/codex.json'), 'utf
 const stateDirectory = mkdtempSync(join(tmpdir(), 'codex-routing-state-'))
 afterAll(() => rmSync(stateDirectory, { recursive: true, force: true }))
 
+// A directory outside any checkout, so ghbot-routing never reads this repository's own remote.
+const outside = mkdtempSync(join(tmpdir(), 'codex-routing-cwd-'))
+afterAll(() => rmSync(outside, { recursive: true, force: true }))
+
 // Execute the registered Codex definitions with the documented Bash input.
-function decision(command: string, key = 'command'): string | undefined {
+function decision(command: string, key = 'command', cwd = outside): string | undefined {
   for (const group of manifest.hooks.PreToolUse) {
     if (!new RegExp(group.matcher).test('Bash')) continue
     for (const hook of group.hooks) {
       const result = spawnSync('bash', [hook.command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/, root)], {
-        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { [key]: command } }),
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          cwd,
+          tool_input: { [key]: command },
+        }),
+        cwd,
         encoding: 'utf8',
         env: { ...process.env, XDG_STATE_HOME: stateDirectory },
       })
@@ -52,6 +62,15 @@ describe('registered Codex GitHub routing', () => {
   it('retains the PR skill requirement for writes', () => {
     expect(decision('gh pr create --fill')).toMatch(/PR skill/)
     expect(decision('WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --fill')).toBeUndefined()
+  })
+
+  it('sends writes on a wolfstar-project checkout through ghbot', () => {
+    const checkout = join(outside, 'wolfstar')
+    spawnSync('git', ['init', '-q', checkout])
+    spawnSync('git', ['-C', checkout, 'remote', 'add', 'origin', 'git@github.com:wolfstar-project/wolfstar.git'])
+    expect(decision('WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --fill', 'command', checkout)).toMatch(/ghbot/)
+    expect(decision('ghbot pr create --fill', 'command', checkout)).toMatch(/PR skill/)
+    expect(decision('WOLFSTAR_AGENT_PR_SKILL=1 ghbot pr create --fill', 'command', checkout)).toBeUndefined()
   })
 
   it.each([

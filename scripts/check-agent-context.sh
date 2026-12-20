@@ -112,8 +112,14 @@ fi
 # Codex runs the guards from ~/.codex/hooks.json, rendered for this home.
 agent_context_render_codex_hooks "$REPO_ROOT/wolfstar-agent-kit/hooks/codex.json" \
   "$TARGET_HOME/.local/share/wolfstar-agent-kit/hooks" "$EXPECTED_HOME/codex-hooks.json"
-cmp -s "$EXPECTED_HOME/codex-hooks.json" "$TARGET_HOME/.codex/hooks.json" \
-  || bad "The Codex hooks differ. Run pnpm sync:context."
+# Hooks of other tools in the same file are not the kit's, so only kit groups are compared.
+if [ ! -f "$TARGET_HOME/.codex/hooks.json" ]; then
+  bad "The Codex hooks are not installed. Run pnpm sync:context."
+elif ! cmp -s \
+  <(agent_context_kit_codex_hooks "$EXPECTED_HOME/codex-hooks.json" "$TARGET_HOME/.local/share/wolfstar-agent-kit/hooks") \
+  <(agent_context_kit_codex_hooks "$TARGET_HOME/.codex/hooks.json" "$TARGET_HOME/.local/share/wolfstar-agent-kit/hooks"); then
+  bad "The Codex hooks differ. Run pnpm sync:context."
+fi
 
 # The Claude Code and Codex plugins live in the real home, so a sandbox run skips them.
 if [ "$TARGET_HOME" = "$HOME" ]; then

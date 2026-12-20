@@ -50,6 +50,8 @@ Select `1password`. Install and unlock the [1Password CLI](https://developer.1pa
 
 `ghbot` uses `-R`, `--repo`, or `--repo=` if present; otherwise it checks `GH_REPO`, falling back to `origin`. It pins the validated repository for the command, ignores inherited `GH_HOST`, and rejects repeated selectors, an unrecognized repository, or a non-GitHub.com selector or an owner outside the configured organization before fetching the credential. `whoami` and `login` work outside a checkout, but do not forward repository commands.
 
+The kit's `ghbot-routing` Hook enforces the other half: it denies a plain `gh` write on a `wolfstar-project` repository and names `ghbot`. It reads the repository from `-R`, `--repo`, `GH_REPO`, a `repos/OWNER/...` API path, or the `origin` remote of the working directory. Reads stay with `agent-gh`.
+
 This is a convenience check, not an API allowlist: for example, an explicit `gh api` path is still governed by the credential's permissions.
 
 | Variable                    | Default                                                         | Meaning                     |

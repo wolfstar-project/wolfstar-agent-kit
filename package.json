@@ -44,6 +44,7 @@
     "test:worktree-claim": "bash wolfstar-agent-kit/scripts/worktree-claim.test.sh",
     "test:pr-assets": "bash wolfstar-agent-kit/scripts/pr-assets.test.sh",
     "test:pr-skill-only": "bash wolfstar-agent-kit/hooks/pr-skill-only.test.sh",
+    "test:ghbot-routing": "bash wolfstar-agent-kit/hooks/ghbot-routing.test.sh",
     "test:wt-only": "bash wolfstar-agent-kit/hooks/wt-only.test.sh",
     "test:agent-retro": "python3 -m unittest discover -s wolfstar-agent-kit/skills/agent-retro/scripts -p 'test_*.py' && vitest run wolfstar-agent-kit/skills/agent-retro/scripts/codex-sessions.test.ts wolfstar-agent-kit/skills/agent-retro/scripts/opencode-sessions.test.ts",
     "test:sentry-checkin": "python3 -m unittest discover -s wolfstar-agent-kit/skills/sentry-checkin/scripts -p 'test_*.py'",

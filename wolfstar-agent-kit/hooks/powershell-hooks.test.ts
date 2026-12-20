@@ -113,6 +113,12 @@ const commands: Record<string, string[]> = {
     'gh pr edit 42 --add-label ready',
     'gh pr view 42 --json body',
     'echo gh pr create',
+    'ghbot pr create --fill',
+    'ghbot pr edit 42 --body-file /tmp/pr.md',
+    'ghbot -R wolfstar-project/x pr create --fill',
+    'WOLFSTAR_AGENT_PR_SKILL=1 ghbot pr create --fill',
+    'WOLFSTAR_AGENT_PR_SKILL=1 ghbot -R wolfstar-project/x pr create --fill',
+    'ghbot pr edit 42 --add-label ready',
   ],
   'himalaya-read-only': [
     'himalaya envelope list',
@@ -209,6 +215,53 @@ describe.skipIf(!available || !hasBash)('PowerShell hooks match their bash twins
       '',
     ].map(bashInput)
     await expectSameAnswers('cf-d1-routing', inputs, { PATH: `${bin}${delimiter}${process.env.PATH}` })
+  })
+
+  it('ghbot-routing decides each command the same way', async () => {
+    // The hook reads the origin remote of the checkout, so each case names a real one.
+    const root = temporary()
+    const checkout = (name: string, remote?: string) => {
+      const path = join(root, name)
+      mkdirSync(path)
+      spawnSync('git', ['init', '-q'], { cwd: path })
+      if (remote) spawnSync('git', ['remote', 'add', 'origin', remote], { cwd: path })
+      return path
+    }
+    const org = checkout('org', 'git@github-wolfstarbot:wolfstar-project/wolfstar.rocks.git')
+    const other = checkout('other', 'https://github.com/someone/else')
+    const plain = checkout('plain')
+    const cases: [string, string][] = [
+      [org, 'WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --fill'],
+      [org, 'gh pr comment 3 --body hi'],
+      [org, 'gh issue close 1'],
+      [org, 'gh release create v1.0.0'],
+      [org, 'gh workflow run test.yml'],
+      [org, 'WOLFSTAR_AGENT_PR_SKILL=1 ghbot pr create --fill'],
+      [org, 'gh pr view 3'],
+      [org, 'gh api repos/wolfstar-project/x/pulls'],
+      [org, 'gh api repos/{owner}/{repo}/issues/3/comments -f body=hi'],
+      [org, 'gh api user -X PATCH -f bio=x'],
+      [org, 'gh pr comment 3 -R someone/else --body hi'],
+      [org, `cd ${other} && gh pr create --fill`],
+      [org, 'echo gh pr create'],
+      [other, 'gh pr create --fill'],
+      [other, 'gh -R wolfstar-project/wolfstar.rocks pr close 3'],
+      [other, 'gh api repos/{owner}/{repo}/issues/3/comments -f body=hi'],
+      [plain, 'gh pr create --fill'],
+      [plain, `cd ${org} && gh pr merge 3`],
+      [plain, 'gh issue comment 1 --repo=https://github.com/wolfstar-project/wolfstar --body hi'],
+      [plain, 'GH_REPO=wolfstar-project/wolfstar gh issue close 1'],
+      [plain, 'gh pr edit 3 --repo "Wolfstar-Project/wolfstar.rocks" --add-label ready'],
+      [plain, 'gh api --method DELETE repos/wolfstar-project/x/labels/bug'],
+      [plain, 'gh api /repos/wolfstar-project/x/pulls/3 -X PATCH -f state=closed'],
+      [plain, 'gh api orgs/wolfstar-project/teams -F name=x'],
+      [plain, 'gh api repos/wolfstar-project/x/pulls -X GET -f state=open'],
+      [plain, 'gh api repos/someone/else/issues -f title=x'],
+    ]
+    await expectSameAnswers(
+      'ghbot-routing',
+      cases.map(([cwd, command]) => ({ cwd, tool_input: { command } })),
+    )
   })
 
   it('github-read-routing reads the cmd input key', async () => {
