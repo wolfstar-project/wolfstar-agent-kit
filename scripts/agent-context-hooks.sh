@@ -55,8 +55,36 @@ agent_context_render_codex_hooks() {
   ' "$source" > "$output"
 }
 
-# Succeeds when the path is absent or holds a Codex hook file this sync wrote.
-agent_context_codex_hooks_owned() {
-  local path=$1
-  [ ! -e "$path" ] || jq -e --arg marker "$agent_context_codex_hooks_marker" '(.description // "") | startswith($marker)' "$path" >/dev/null 2>&1
+# Writes the Codex hook file for one home and keeps the hooks of other tools.
+#
+# Orca and other tools add their own hooks to ~/.codex/hooks.json. A hook group
+# whose command runs a script from the kit hooks directory belongs to the kit.
+# The merge replaces those groups and keeps every other group as it is.
+agent_context_merge_codex_hooks() {
+  local rendered=$1 existing=$2 hooks_dir=$3 output=$4
+  if [ ! -e "$existing" ]; then
+    cp "$rendered" "$output"
+    return
+  fi
+  jq -e 'type == "object" and ((.hooks // {}) | type == "object")' "$existing" >/dev/null 2>&1 \
+    || { printf '%s\n' "$existing is not a Codex hook file. Fix its JSON, then run the sync again." >&2; return 1; }
+  jq --slurpfile kit "$rendered" --arg dir "$hooks_dir/" '
+    def kit_group: any(.hooks[]?; (.command // "") | startswith($dir));
+    $kit[0] as $k
+    | (.hooks // {}) as $old
+    | ([$old, $k.hooks] | map(keys) | add | unique) as $events
+    | . + ($k | del(.hooks))
+    | .hooks = (reduce $events[] as $event ({};
+        .[$event] = ((($old[$event] // []) | map(select(kit_group | not))) + ($k.hooks[$event] // []))
+        | if .[$event] == [] then del(.[$event]) else . end))
+  ' "$existing" > "$output"
+}
+
+# Prints only the kit hook groups of a Codex hook file, for the drift check.
+agent_context_kit_codex_hooks() {
+  local path=$1 hooks_dir=$2
+  jq -S --arg dir "$hooks_dir/" '
+    def kit_group: any(.hooks[]?; (.command // "") | startswith($dir));
+    {description, hooks: ((.hooks // {}) | map_values(map(select(kit_group))) | with_entries(select(.value != [])))}
+  ' "$path"
 }

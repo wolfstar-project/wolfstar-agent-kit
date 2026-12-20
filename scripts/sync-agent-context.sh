@@ -167,9 +167,12 @@ sync_local() {
   install -m 644 "$plugin_manifest" "$target_home/$manifest_install_suffix"
   install -m 644 "$opencode_plugin" "$target_home/$plugin_install_suffix"
   # Codex runs the same installed scripts as user hooks, which keep their trust across kit updates.
-  agent_context_codex_hooks_owned "$target_home/.codex/hooks.json" \
-    || fail "$target_home/.codex/hooks.json holds hooks this sync does not manage. Move them into wolfstar-agent-kit/hooks/codex.json, then delete the file."
-  agent_context_render_codex_hooks "$codex_hooks_source" "$target_home/$hooks_install_suffix" "$target_home/.codex/hooks.json.next"
+  # Other tools, such as Orca, keep their own hooks in the same file, so the kit merges its groups in.
+  agent_context_render_codex_hooks "$codex_hooks_source" "$target_home/$hooks_install_suffix" "$target_home/.codex/hooks.json.kit"
+  agent_context_merge_codex_hooks "$target_home/.codex/hooks.json.kit" "$target_home/.codex/hooks.json" \
+    "$target_home/$hooks_install_suffix" "$target_home/.codex/hooks.json.next" \
+    || { rm -f "$target_home/.codex/hooks.json.kit" "$target_home/.codex/hooks.json.next"; fail "The Codex hooks were not merged."; }
+  rm -f "$target_home/.codex/hooks.json.kit"
   chmod 644 "$target_home/.codex/hooks.json.next"
   mv "$target_home/.codex/hooks.json.next" "$target_home/.codex/hooks.json"
   mkdir -p "$target_home/$(dirname "$github_install_suffix")" "$target_home/.local/bin"
