@@ -154,11 +154,12 @@ export function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): D
     agentProfile: CODEX_AGENT_PROFILE,
     agentSelection: { _tag: 'FollowsConfiguration' },
     agentStart: { _tag: 'WritesDisabled' },
-    agentProviderOrder: ['opencode', 'claude', 'codex'],
+    agentProviderOrder: ['opencode', 'claude', 'codex', 'agy'],
     agentModels: {
       claude: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1'],
       codex: ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-luna'],
       opencode: ['zai-coding-plan/glm-5.3-flash'],
+      agy: ['gemini-3.8-flash-medium', 'gemini-4-hydrogen-high'],
     },
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
     providerCapacities: [],

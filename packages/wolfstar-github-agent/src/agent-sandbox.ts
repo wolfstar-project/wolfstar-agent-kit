@@ -1,5 +1,6 @@
 import type { AgentTurnRequest } from './agent-provider.ts'
 import type { BrowserSetupRuntime } from './worker-browser-runtime.ts'
+import type { HomeLayer, HomeOverlaySupport } from './worker-home-layer.ts'
 import type { WorkerPackage } from './worker-package.ts'
 import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
@@ -32,6 +33,8 @@ import {
   vitalsComparisonScript,
 } from './vitals-comparison-runtime.ts'
 import { resolveBrowserSetupRuntime } from './worker-browser-runtime.ts'
+import { resolveCodexKit } from './worker-codex-kit.ts'
+import { homeOverlaySupport, prepareHomeLayer } from './worker-home-layer.ts'
 import {
   isPnpmPackagePath,
   resolvePnpmPackage,
@@ -169,10 +172,15 @@ interface WorkerConfiguration {
   readOnlyPaths: string[]
   codex: string
   opencode: string
+  agy?: string
 }
 
 export interface AgentSandbox {
   binary: string
+  /**
+   * Mounts this sandbox's own home layer. Start its processes one at a time.
+   * A helper beside a live process uses `besideHomeLayer(args)`.
+   */
   args: string[]
   environment: NodeJS.ProcessEnv
   /** The worker's state root, separate from the host process environment. */
@@ -193,6 +201,8 @@ function configuration(value: unknown): WorkerConfiguration {
     if (typeof record[key] !== 'string' || !isAbsolute(record[key]))
       throw new Error(`The Agent worker ${key} path must be absolute.`)
   }
+  if (record.agy !== undefined && (typeof record.agy !== 'string' || !isAbsolute(record.agy)))
+    throw new Error('The Agent worker agy path must be absolute.')
   for (const key of ['tools', 'readOnlyPaths']) {
     if (!Array.isArray(record[key]) || !record[key].every((item) => typeof item === 'string' && isAbsolute(item)))
       throw new Error(`The Agent worker ${key} must contain absolute paths.`)
@@ -204,18 +214,21 @@ async function currentWorkerConfiguration(home: string, profilePath: string) {
   const profile = configuration(JSON.parse(await readFile(profilePath, 'utf8')))
   const hostTools = await resolveWorkerHostTools(home, profile.tools)
   const obsoleteProviderDirectories: string[] = []
-  for (const provider of ['codex', 'opencode'] as const) {
+  for (const provider of ['codex', 'opencode', 'agy'] as const) {
     const current = hostTools[provider]
     if (current === undefined) continue
-    const previous = dirname(profile[provider])
-    // Versioned Codex vendor directories must not keep a pruned package mandatory.
-    if (previous.includes('/vendor/') || previous.includes('/releases/')) obsoleteProviderDirectories.push(previous)
+    const configured = profile[provider]
+    if (configured !== undefined) {
+      const previous = dirname(configured)
+      // Versioned Codex vendor directories must not keep a pruned package mandatory.
+      if (previous.includes('/vendor/') || previous.includes('/releases/')) obsoleteProviderDirectories.push(previous)
+    }
     profile[provider] = current
   }
   profile.tools = [
     ...new Set([
       ...profile.tools.filter((path) => !obsoleteProviderDirectories.includes(path)),
-      ...['codex', 'opencode'].flatMap((provider) =>
+      ...(['codex', 'opencode', 'agy'] as const).flatMap((provider) =>
         hostTools[provider] === undefined ? [] : [dirname(hostTools[provider])],
       ),
     ]),
@@ -246,6 +259,8 @@ async function permittedPath(path: string, controllerHome: string): Promise<stri
     '.local/share/wolfstar-github-agent',
     '.codex/auth.json',
     '.local/share/opencode/auth.json',
+    '.gemini/antigravity-cli/antigravity-oauth-token',
+    '.config/antigravity/plugin-secrets.json',
   ]
   if (
     ['/', '/home', '/root', '/tmp', '/run', '/proc', '/sys', '/etc', '/var'].includes(canonical) ||
@@ -294,22 +309,29 @@ export async function agentWorkerHomes(environment: NodeJS.ProcessEnv, profilePa
 }
 
 /** Refuse an update before restarting a host that cannot isolate its Agents. */
-export async function checkAgentWorker(environment: NodeJS.ProcessEnv, profilePath?: string): Promise<void> {
+export async function checkAgentWorker(
+  environment: NodeJS.ProcessEnv,
+  profilePath?: string,
+  options: {
+    /** Overrides the cached probe of this host's overlay support. */
+    homeOverlay?: HomeOverlaySupport
+  } = {},
+): Promise<void> {
   const controllerHome = resolve(environment.HOME ?? '/home/wolfstar')
   const { profile, runtimePackages } = await currentWorkerConfiguration(
     controllerHome,
     profilePath ?? join(controllerHome, '.config/wolfstar-github-agent/worker.json'),
   )
+  const providerBinaries = [profile.codex, profile.opencode, ...(profile.agy === undefined ? [] : [profile.agy])]
   for (const path of [
     profile.home,
     ...profile.tools,
     ...profile.readOnlyPaths,
     ...runtimePackages,
-    profile.codex,
-    profile.opencode,
+    ...providerBinaries,
   ])
     await permittedPath(path, controllerHome)
-  for (const path of [profile.codex, profile.opencode]) {
+  for (const path of providerBinaries) {
     const metadata = await stat(path)
     if (!metadata.isFile() || (metadata.mode & 0o111) === 0)
       throw new Error(`The Agent provider binary must be executable: ${path}`)
@@ -344,6 +366,8 @@ export async function checkAgentWorker(environment: NodeJS.ProcessEnv, profilePa
     ],
     { timeout: 10_000, env: { PATH: '/usr/bin:/bin' } },
   )
+  const overlay = options.homeOverlay ?? (await homeOverlaySupport(controllerHome))
+  if (overlay._tag === 'Unsupported') throw new Error(overlay.reason)
 }
 
 /**
@@ -355,7 +379,7 @@ export async function prepareAgentSandbox(input: {
   workspace: string
   environment: NodeJS.ProcessEnv
   profilePath?: string
-  provider: 'codex' | 'opencode'
+  provider: 'codex' | 'opencode' | 'agy'
   memoryPerAgentGiB?: number
   readOnlyPaths?: readonly string[]
   writablePaths?: readonly string[]
@@ -370,6 +394,8 @@ export async function prepareAgentSandbox(input: {
   reviewHome?: string
   /** Finds the managed Node 24 runtime for browser setup. Defaults to the controller tool receipt. */
   resolveBrowserRuntime?: (home: string) => Promise<BrowserSetupRuntime>
+  /** Overrides the cached probe of this host's overlay support. */
+  homeOverlay?: HomeOverlaySupport
 }): Promise<AgentSandbox> {
   const controllerHome = resolve(input.environment.HOME ?? '/home/wolfstar')
   const profilePath = input.profilePath ?? join(controllerHome, '.config/wolfstar-github-agent/worker.json')
@@ -378,10 +404,16 @@ export async function prepareAgentSandbox(input: {
   const isolatedHome = await permittedPath(input.reviewHome ?? profile.home, controllerHome)
   if (within(controllerHome, isolatedHome) || isolatedHome === '/home' || isolatedHome === '/')
     throw new Error('The Agent worker home must not contain the controller home.')
+  // Never fall back to the writable shared home.
+  if (input.reviewHome === undefined) {
+    const overlay = input.homeOverlay ?? (await homeOverlaySupport(controllerHome))
+    if (overlay._tag === 'Unsupported') throw new Error(overlay.reason)
+  }
   const scratch = await mkdtemp(join(tmpdir(), 'agent-sandbox-'))
   const egressDirectory = join(scratch, 'egress')
   await mkdir(egressDirectory, { mode: 0o700 })
   const egress = await createAgentEgress(join(egressDirectory, 'proxy.sock'))
+  let homeLayer: HomeLayer | undefined
   try {
     const args = [
       '--die-with-parent',
@@ -450,7 +482,39 @@ export async function prepareAgentSandbox(input: {
       )
         args.push('--ro-bind', path, path)
     }
-    args.push('--bind', isolatedHome, workerHome)
+    // Git export needs no home. Omitting it also keeps the export from mounting this turn's layer a second time.
+    const homeMountsFrom = args.length
+    // The kit comes only from the controller's read-only mounts, never from the shared worker home.
+    const codexKit =
+      input.reviewHome === undefined && input.provider === 'codex'
+        ? await resolveCodexKit(
+            await Promise.all(
+              profile.readOnlyPaths.map(async (path) => ({ path, source: await permittedPath(path, controllerHome) })),
+            ),
+          )
+        : undefined
+    if (input.reviewHome === undefined) {
+      const workerInstructionsCandidate = join(controllerHome, '.local/share/wolfstar-agent-kit/worker.md')
+      const workerInstructionsPath = (await stat(workerInstructionsCandidate)
+        .then((metadata) => metadata.isFile())
+        .catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return false
+          throw error
+        }))
+        ? await permittedPath(workerInstructionsCandidate, controllerHome)
+        : undefined
+      homeLayer = await prepareHomeLayer({
+        controllerHome,
+        sharedHome: isolatedHome,
+        ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
+        ...(codexKit === undefined ? {} : { codexKit }),
+        ...(workerInstructionsPath === undefined ? {} : { instructionsPath: workerInstructionsPath }),
+      })
+      args.push(...homeLayer.args)
+    } else {
+      args.push('--bind', isolatedHome, workerHome)
+    }
+    const homeMountsTo = args.length
     if (input.provider === 'opencode') {
       // Attached clients use no local conversation data. Their incidental writes stay disposable.
       const databaseDirectory =
@@ -460,6 +524,17 @@ export async function prepareAgentSandbox(input: {
       args.push('--bind', databaseDirectory, '/run/agent/opencode-database')
     }
     const toolMountsFrom = args.length
+    // The sandbox omits /etc/alternatives, so `awk` resolves nowhere. Lighthouse and the kit guards parse with it.
+    let awkMounted = false
+    const mountAwk = async () => {
+      if (awkMounted) return
+      const awk = await realpath('/usr/bin/awk')
+      if (!awk.startsWith('/usr/')) throw new Error('The awk command must stay inside system tools.')
+      args.push('--ro-bind', awk, '/run/agent/host-tools/awk')
+      awkMounted = true
+    }
+    // A guard that cannot parse its command allows it, so the guards need awk.
+    if (codexKit !== undefined) await mountAwk()
     const skillRoots = []
     const packageTools = []
     if (
@@ -479,9 +554,7 @@ export async function prepareAgentSandbox(input: {
         })
         if (lighthouse !== undefined) {
           packageTools.push({ ...lighthouse, command: 'lighthouse' })
-          const awk = await realpath('/usr/bin/awk')
-          if (!awk.startsWith('/usr/')) throw new Error('The Lighthouse awk command must stay inside system tools.')
-          args.push('--ro-bind', awk, '/run/agent/host-tools/awk')
+          await mountAwk()
         }
       }
     }
@@ -677,7 +750,14 @@ export async function prepareAgentSandbox(input: {
       // A private root omits configuration paths without following their aliases or assuming their file type.
       // Keep ordinary symlinks intact, so hiding a config alias never masks its repository target.
       args.push('--tmpfs', workspace)
-      const projectConfiguration = new Set(['.codex', '.opencode', 'opencode.json', 'opencode.jsonc'])
+      const projectConfiguration = new Set([
+        '.codex',
+        '.opencode',
+        'opencode.json',
+        'opencode.jsonc',
+        '.gemini',
+        '.agents',
+      ])
       for (const entry of await readdir(workspace, { withFileTypes: true })) {
         if (projectConfiguration.has(entry.name)) continue
         const path = join(workspace, entry.name)
@@ -687,7 +767,12 @@ export async function prepareAgentSandbox(input: {
       args.push('--remount-ro', workspace)
     }
     if (input.reviewHome !== undefined) {
-      for (const name of ['.codex/config.toml', '.config/opencode/opencode.json']) {
+      for (const name of [
+        '.codex/config.toml',
+        '.config/opencode/opencode.json',
+        '.gemini/config/mcp_config.json',
+        '.gemini/antigravity-cli/settings.json',
+      ]) {
         const path = join(isolatedHome, name)
         if (
           await stat(path)
@@ -765,6 +850,7 @@ export async function prepareAgentSandbox(input: {
     args.push('--ro-bind', gitConfig, join(taskDirectory, 'config.worktree'))
     const omittedFromExport = [
       [serviceMountsFrom, serviceMountsTo],
+      [homeMountsFrom, homeMountsTo],
       [toolMountsFrom, toolMountsTo],
     ] as const
     const exportArgs = [
@@ -894,6 +980,9 @@ export async function prepareAgentSandbox(input: {
             DBUS_SESSION_BUS_ADDRESS: input.environment.DBUS_SESSION_BUS_ADDRESS,
           }),
     }
+    const configuredProviderBinary = profile[input.provider]
+    if (configuredProviderBinary === undefined && hostTools[input.provider] === undefined)
+      throw new Error(`The Agent worker configuration needs a ${input.provider} executable.`)
     return {
       binary: memory?.binary ?? '/usr/bin/bwrap',
       args: memory?.args ?? args,
@@ -902,7 +991,7 @@ export async function prepareAgentSandbox(input: {
       adapterPath,
       ...(skillCatalogPath === undefined ? {} : { skillCatalogPath }),
       providerBinary:
-        hostTools[input.provider] === undefined ? profile[input.provider] : `/run/agent/host-tools/${input.provider}`,
+        hostTools[input.provider] === undefined ? configuredProviderBinary! : `/run/agent/host-tools/${input.provider}`,
       memoryExceeded: memory?.memoryExceeded ?? (async () => false),
       release: () => {
         released ??= (async () => {
@@ -915,7 +1004,11 @@ export async function prepareAgentSandbox(input: {
               try {
                 await rm(scratch, { recursive: true, force: true })
               } finally {
-                await memory?.release()
+                try {
+                  await memory?.release()
+                } finally {
+                  await homeLayer?.release()
+                }
               }
             }
           }
@@ -926,6 +1019,7 @@ export async function prepareAgentSandbox(input: {
   } catch (error) {
     await egress.close()
     await rm(scratch, { recursive: true, force: true })
+    await homeLayer?.release()
     throw error
   }
 }

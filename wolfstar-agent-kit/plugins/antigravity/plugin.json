@@ -1,0 +1,8 @@
+{
+  "name": "wolfstar-agent-kit",
+  "description": "Wolfstar's personal agent kit for Antigravity (lifecycle hooks)",
+  "version": "6.0.0",
+  "author": {
+    "name": "Wolfstar Project"
+  }
+}

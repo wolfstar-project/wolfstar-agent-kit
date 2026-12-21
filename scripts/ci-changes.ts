@@ -6,7 +6,7 @@ const code = paths.some((path) => !path.endsWith('.md'))
 const instructions =
   code ||
   paths.some((path) => {
-    if (/(?:^|\/)(?:AGENTS|CLAUDE|SKILL|GLOSSARY|COPY|DESIGN|VISION)\.md$/.test(path)) return true
+    if (/(?:^|\/)(?:AGENTS|CLAUDE|GEMINI|SKILL|GLOSSARY|COPY|DESIGN|VISION)\.md$/.test(path)) return true
     if (path.startsWith('wolfstar-agent-kit/') || path.startsWith('agent-context/') || path.startsWith('.github/'))
       return true
     if (path.startsWith('docs/')) return !path.startsWith('docs/plans/')

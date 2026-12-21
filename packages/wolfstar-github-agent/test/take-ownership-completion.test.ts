@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { ok } from '../src/result.ts'
 import { verifyCompletion } from '../src/take-ownership-completion.ts'
@@ -30,7 +31,7 @@ it('waits for the merge workflow before making any smoke request', async () => {
       workflows: async () => ok([{ ...run, source: { _tag: 'Push', sha: 'head', branch: 'main' } }]),
       smoke: async () => {
         requests++
-        return ok(200)
+        return ok(new Response())
       },
     },
     new AbortController().signal,
@@ -45,7 +46,7 @@ it('uses the newest workflow run and reports a failed delivery', async () => {
     target,
     {
       workflows: async () => ok([run, { ...run, id: 2, conclusion: 'failure' }]),
-      smoke: async () => ok(200),
+      smoke: async () => ok(new Response()),
     },
     new AbortController().signal,
   )
@@ -61,7 +62,7 @@ it('records exact workflow and smoke evidence after delivery', async () => {
       workflows: async () => ok([run]),
       smoke: async (url) => {
         urls.push(url)
-        return ok(200)
+        return ok(new Response())
       },
     },
     new AbortController().signal,
@@ -75,6 +76,94 @@ it('records exact workflow and smoke evidence after delivery', async () => {
       smoke: [{ url: urls[0], status: 200 }],
     },
   })
+})
+
+it.each([
+  { revision: 'b'.repeat(40), body: '<h1>Find a guide</h1>', expected: 'Pending' },
+  { revision: 'a'.repeat(40), body: '<h1>Something went wrong</h1>', expected: 'ActionRequired' },
+  { revision: 'a'.repeat(40), body: '<h1>Find a guide</h1>', expected: 'Completed' },
+  {
+    revision: createHash('sha256').update('a'.repeat(40)).digest('hex'),
+    body: '<h1>Find a guide</h1>',
+    expected: 'Completed',
+  },
+] as const)(
+  'checks the served revision and visible content before accepting HTTP 200 ($expected)',
+  async ({ revision, body, expected }) => {
+    const mergeSha = 'a'.repeat(40)
+    const checked = repositoryMapping({
+      takeOwnership: {
+        _tag: 'Enabled',
+        productionUrl: 'https://example.com',
+        requiredWorkflows: ['deploy.yml'],
+        smokePaths: ['/guides'],
+        smokeChecks: [
+          {
+            path: '/guides',
+            assertions: [
+              { _tag: 'Revision', header: 'x-release-sha' },
+              { _tag: 'BodyText', text: 'Find a guide' },
+            ],
+          },
+        ],
+      },
+    })
+    const requested: string[] = []
+    const result = await verifyCompletion(
+      checked,
+      { ...target, mergeSha },
+      {
+        workflows: async () => ok([{ ...run, source: { ...run.source, sha: mergeSha } }]),
+        smoke: async (url) => {
+          requested.push(url)
+          return ok(new Response(body, { headers: { 'x-release-sha': revision } }))
+        },
+      },
+      new AbortController().signal,
+    )
+    expect(requested).toEqual(['https://example.com/guides'])
+    expect(result._tag).toBe(expected)
+    if (expected === 'Completed') {
+      expect(result).toMatchObject({
+        evidence: { smoke: [{ status: 200, assertions: [{ _tag: 'Revision', sha: mergeSha }, { _tag: 'BodyText' }] }] },
+      })
+    }
+  },
+)
+
+it.each([
+  { first: `${' '.repeat(512 * 1024)}Find a `, expected: 'Completed' },
+  { first: `${' '.repeat(1024 * 1024)}Find a `, expected: 'ActionRequired' },
+] as const)('checks text across response chunks within the read limit ($expected)', async ({ first, expected }) => {
+  const checked = repositoryMapping({
+    takeOwnership: {
+      _tag: 'Enabled',
+      productionUrl: 'https://example.com',
+      requiredWorkflows: [],
+      smokePaths: [],
+      smokeChecks: [{ path: '/guides', assertions: [{ _tag: 'BodyText', text: 'Find a guide' }] }],
+    },
+  })
+  const encode = new TextEncoder()
+  const response = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(encode.encode(first))
+        controller.enqueue(encode.encode('guide'))
+        controller.close()
+      },
+    }),
+  )
+  const result = await verifyCompletion(
+    checked,
+    target,
+    {
+      workflows: async () => ok([]),
+      smoke: async () => ok(response),
+    },
+    new AbortController().signal,
+  )
+  expect(result._tag).toBe(expected)
 })
 
 it('rejects a smoke path that changes the production origin', async () => {
@@ -94,7 +183,7 @@ it('rejects a smoke path that changes the production origin', async () => {
       workflows: async () => ok([]),
       smoke: async () => {
         requests++
-        return ok(200)
+        return ok(new Response())
       },
     },
     new AbortController().signal,
@@ -114,7 +203,7 @@ it('accepts a configured workflow name and rejects an ambiguous name', async () 
       smokePaths: [],
     },
   }
-  const source = { workflows: async () => ok([{ ...run, name: 'deploy' }]), smoke: async () => ok(200) }
+  const source = { workflows: async () => ok([{ ...run, name: 'deploy' }]), smoke: async () => ok(new Response()) }
   expect((await verifyCompletion(named, target, source, new AbortController().signal))._tag).toBe('Completed')
   source.workflows = async () =>
     ok([
@@ -136,7 +225,7 @@ it('matches a downstream triggering push instead of the workflow definition comm
             source: { _tag: 'WorkflowRun', repository: repository.github, branch: 'main', sha: target.mergeSha },
           },
         ]),
-      smoke: async () => ok(200),
+      smoke: async () => ok(new Response()),
     },
     new AbortController().signal,
   )
@@ -157,7 +246,7 @@ it.each([
         ok([{ ...run, source: { _tag: 'WorkflowRun', repository: sourceRepository, branch, sha } }]),
       smoke: async () => {
         requests++
-        return ok(200)
+        return ok(new Response())
       },
     },
     new AbortController().signal,

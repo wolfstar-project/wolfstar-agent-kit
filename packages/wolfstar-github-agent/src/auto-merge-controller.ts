@@ -1,4 +1,4 @@
-import type { AutoMergePolicy, HeadChangedFiles } from './auto-merge.ts'
+import type { AutoMergeHoldCause, AutoMergeInput, AutoMergePolicy, HeadChangedFiles } from './auto-merge.ts'
 import type { ChangedLinesReader } from './github-changed-lines.ts'
 import type { GitHubPullRequestMerger } from './github.ts'
 import type { JournalStore } from './store.ts'
@@ -8,8 +8,11 @@ import {
   autoMergeDecision,
   comparedChangedFiles,
   hasCurrentPublishedReadyReview,
+  heldOnlyByLabel,
 } from './auto-merge.ts'
 import { err, ok } from './result.ts'
+
+const repositoryAutoMergeRetryMs = 60 * 60_000
 
 export type AutoMergeEvent =
   /** GitHub owns the merge from here and performs it when its checks pass. */
@@ -27,13 +30,20 @@ export interface AutoMergeControllerOptions {
   /** Compares two exact commits, so the changed files belong to the head and base the decision names. */
   changedLines: ChangedLinesReader
   merger: GitHubPullRequestMerger
+  /** Stamps each hold record. */
+  now: () => Date
   policy: AutoMergePolicy
   /** Every merge and every refusal is reported. A refusal never fails the poll. */
   report: (event: AutoMergeEvent) => void
-  store: Pick<JournalStore, 'getAutoMergeContext' | 'listReviewRuns'>
+  store: Pick<
+    JournalStore,
+    'getAutoMergeContext' | 'listReviewRuns' | 'mergedWithFailingChecks' | 'recordAutoMergeHold'
+  >
 }
 
 export function createAutoMergeController(options: AutoMergeControllerOptions): AutoMergeController {
+  const repositoryRetryAt = new Map<string, number>()
+
   /**
    * The last complete comparison for each pull request.
    *
@@ -139,16 +149,45 @@ export function createAutoMergeController(options: AutoMergeControllerOptions): 
         { baseSha: context.pullRequest.baseSha, headSha: context.pullRequest.headSha },
         signal,
       )
-      const decision = autoMergeDecision({
+      const input: AutoMergeInput = {
         attempts,
         changedFiles,
+        mergedWithFailingChecks: options.store.mergedWithFailingChecks(
+          repository.github,
+          subject.number,
+          context.pullRequest.headSha,
+        ),
         policy: options.policy,
         pullRequest: context.pullRequest,
         repository: context.repository,
-      })
-      if (decision._tag === 'Hold') return
+      }
+      const recordHold = (cause: AutoMergeHoldCause, heldOnlyByLabel = false) =>
+        options.store.recordAutoMergeHold({
+          repository: repository.github,
+          pullRequestNumber: subject.number,
+          headSha: context.pullRequest.headSha,
+          cause,
+          heldOnlyByLabel,
+          at: options.now().toISOString(),
+        })
+      // A recorded local failure holds inside the decision, which authorize
+      // reads again immediately before either GitHub merge path.
+      const decision = autoMergeDecision(input)
+      if (decision._tag === 'Hold') {
+        // Only a head that reached a published READY Review gets here, so the
+        // record says why a reviewed candidate waited for Wolfstar.
+        if (autoMergeCandidate(context.repository, context.pullRequest))
+          recordHold(decision.cause, heldOnlyByLabel(input))
+        return
+      }
       const publication = attempts.find((attempt) => attempt.id === decision.reviewRunId)?.gatePublication
       if (publication?._tag !== 'Published') return
+
+      const repositoryKey = repository.github.toLowerCase()
+      if ((repositoryRetryAt.get(repositoryKey) ?? 0) > options.now().getTime()) {
+        recordHold('GitHubAutoMergeDisabled')
+        return
+      }
 
       const reviewerPolicy = options.policy._tag === 'Enabled' ? options.policy.reviewerPolicy : undefined
       const reviewerPolicyIdentity = JSON.stringify(reviewerPolicy)
@@ -171,6 +210,11 @@ export function createAutoMergeController(options: AutoMergeControllerOptions): 
             const currentDecision = autoMergeDecision({
               attempts: currentAttempts,
               changedFiles,
+              mergedWithFailingChecks: options.store.mergedWithFailingChecks(
+                repository.github,
+                subject.number,
+                current.pullRequest.headSha,
+              ),
               policy: options.policy,
               pullRequest: current.pullRequest,
               repository: current.repository,
@@ -199,6 +243,20 @@ export function createAutoMergeController(options: AutoMergeControllerOptions): 
         })
         return
       }
+      if (handoff.value._tag === 'RepositoryAutoMergeDisabled') {
+        recordHold('GitHubAutoMergeDisabled')
+        const now = options.now().getTime()
+        if ((repositoryRetryAt.get(repositoryKey) ?? 0) > now) return
+        repositoryRetryAt.set(repositoryKey, now + repositoryAutoMergeRetryMs)
+        options.report({
+          _tag: 'Refused',
+          repository: repository.github,
+          pullRequestNumber: subject.number,
+          reason: 'GitHub has disabled Auto merge for this repository. The Service will check again in one hour.',
+        })
+        return
+      }
+      repositoryRetryAt.delete(repositoryKey)
       options.report(
         handoff.value._tag === 'AutoMergeEnabled'
           ? { _tag: 'AutoMergeEnabled', repository: repository.github, pullRequestNumber: subject.number }

@@ -226,7 +226,7 @@ const agentProviderPatterns: RegExp[] = [
 ]
 
 /** Provider boundaries add this owner before a reason enters the Journal. */
-const ownedAgentProviderPatterns: RegExp[] = [/\b(?:claude|codex|opencode) session failed:/i]
+const ownedAgentProviderPatterns: RegExp[] = [/\b(?:claude|codex|opencode|agy) session failed:/i]
 
 /**
  * The provider rejected the model configuration the Task pinned, not the world
@@ -357,7 +357,7 @@ const providerSignInPatterns: RegExp[] = [
  * and the publish boundary removes its private details.
  */
 export function publicFailureCause(reason: string): string {
-  if (!/^The (?:codex|opencode) session failed:/.test(reason)) return reason
+  if (!/^The (?:codex|opencode|agy) session failed:/.test(reason)) return reason
   if (matches(providerSignInPatterns, reason)) return 'The agent lost its sign-in. Wolfstar must sign it in again.'
   if (matches(providerConfigPatterns, reason)) return 'The agent provider refused the configured model.'
   return 'The agent provider failed before the agent answered.'

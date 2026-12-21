@@ -115,6 +115,7 @@ describe('a Contained verdict recorded under one policy', () => {
       autoMergeDecision({
         attempts: store.listReviewRuns('wolfstar-project/example', 24),
         changedFiles: headChangedFiles(),
+        mergedWithFailingChecks: null,
         policy,
         pullRequest: pullRequestItem({ mergeState: 'clean' }),
         repository: repositoryMapping({ autoMerge: looseScope }),

@@ -14,6 +14,7 @@ import {
   parseVitalsComparisonResult,
   vitalsComparisonInstructions,
 } from './vitals-comparison.ts'
+import { besideHomeLayer } from './worker-home-layer.ts'
 
 export const VITALS_EVIDENCE_GUEST_DIRECTORY = '/run/agent/vitals-evidence'
 export const VITALS_COMPARISON_GUEST_SCRIPT = '/run/agent/vitals-comparison.ts'
@@ -76,13 +77,14 @@ export async function inspectVitalsComparison(
   request: VitalsComparisonRequest,
   signal: AbortSignal,
 ): Promise<VitalsComparisonResult> {
-  // OpenCode's server still owns its scope and transport. Keep its Task slice and namespace for the helper.
-  const args =
+  // OpenCode's server still owns its scope, transport, and home layer. Keep its Task slice and namespace for the helper.
+  const args = besideHomeLayer(
     sandbox.binary === '/usr/bin/systemd-run'
       ? sandbox.args.map((argument) =>
           argument.startsWith('--unit=wolfstar-worker-') ? `--unit=wolfstar-worker-${randomUUID()}` : argument,
         )
-      : [...sandbox.args]
+      : sandbox.args,
+  )
   const runtime = args.lastIndexOf('/run/agent/runtime.ts')
   if (runtime !== -1) args[runtime + 1] = 'command'
   const executed = await promisify(execFile)(

@@ -22,6 +22,11 @@ const claudeProvider: AgentProvider = {
   runTurn: () => (async function* () {})(),
 }
 
+const agyProvider: AgentProvider = {
+  name: 'agy',
+  runTurn: () => (async function* () {})(),
+}
+
 describe('agent selection parsing', () => {
   it('accepts a provider on its own and keeps every role default', () => {
     const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'opencode' })
@@ -97,7 +102,10 @@ describe('agent selection parsing', () => {
   it('rejects an unknown provider', () => {
     const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'gemini' })
 
-    expect(parsed).toEqual({ _tag: 'Err', error: 'Select claude, codex, or opencode as the Agent provider.' })
+    expect(parsed).toEqual({
+      _tag: 'Err',
+      error: 'Select claude, codex, opencode, or agy as the Agent provider.',
+    })
   })
 
   it('rejects an unknown reasoning effort', () => {
@@ -216,6 +224,7 @@ describe('agent runtime source', () => {
           claude: stubProvider(turnEvents({ outcome: 'resolved' }), capture, 'claude'),
           codex: stubProvider(turnEvents({ outcome: 'resolved' }), capture),
           opencode: stubProvider(turnEvents({ outcome: 'resolved' }), capture, 'opencode'),
+          agy: agyProvider,
         },
         roleReasoningEfforts: { [provider]: { review_fix: 'low' } },
         repositoryReasoningEfforts: new Map([
@@ -268,7 +277,12 @@ describe('agent runtime source', () => {
     const runtime = createAgentRuntimeSource({
       configuredProvider: 'codex',
       maximumActiveAgents: 3,
-      providers: { claude: claudeProvider, codex: codexProvider, opencode: opencodeProvider },
+      providers: {
+        claude: claudeProvider,
+        codex: codexProvider,
+        opencode: opencodeProvider,
+        agy: agyProvider,
+      },
       selection: () => selection,
     })
 
@@ -297,6 +311,7 @@ describe('switching the Agent selection at runtime', () => {
           claude: stubProvider(turnEvents({ outcome: 'resolved' }), undefined, 'claude'),
           codex: stubProvider(turnEvents({ outcome: 'resolved' }), codex),
           opencode: stubProvider(turnEvents({ outcome: 'resolved' }), opencode, 'opencode'),
+          agy: agyProvider,
         },
         selection: store.getAgentSelection,
       }),

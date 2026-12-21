@@ -5,7 +5,9 @@ import { boardColumns, columnEmptyReason, incidentEntries, presentWorkKinds } fr
 import { isTypingTarget, overlayOpen } from '../utils/keyboard.ts'
 import BoardCard from './_BoardCard.vue'
 import BoardColumn from './_BoardColumn.vue'
+import BoardCompletion from './_BoardCompletion.vue'
 import BoardIncidentRow from './_BoardIncidentRow.vue'
+import BoardReservationObservation from './_BoardReservationObservation.vue'
 
 /**
  * The board, in the order of the four questions. Needs you is a full-width
@@ -14,7 +16,7 @@ import BoardIncidentRow from './_BoardIncidentRow.vue'
  * on desktop and each region scrolls on its own. Layout and the work kind
  * filter live here; every card decides its own controls.
  */
-const { snapshot, loading, relativeTime, setAgentControl, controlPending } = useDashboard()
+const { snapshot, loading, now, relativeTime, setAgentControl, controlPending } = useDashboard()
 
 const workFilter = ref<AgentRole | 'all'>('all')
 
@@ -105,6 +107,13 @@ useHead({
       :age="relativeTime(topIncident.lastSeenAt)"
       :more="incidents.length - 1"
       @open="openSystem"
+    />
+
+    <BoardCompletion v-if="snapshot.completionTasks?.length" :tasks="snapshot.completionTasks" />
+    <BoardReservationObservation
+      v-if="snapshot.reservationObservations"
+      :observations="snapshot.reservationObservations"
+      :now="now"
     />
 
     <div

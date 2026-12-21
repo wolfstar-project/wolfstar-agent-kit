@@ -197,6 +197,12 @@ describe('building the scan prompt', () => {
               yield { _tag: 'Failed', reason: 'OpenCode is exhausted.' }
             },
           },
+          agy: {
+            name: 'agy',
+            async *runTurn() {
+              yield { _tag: 'Failed', reason: 'Antigravity is exhausted.' }
+            },
+          },
         },
         selection: () => ({
           _tag: 'Pinned',

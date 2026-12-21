@@ -94,6 +94,7 @@ function decide(input: {
   return autoMergeDecision({
     attempts: [attempt(input.mergeRisk ?? null, input.confidence ?? 100)],
     changedFiles: headChangedFiles(input.changedFiles),
+    mergedWithFailingChecks: null,
     policy,
     pullRequest: pullRequestItem({ autoMerge: input.labelled ?? false, headSha: 'abc123', mergeState: 'clean' }),
     repository: { ...repositoryMapping(), autoMerge: input.autoMerge ?? containedScope() },
@@ -144,7 +145,11 @@ describe('merge risk at the Auto merge gate', () => {
       labelled: true,
       mergeRisk: agreed({ _tag: 'Sensitive', reason: 'AGENTS.md is read as instructions by an agent.' }),
     })
-    expect(decision).toEqual({ _tag: 'Hold', reason: 'AGENTS.md is a Protected path. Auto merge never merges it.' })
+    expect(decision).toEqual({
+      _tag: 'Hold',
+      cause: 'ProtectedPath',
+      reason: 'AGENTS.md is a Protected path. Auto merge never merges it.',
+    })
   })
 
   it('keeps the existing label behaviour by default', () => {

@@ -285,11 +285,15 @@ describe('reviewOutcome', () => {
         notChecked: 'the dashboard in a browser',
       }),
     ).toContain(
-      '🟢 **Ready** · `95/100`\n\nChecked timeline reads against dense windows. Not checked: the dashboard in a browser.',
+      '🟢 **Ready** · `95/100`\n\nChecked: timeline reads against dense windows. Not checked: the dashboard in a browser.',
     )
     expect(terminalComment({ ...input, checked: 'every changed file', notChecked: null })).toContain(
-      'Checked every changed file.\n',
+      'Checked: every changed file.\n',
     )
+    // The Agent often starts its clause with a capital. A colon keeps that from reading as a typo.
+    expect(
+      terminalComment({ ...input, checked: 'The full base-to-head diff', notChecked: 'Live Worker startup' }),
+    ).toContain('Checked: The full base-to-head diff. Not checked: Live Worker startup.')
     expect(terminalComment({ ...input, checked: null, notChecked: null })).toContain(
       'No issues found in [`abc123`](https://github.com/wolfstar-project/example/commit/abc123).',
     )

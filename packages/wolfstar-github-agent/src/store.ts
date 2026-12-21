@@ -1,5 +1,6 @@
 import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
 import type { AgentTurnStore } from './agent-turn-store.ts'
+import type { AutoMergeHoldRecord } from './auto-merge.ts'
 import type { BatchStore } from './batch-store.ts'
 import type { TransientKind } from './failure.ts'
 import type { FindingThreadSyncStore } from './finding-thread-sync-store.ts'
@@ -14,6 +15,7 @@ import type {
 import type { IssueClassificationDecision, IssueRouteReading } from './issue-classification.ts'
 import type { IssueTriageResult, IssueTriageState } from './issue-triage.ts'
 import type { LoggedFindingStore } from './logged-finding-store.ts'
+import type { ReservationObservation } from './merge-reservation-observation.ts'
 import type { PullRequestFile } from './merge-risk.ts'
 import type { PackageReleaseStore } from './package-release-store.ts'
 import type { PaybackStore } from './payback-store.ts'
@@ -138,7 +140,7 @@ import type {
   WorkflowEventSummary,
   WorkflowFailureGroup,
 } from './types.ts'
-import type { AgentWorktreeLease } from './worktree.ts'
+import type { AgentWorktreeLease, ConflictMergeWithFailingChecks } from './worktree.ts'
 import { createHash } from 'node:crypto'
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -184,11 +186,13 @@ import {
 import { routedResult } from './issue-classification.ts'
 import { isIssueTriageState } from './issue-triage.ts'
 import { createLoggedFindingStore, followUpIssueSchema, loggedFindingSchema } from './logged-finding-store.ts'
+import { createReservationObservationStore, reservationObservationSchema } from './merge-reservation-store.ts'
 import { createPackageReleaseStore } from './package-release-store.ts'
 import { createPaybackStore } from './payback-store.ts'
 import { PULL_REQUEST_TRIAGE_OVERRIDE_REASON, triageDecider } from './pull-request-triage.ts'
 import { repairRecoveryProof } from './repair-recovery.ts'
 import { planRepairRound, REPAIR_ROUND_LIMIT } from './repair-rounds.ts'
+import { createRepositoryHandoffStore, repositoryHandoffSchema } from './repository-handoff-store.ts'
 import {
   canRepairBaseline,
   canRepairPullRequestHead,
@@ -206,7 +210,7 @@ import { createTakeOwnershipStore } from './take-ownership-store.ts'
 import { cleanLine } from './text.ts'
 import { createTimelineStore, deliverySchema, timelineSchema } from './timeline-store.ts'
 import { createTrialStore } from './trial-store.ts'
-import { parseConflictCleanMergeEvidence } from './worktree.ts'
+import { parseConflictCleanMergeEvidence, parseConflictMergeWithFailingChecks } from './worktree.ts'
 
 export interface RecordIncidentInput {
   scope: IncidentScope
@@ -1406,6 +1410,11 @@ export interface JournalStore
     reason: string
   }) => 'Retrying' | 'Failed' | 'Rejected'
   getDashboardSnapshot: (generatedAt: string) => DashboardSnapshot
+  recordReservationObservation: (observation: ReservationObservation) => void
+  listReservationObservations: () => ReservationObservation[]
+  listHandoffs: ReturnType<typeof createRepositoryHandoffStore>['listHandoffs']
+  findHandoff: ReturnType<typeof createRepositoryHandoffStore>['findHandoff']
+  appendHandoff: ReturnType<typeof createRepositoryHandoffStore>['appendHandoff']
   getStats: (range: StatsRange, generatedAt: string) => StatsSnapshot
   /**
    * Newest append-only workflow events. Reasons are redacted before storage.
@@ -1561,6 +1570,18 @@ export interface JournalStore
    * Null for a head no Repair pushed.
    */
   repairSource: (revisionId: string) => RepairSource | null
+  /**
+   * The failing checks a conflict resolution named when it pushed this exact head commit.
+   *
+   * Null for a head no conflict resolution pushed, and for a merge it pushed
+   * with every check passing. A later head commit reads null, because no
+   * conflict resolution published it.
+   */
+  mergedWithFailingChecks: (
+    repository: string,
+    pullRequestNumber: number,
+    headSha: string,
+  ) => ConflictMergeWithFailingChecks | null
   /** Reviews that stopped without a final comment, so the pull request still claims one is running. */
   listReviewGateRefreshes: () => ReviewGateRefresh[]
   listStoppedReviews: () => StoppedReview[]
@@ -1667,15 +1688,10 @@ export interface JournalStore
     repository: RepositoryMapping
     pullRequest: Omit<GitHubPullRequestItem, 'approvalLabels' | 'autoMerge'>
   } | null
+  /** Records why Auto merge held one candidate head, once per head and reason. A repeat records nothing. */
+  recordAutoMergeHold: (input: AutoMergeHoldRecord) => void
   /** What this service already holds for one head commit. */
   storedReviewForHead: (repository: string, pullRequestNumber: number, headSha: string) => StoredReviewForHead
-  /**
-   * The newest Review of another head that still answers for this pull request.
-   *
-   * It must share the current base branch and repository policy, like a stored
-   * Review of the current head. A Review a later settlement superseded is not one.
-   */
-  latestReviewOfEarlierHead: (repository: string, pullRequestNumber: number, headSha: string) => ReviewRun | undefined
   /** Replaces one person's explicit judgment about one Review run. */
   recordAgentFeedback: (input: {
     reviewRunId: string
@@ -1859,6 +1875,13 @@ export interface JournalStore
     at: string
     publication: PreparedPublication
     usage?: AgentTokenUsage
+    /**
+     * The Completed evidence a conflict resolution keeps once its push lands.
+     *
+     * Only a conflict Task may stage it. Staging a conflict Task without it
+     * clears what an earlier run left, so a stale value never names a later push.
+     */
+    evidence?: string
   }) => StagePublicationResult
   supersedeTask: (input: {
     taskId: string
@@ -4193,11 +4216,12 @@ function telemetryReason(reason: string | null | undefined): string | null {
 }
 
 /**
- * A shadow trial event stores its reading as JSON in `reason`. It is a
- * measurement, never a failure, so the failure queries leave it out.
+ * A trial event stores its reading as JSON in `reason`: a shadow reading, or
+ * an Auto merge hold. It is a measurement, never a failure, so the failure
+ * queries leave it out.
  */
-const shadowTrialEvent = "event GLOB '*_shadow'"
-const workflowFailureCondition = `((reason IS NOT NULL OR attempt > 1) AND NOT ${shadowTrialEvent})`
+const trialEvent = "(event GLOB '*_shadow' OR event = 'auto_merge_hold')"
+const workflowFailureCondition = `((reason IS NOT NULL OR attempt > 1) AND NOT ${trialEvent})`
 
 function recordWorkflowEvent(database: DatabaseSync, input: WorkflowEventInput): void {
   const previous = database
@@ -5870,6 +5894,47 @@ function recordPathRuleShadow(
     from: null,
     to: input.reading.verdict,
     reason: JSON.stringify({ verdict: input.reading.verdict, fileCount: input.reading.fileCount }),
+    at: input.at,
+  })
+}
+
+/**
+ * Counts one reason Auto merge held one candidate head, once per head and reason.
+ *
+ * The entity carries the head and the reason, so a later reconcile of the same
+ * hold finds the first event and records nothing. The reason is a fixed name,
+ * so the record carries no path, GitHub error, or Review prose.
+ */
+function recordAutoMergeHold(database: DatabaseSync, input: AutoMergeHoldRecord): void {
+  const subject = database
+    .prepare(`
+    SELECT subjects.id, subjects.current_revision_id
+    FROM subjects
+    JOIN repositories ON repositories.id = subjects.repository_id
+    WHERE repositories.github = ? AND subjects.github_number = ? AND subjects.kind = 'pull_request'
+  `)
+    .get(input.repository, input.pullRequestNumber) as { id: number; current_revision_id: string | null } | undefined
+  if (subject === undefined)
+    throw new Error(`Auto merge held ${input.repository}#${input.pullRequestNumber}, which the Service never observed.`)
+  const entityId = `auto-merge-hold:${subject.id}:${input.headSha}:${input.cause}`
+  const recorded =
+    database
+      .prepare(`
+    SELECT 1 FROM workflow_events WHERE stream = 'review_run' AND entity_id = ? LIMIT 1
+  `)
+      .get(entityId) !== undefined
+  if (recorded) return
+  recordWorkflowEvent(database, {
+    stream: 'review_run',
+    event: 'auto_merge_hold',
+    entityId,
+    repository: input.repository,
+    itemNumber: input.pullRequestNumber,
+    revisionId: subject.current_revision_id,
+    from: null,
+    to: input.cause,
+    reason: JSON.stringify({ headSha: input.headSha, heldOnlyByLabel: input.heldOnlyByLabel }),
+    durationMilliseconds: null,
     at: input.at,
   })
 }
@@ -9066,7 +9131,52 @@ function installSchema(database: DatabaseSync): void {
     }
     version = 112
   }
-  if (version === 112) return
+  if (version === 112) {
+    applyMigration(database, `${reservationObservationSchema} PRAGMA user_version = 113;`)
+    version = 113
+  }
+  if (version === 113) {
+    applyMigration(database, `${repositoryHandoffSchema} PRAGMA user_version = 114;`)
+    version = 114
+  }
+  if (version === 114) {
+    const statements = [
+      'worker_sessions',
+      'subject_worker_sessions',
+      'review_runs',
+      'agent_selection',
+      'provider_circuits',
+      'agent_turns',
+    ].flatMap((table) => {
+      const schema = database.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as
+        | { sql: string }
+        | undefined
+      if (schema === undefined || schema.sql.includes("'agy'")) return []
+      const widened = schema.sql
+        .replace(/^CREATE TABLE[^(]+/, `CREATE TABLE ${table}_v115 `)
+        .replace("'codex', 'opencode'", "'codex', 'opencode', 'agy'")
+      if (!widened.includes("'agy'")) throw new Error(`The ${table} provider constraint could not be widened.`)
+      const indexes = (
+        database
+          .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL")
+          .all(table) as Array<{ sql: string }>
+      )
+        .map((row) => `${row.sql};`)
+        .join('\n')
+      return [
+        `
+        ${widened};
+        INSERT INTO ${table}_v115 SELECT * FROM ${table};
+        DROP TABLE ${table};
+        ALTER TABLE ${table}_v115 RENAME TO ${table};
+        ${indexes}
+      `,
+      ]
+    })
+    applyForeignKeyMigration(database, `${statements.join('\n')}\nPRAGMA user_version = 115;`)
+    version = 115
+  }
+  if (version === 115) return
   throw new Error(`Unsupported database schema version: ${version}.`)
 }
 
@@ -9374,6 +9484,8 @@ export function openJournalStore(
   const database = openDatabase(path)
   const packageReleaseStore = createPackageReleaseStore(database)
   const takeOwnershipStore = createTakeOwnershipStore(database)
+  const reservationObservationStore = createReservationObservationStore(database)
+  const handoffStore = createRepositoryHandoffStore(database)
   const reviewProofStore = createReviewProofStore(database)
   const configuredSelection = providerAgentSelection(profile.provider)
   const repositoryWriteAuthoritySql = mutationsEnabled ? 'AND repositories.writes_enabled = 1' : ''
@@ -12287,36 +12399,6 @@ export function openJournalStore(
     return run === undefined ? { _tag: 'Stale' } : { _tag: 'Current', run }
   }
 
-  const latestReviewOfEarlierHead: JournalStore['latestReviewOfEarlierHead'] = (
-    repository,
-    pullRequestNumber,
-    headSha,
-  ) => {
-    const ids = database
-      .prepare(`
-      SELECT review_runs.id
-      FROM review_runs
-      JOIN subjects ON subjects.id = review_runs.subject_id
-      JOIN revisions AS current ON current.id = subjects.current_revision_id
-      JOIN repositories ON repositories.id = subjects.repository_id
-      WHERE repositories.github = ? AND subjects.github_number = ?
-        AND subjects.kind = 'pull_request' AND review_runs.kind = 'adversarial_review'
-        AND review_runs.head_sha <> ?
-        AND review_runs.base_ref = json_extract(current.payload, '$.baseRef')
-        AND EXISTS (
-          SELECT 1 FROM review_evidence_scopes
-          WHERE review_evidence_scopes.review_run_id = review_runs.id
-            AND review_evidence_scopes.policy_digest = repositories.policy_digest
-        )
-      ORDER BY review_runs.completed_at DESC, review_runs.id DESC
-    `)
-      .all(repository, pullRequestNumber, headSha) as Array<{ id: string }>
-    if (ids.length === 0) return undefined
-    // listReviewRuns leaves out superseded runs, so the newest listed one wins.
-    const listed = new Map(listReviewRuns(repository, pullRequestNumber).map((run) => [run.id, run]))
-    return ids.map((row) => listed.get(row.id)).find((run) => run !== undefined)
-  }
-
   const listReviewRuns: JournalStore['listReviewRuns'] = (repository, pullRequestNumber) => {
     const reviewRuns = database
       .prepare(`
@@ -15216,6 +15298,9 @@ export function openJournalStore(
         JOIN repositories ON repositories.id = subjects.repository_id
         WHERE review_status_commands.id = ? AND review_status_commands.state_tag = 'Pending'
           AND (review_status_commands.retry_at IS NULL OR review_status_commands.retry_at <= ?)
+          -- A process that began its Restart is about to stop. A Publication
+          -- it started now would be cut off, so the next process claims it.
+          AND NOT EXISTS (SELECT 1 FROM restart_requests WHERE state_tag = 'Restarting')
           AND (${reviewStatusAuthoritySql}) = 'Authorized'
           AND (
             (
@@ -16256,6 +16341,12 @@ export function openJournalStore(
         database.exec('COMMIT')
         return { _tag: 'Rejected', reason: 'The task fence or repository policy no longer authorizes publication.' }
       }
+      // Other Task kinds keep their own evidence through publication, such as
+      // a retained Repair recovery proof, so only a conflict Task may stage one.
+      if (input.evidence !== undefined && task.kind !== 'resolve_conflict') {
+        database.exec('COMMIT')
+        return { _tag: 'Rejected', reason: 'Only a conflict resolution stages its own Completed evidence.' }
+      }
       const subject = JSON.parse(task.payload) as GitHubItem
       const publication = input.publication
       const matches =
@@ -16354,10 +16445,11 @@ export function openJournalStore(
         .prepare(`
         UPDATE tasks
         SET state_tag = 'Publishing', worker_id = NULL, lease_expires_at = NULL,
-          command_id = ?, updated_at = ?
+          command_id = ?, updated_at = ?,
+          evidence = CASE WHEN kind = 'resolve_conflict' THEN ? ELSE evidence END
         WHERE id = ? AND state_tag = 'Running' AND worker_id = ? AND fence = ?
       `)
-        .run(commandId, input.at, input.taskId, input.workerId, input.fence)
+        .run(commandId, input.at, input.evidence ?? null, input.taskId, input.workerId, input.fence)
       if (update.changes !== 1) throw new Error(`Publication staging lost the task fence for ${input.taskId}.`)
       recordTransition(database, {
         taskId: input.taskId,
@@ -16646,13 +16738,16 @@ export function openJournalStore(
         WHERE publication_commands.id = ?
       `)
         .get(input.commandId) as { task_id: string; task_fence: number }
+      // A conflict Task that staged its own evidence keeps it, because the
+      // Review of the pushed head reads it. Staging cleared any older value.
       database
         .prepare(`
         UPDATE tasks
-        SET state_tag = 'Completed', evidence = ?, command_id = NULL, updated_at = ?
+        SET state_tag = 'Completed', command_id = NULL, updated_at = ?,
+          evidence = CASE WHEN kind = 'resolve_conflict' AND evidence IS NOT NULL THEN evidence ELSE ? END
         WHERE id = ? AND state_tag = 'Publishing' AND command_id = ?
       `)
-        .run(input.evidence, input.at, task.task_id, input.commandId)
+        .run(input.at, input.evidence, task.task_id, input.commandId)
       recordPublicationEvent(database, {
         commandId: input.commandId,
         from: 'Running',
@@ -17007,15 +17102,30 @@ export function openJournalStore(
       : null
   }
 
+  /**
+   * Begins only while the drain is complete.
+   *
+   * An Update prepares its checkout for minutes after the drain. A comment
+   * Publication can start in that time, and stopping then cuts it off.
+   */
   const beginRestart: JournalStore['beginRestart'] = (input) => {
-    const result = database
-      .prepare(`
-      UPDATE restart_requests
-      SET state_tag = 'Restarting', restarting_at = ?, process_id = ?
-      WHERE id = ? AND state_tag = 'Requested' AND (operation_tag = 'Restart' OR preparation_tag = 'Ready')
-    `)
-      .run(input.at, input.processId, input.id)
-    return result.changes === 0 ? null : restartRequestById(input.id)
+    database.exec('BEGIN IMMEDIATE')
+    try {
+      const result = isSafeToRestart(input.at)
+        ? database
+            .prepare(`
+            UPDATE restart_requests
+            SET state_tag = 'Restarting', restarting_at = ?, process_id = ?
+            WHERE id = ? AND state_tag = 'Requested' AND (operation_tag = 'Restart' OR preparation_tag = 'Ready')
+          `)
+            .run(input.at, input.processId, input.id)
+        : { changes: 0 }
+      database.exec('COMMIT')
+      return result.changes === 0 ? null : restartRequestById(input.id)
+    } catch (error) {
+      database.exec('ROLLBACK')
+      throw error
+    }
   }
 
   const completeRestart: JournalStore['completeRestart'] = (at) => {
@@ -17164,7 +17274,18 @@ export function openJournalStore(
     return getAgentControl()
   }
 
+  /**
+   * A Restart drains the terminal comments queued before it was requested.
+   *
+   * Gate refreshes keep queueing comments while CI results arrive. A wait for
+   * an empty queue held one Update for 22 minutes. A comment queued later
+   * stays Pending in the journal, and the next process publishes it.
+   * `updated_at` moves on every return to Pending, so a requeued comment
+   * counts as new too. A comment held by a GitHub rate limit waits only after
+   * its retry time, because no process can publish it before then.
+   */
   const isSafeToRestart: JournalStore['isSafeToRestart'] = (at = '') => {
+    const queuedBefore = activeRestartRequest()?.requestedAt ?? null
     const row = database
       .prepare(`
       SELECT (
@@ -17189,7 +17310,8 @@ export function openJournalStore(
         OR EXISTS (
           SELECT 1 FROM review_status_commands
           WHERE (state_tag = 'Running' AND (lease_expires_at IS NULL OR lease_expires_at > ?))
-            OR (state_tag = 'Pending' AND phase = 'terminal')
+            OR (state_tag = 'Pending' AND phase = 'terminal' AND (? IS NULL OR updated_at <= ?)
+              AND (retry_at IS NULL OR retry_at <= ?))
         )
         OR EXISTS (
           SELECT 1 FROM issue_triage_comment_commands
@@ -17209,7 +17331,7 @@ export function openJournalStore(
         )
       ) AS busy
     `)
-      .get(at, at, at, at, at, at, at, at, at) as { busy: number }
+      .get(at, at, at, at, at, queuedBefore, queuedBefore, at, at, at, at, at) as { busy: number }
     return row.busy === 0
   }
 
@@ -18901,6 +19023,26 @@ export function openJournalStore(
     return { headSha: row.head_sha, fingerprints }
   }
 
+  const mergedWithFailingChecks: JournalStore['mergedWithFailingChecks'] = (repository, pullRequestNumber, headSha) => {
+    const row = database
+      .prepare(`
+      SELECT conflict.evidence, publication_commands.commit_sha
+      FROM publication_commands
+      JOIN tasks AS conflict ON conflict.id = publication_commands.task_id
+        AND conflict.kind = 'resolve_conflict' AND conflict.state_tag = 'Completed'
+      JOIN subjects ON subjects.id = conflict.subject_id
+      JOIN repositories ON repositories.id = subjects.repository_id
+      WHERE repositories.github = ? AND subjects.github_number = ? AND subjects.kind = 'pull_request'
+        AND publication_commands.state_tag = 'Published' AND publication_commands.commit_sha = ?
+      ORDER BY publication_commands.published_at DESC, publication_commands.id DESC
+      LIMIT 1
+    `)
+      .get(repository, pullRequestNumber, headSha) as { evidence: string | null; commit_sha: string } | undefined
+    const merge = row === undefined ? undefined : parseConflictMergeWithFailingChecks(row.evidence)
+    // The evidence names its own commit, so it never describes another push.
+    return merge !== undefined && merge.commitSha === row?.commit_sha ? merge : null
+  }
+
   const recordQueuedReviewStatus: JournalStore['recordQueuedReviewStatus'] = (input) => {
     const bodySha256 = digest(input.body)
     const taskTable = input.taskKind === 'adversarial_review' ? 'worker_tasks' : 'tasks'
@@ -19336,7 +19478,6 @@ export function openJournalStore(
 
   const recordStoppedReviewStatus: JournalStore['recordStoppedReviewStatus'] = (input) => {
     const bodySha256 = digest(input.body)
-    const commandId = digest(`${input.taskKind}:${input.taskId}:stopped:${bodySha256}`)
     const taskTable = input.taskKind === 'adversarial_review' ? 'worker_tasks' : 'tasks'
     database.exec('BEGIN IMMEDIATE')
     try {
@@ -19363,13 +19504,21 @@ export function openJournalStore(
         database.exec('COMMIT')
         return false
       }
-      database
+      const commandId = digest(`${input.taskKind}:${input.taskId}:${authorized.fence}:stopped:${bodySha256}`)
+      // The same terminal body can already exist under another command ID.
+      // Keep that identity and any Review projection that points to it.
+      const recorded = database
         .prepare(`
         INSERT INTO review_status_commands (
           id, task_kind, task_id, task_fence, revision_id, expected_head_sha, phase, body, body_sha256,
           state_tag, github_comment_id, github_url, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, 'terminal', ?, ?, 'Published', ?, ?, ?, ?)
-        ON CONFLICT (id) DO NOTHING
+        ON CONFLICT (task_kind, task_id, task_fence, phase, body_sha256) DO UPDATE SET
+          state_tag = 'Published', outcome_unknown = 0, reason = NULL,
+          revision_id = excluded.revision_id, expected_head_sha = excluded.expected_head_sha,
+          github_comment_id = excluded.github_comment_id, github_url = excluded.github_url,
+          updated_at = excluded.updated_at
+        WHERE review_status_commands.state_tag != 'Running'
       `)
         .run(
           commandId,
@@ -19386,7 +19535,7 @@ export function openJournalStore(
           input.at,
         )
       database.exec('COMMIT')
-      return true
+      return recorded.changes > 0
     } catch (error) {
       database.exec('ROLLBACK')
       throw error
@@ -19432,6 +19581,7 @@ export function openJournalStore(
         ON CONFLICT (subject_id, revision_id) DO UPDATE SET verified_at = excluded.verified_at
       `)
         .run(row.subject_id, input.revisionId, input.headSha, input.baseSha, input.disposition._tag, input.at)
+      if (input.disposition._tag === 'Closed') takeOwnershipStore.clearCompletionRegistration(row.subject_id)
       if (
         isAgentPullRequest(pullRequest, (JSON.parse(row.policy_json) as RepositoryMapping).writablePullRequestAuthors)
       )
@@ -21219,6 +21369,7 @@ export function openJournalStore(
     listQueuedReviewStatuses,
     priorReviewHistory,
     repairSource,
+    mergedWithFailingChecks,
     recordReviewApprovalLabelIntent,
     getReviewApprovalLabelIntent,
     clearReviewApprovalLabelIntent,
@@ -21292,6 +21443,8 @@ export function openJournalStore(
     getAgentSlots,
     setAgentSlots,
     getDashboardSnapshot,
+    ...reservationObservationStore,
+    ...handoffStore,
     getStats,
     listWorkflowEvents,
     groupWorkflowFailures,
@@ -21300,7 +21453,7 @@ export function openJournalStore(
         database
           .prepare(`
       SELECT stream, event, to_state AS "to", COUNT(*) AS count,
-        SUM(CASE WHEN reason IS NOT NULL AND NOT ${shadowTrialEvent} THEN 1 ELSE 0 END) AS failed,
+        SUM(CASE WHEN reason IS NOT NULL AND NOT ${trialEvent} THEN 1 ELSE 0 END) AS failed,
         SUM(CASE WHEN attempt > 1 THEN 1 ELSE 0 END) AS retried
       FROM workflow_events WHERE occurred_at >= ?
       GROUP BY stream, event, to_state ORDER BY count DESC
@@ -21329,8 +21482,8 @@ export function openJournalStore(
     readReviewFindings,
     hasCurrentReviewAuthority,
     getAutoMergeContext,
+    recordAutoMergeHold: (input) => recordAutoMergeHold(database, input),
     storedReviewForHead,
-    latestReviewOfEarlierHead,
     recordAgentFeedback,
     needsAttentionTask,
     requestRestart,

@@ -11,7 +11,7 @@ import { prepareAgentSandbox } from './agent-sandbox.ts'
 export async function prepareReviewEvidence(input: {
   root: string
   request: AgentTurnRequest
-  provider: 'codex' | 'opencode'
+  provider: 'codex' | 'opencode' | 'agy'
   environment: NodeJS.ProcessEnv
 }): Promise<string> {
   const { request, root } = input

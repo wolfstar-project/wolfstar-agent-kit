@@ -5,10 +5,11 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { prepareAgentSandbox } from '../src/agent-sandbox.ts'
+import { homeOverlayMissing } from './home-overlay.ts'
 
 const execute = promisify(execFile)
 
-it('lets an isolated browser installer run npm with its bundled dependencies', async () => {
+it.skipIf(homeOverlayMissing)('lets an isolated browser installer run npm with its bundled dependencies', async () => {
   const root = await mkdtemp(join(tmpdir(), 'worker-npm-'))
   const home = join(root, 'controller')
   const worker = join(root, 'worker')
@@ -41,7 +42,7 @@ it('lets an isolated browser installer run npm with its bundled dependencies', a
     ),
     writeFile(
       join(browser, 'bin/installer'),
-      '#!/bin/sh\nmkdir -p "$HOME/.dev-browser-fixture"\ncd "$HOME/.dev-browser-fixture"\nexec npm install\n',
+      '#!/bin/sh\nmkdir -p "$HOME/.dev-browser"\ncd "$HOME/.dev-browser"\nexec npm install\n',
       { mode: 0o755 },
     ),
     writeFile(
@@ -138,7 +139,7 @@ it('lets an isolated browser installer run npm with its bundled dependencies', a
         args: ['install'],
         secret: false,
       })
-      expect(await readFile(join(worker, '.dev-browser-fixture/installed'), 'utf8')).toBe('fixture-186')
+      expect(await readFile(join(worker, '.dev-browser/installed'), 'utf8')).toBe('fixture-186')
       expect(await readFile(secret, 'utf8')).toBe('Controller secret.')
     } finally {
       await sandbox.release()

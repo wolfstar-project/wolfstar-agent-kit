@@ -10,6 +10,7 @@ import {
   chooseAgentProvider,
   createProviderCapacitySource,
   hasSpendableCapacity,
+  readAgyCapacity,
   readOpencodeGoCapacity,
   readZaiApiKey,
   readZaiCapacity,
@@ -102,7 +103,7 @@ describe('choosing an Agent provider automatically', () => {
     const chosen = chooseAgentProvider({
       capacity: capacities({ _tag: 'Available', usedPercent: 10, resetsAt: '' }),
       order: ['codex', 'opencode'],
-      reservePercent: { claude: 20, codex: 20, opencode: 20 },
+      reservePercent: { claude: 20, codex: 20, opencode: 20, agy: 0 },
     })
 
     expect(chosen).toBe('codex')
@@ -112,7 +113,7 @@ describe('choosing an Agent provider automatically', () => {
     const chosen = chooseAgentProvider({
       capacity: capacities({ _tag: 'Available', usedPercent: 85, resetsAt: '' }),
       order: ['codex', 'opencode'],
-      reservePercent: { claude: 20, codex: 20, opencode: 20 },
+      reservePercent: { claude: 20, codex: 20, opencode: 20, agy: 0 },
     })
 
     expect(chosen).toBe('opencode')
@@ -122,7 +123,7 @@ describe('choosing an Agent provider automatically', () => {
     const chosen = chooseAgentProvider({
       capacity: () => ({ _tag: 'Unavailable', reason: 'unread' }),
       order: ['codex', 'opencode'],
-      reservePercent: { claude: 20, codex: 20, opencode: 20 },
+      reservePercent: { claude: 20, codex: 20, opencode: 20, agy: 0 },
     })
 
     expect(chosen).toBeNull()
@@ -132,7 +133,7 @@ describe('choosing an Agent provider automatically', () => {
     const chosen = chooseAgentProvider({
       capacity: capacities({ _tag: 'Available', usedPercent: 0, resetsAt: '' }),
       order: ['opencode', 'codex'],
-      reservePercent: { claude: 20, codex: 20, opencode: 20 },
+      reservePercent: { claude: 20, codex: 20, opencode: 20, agy: 0 },
     })
 
     expect(chosen).toBe('opencode')
@@ -312,7 +313,7 @@ describe('parsing an automatic Agent selection', () => {
   it('defaults to every provider when the order is omitted', () => {
     expect(parseAgentSelection({ _tag: 'Automatic' })).toEqual({
       _tag: 'Ok',
-      value: { _tag: 'Automatic', order: ['claude', 'codex', 'opencode'] },
+      value: { _tag: 'Automatic', order: ['claude', 'codex', 'opencode', 'agy'] },
     })
   })
 
@@ -333,7 +334,7 @@ describe('parsing an automatic Agent selection', () => {
   it('rejects an unknown provider in the order', () => {
     expect(parseAgentSelection({ _tag: 'Automatic', order: ['gemini'] })).toEqual({
       _tag: 'Err',
-      error: 'Select claude, codex, or opencode as the Agent provider.',
+      error: 'Select claude, codex, opencode, or agy as the Agent provider.',
     })
   })
 })
@@ -363,7 +364,12 @@ describe('resolving an automatic Agent selection', () => {
       chooseProvider: () => chosen,
       configuredProvider: 'codex',
       maximumActiveAgents: 3,
-      providers: { claude: stubProvider('claude'), codex: stubProvider('codex'), opencode: stubProvider('opencode') },
+      providers: {
+        claude: stubProvider('claude'),
+        codex: stubProvider('codex'),
+        opencode: stubProvider('opencode'),
+        agy: stubProvider('agy'),
+      },
       selection: () => ({ _tag: 'Automatic', order: ['codex', 'opencode'] }),
     })
 
@@ -409,7 +415,12 @@ describe('the capacity source', () => {
     const source = createAgentRuntimeSource({
       configuredProvider: 'opencode',
       maximumActiveAgents: 1,
-      providers: { claude: stubProvider('claude'), codex: stubProvider('codex'), opencode: stubProvider('opencode') },
+      providers: {
+        claude: stubProvider('claude'),
+        codex: stubProvider('codex'),
+        opencode: stubProvider('opencode'),
+        agy: stubProvider('agy'),
+      },
       selection: () => ({ _tag: 'Automatic', order: ['opencode'] }),
       automaticSelection: (provider) => ({ provider, model: 'opencode-go/glm-5.3-flash', reasoningEffort: null }),
     })
@@ -422,6 +433,31 @@ describe('the capacity source', () => {
       }).profile.roles.routine_scan.model,
     ).toBe('zai-coding-plan/glm-5.3')
   })
+  it('reports agy as unavailable until its OAuth token exists', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'agy-capacity-'))
+    try {
+      const tokenPath = join(root, 'antigravity-oauth-token')
+      expect(readAgyCapacity(tokenPath)).toEqual({
+        _tag: 'Unavailable',
+        reason: 'Sign in with agy before starting a scan.',
+      })
+      writeFileSync(tokenPath, 'token-value')
+      expect(readAgyCapacity(tokenPath)).toEqual({ _tag: 'Unpublished' })
+
+      const source = createProviderCapacitySource({
+        onError: () => undefined,
+        readCodex: async () => ({ _tag: 'Unpublished' }),
+        readOpencode: async () => ({ _tag: 'Unpublished' }),
+        readOpencodeGo: async () => ({ _tag: 'Unpublished' }),
+        readAgy: async () => readAgyCapacity(tokenPath),
+      })
+      await source.refresh()
+      expect(source.read('agy')).toEqual({ _tag: 'Unpublished' })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('keeps OpenCode Go separate from an exhausted GLM Coding Plan', async () => {
     const source = createProviderCapacitySource({
       onError: () => undefined,

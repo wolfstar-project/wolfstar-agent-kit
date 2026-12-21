@@ -132,6 +132,7 @@ describe('subject Workers', () => {
           },
           claude: stubProvider([], undefined, 'claude'),
           opencode: stubProvider([], undefined, 'opencode'),
+          agy: stubProvider([], undefined, 'agy'),
         },
         repositoryReasoningEfforts: new Map([
           ['wolfstar-project/example', { codex: { adversarial_review: 'medium' } }],
@@ -204,8 +205,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-        latestReviewOfEarlierHead: () => undefined,
         repairSource: () => null,
+        mergedWithFailingChecks: () => null,
         recordReviewRun: (input) => {
           attempt = input
           return { _tag: 'Inserted', reviewRunId: input.id }
@@ -361,8 +362,8 @@ describe('subject Workers', () => {
           ...agentTurnLedger,
           updateAgentProgress: () => true,
           priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-          latestReviewOfEarlierHead: () => undefined,
           repairSource: () => null,
+          mergedWithFailingChecks: () => null,
           recordReviewRun: () => {
             throw new Error('A second review must not be recorded.')
           },
@@ -538,8 +539,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-        latestReviewOfEarlierHead: () => undefined,
         repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -731,8 +732,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-        latestReviewOfEarlierHead: () => undefined,
         repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: () =>
@@ -866,6 +867,7 @@ describe('subject Workers', () => {
             throw new Error('A follow-up never queues Repair.')
           },
           repairSource: () => null,
+          mergedWithFailingChecks: () => null,
           getRepairedHeadFindings: () => [],
           repairRoundPlan: () => ({ _tag: 'Allowed' as const, number: 1 }),
           getWorkerSession: () => null,
@@ -891,7 +893,6 @@ describe('subject Workers', () => {
           ...agentTurnLedger,
           updateAgentProgress: () => true,
           priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-          latestReviewOfEarlierHead: () => undefined,
         },
         status: {
           publish: () =>
@@ -1029,8 +1030,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-        latestReviewOfEarlierHead: () => undefined,
         repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, _phase, body) => {
@@ -1217,8 +1218,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-        latestReviewOfEarlierHead: () => undefined,
         repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: () =>
@@ -1358,8 +1359,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-        latestReviewOfEarlierHead: () => undefined,
         repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1512,8 +1513,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-        latestReviewOfEarlierHead: () => undefined,
         repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1659,8 +1660,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-        latestReviewOfEarlierHead: () => undefined,
         repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1805,8 +1806,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
-        latestReviewOfEarlierHead: () => undefined,
         repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {

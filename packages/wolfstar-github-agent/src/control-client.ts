@@ -1,8 +1,10 @@
 import type { IncidentResolutionReceipt, IncidentResolutionRequest } from './incident-resolution.ts'
 import type { PullRequestWatchOptions, PullRequestWatchState, PullRequestWatchTarget } from './pull-request-watch.ts'
 import type { RepairRecoveryRequest, RepairRecoveryResponse } from './repair-recovery.ts'
+import type { HandoffPage, HandoffQuery, PostHandoff, RepositoryHandoff } from './repository-handoff-types.ts'
 import type { Result } from './result.ts'
 import type { CancelTaskResult } from './store.ts'
+import type { CompletionRegistrationReceipt } from './take-ownership-store.ts'
 import type {
   AgentActivityItem,
   DashboardSnapshot,
@@ -20,6 +22,7 @@ import { Buffer } from 'node:buffer'
 import { parseIncidentResolutionReceipt, parseIncidentResolutionRequest } from './incident-resolution.ts'
 import { parsePullRequestWatchTarget, watchPullRequestStream } from './pull-request-watch.ts'
 import { parseRepairRecoveryCandidate, parseRepairRecoveryResponse } from './repair-recovery.ts'
+import { parseHandoffPage, parseHandoffReceipt } from './repository-handoff-types.ts'
 import { err, ok } from './result.ts'
 
 export interface ControlHealth {
@@ -89,6 +92,11 @@ export interface ControlClient {
     target: PullRequestWatchTarget,
     options?: PullRequestWatchOptions,
   ) => Promise<Result<PullRequestWatchState, ControlApiError>>
+  registerCompletion: (
+    target: PullRequestWatchTarget,
+  ) => Promise<Result<CompletionRegistrationReceipt, ControlApiError>>
+  handoffs: (query: HandoffQuery) => Promise<Result<HandoffPage, ControlApiError>>
+  postHandoff: (input: PostHandoff) => Promise<Result<RepositoryHandoff, ControlApiError>>
   health: () => Promise<Result<ControlHealth, ControlApiError>>
   state: () => Promise<Result<DashboardSnapshot, ControlApiError>>
   status: () => Promise<Result<ControlStatus, ControlApiError>>
@@ -392,6 +400,13 @@ function parseStoppedReview(value: unknown): Parsed<{ _tag: 'Stopped' | 'Already
   return err('The service returned an invalid stopped Review result.')
 }
 
+function parseCompletionRegistration(value: unknown): Parsed<CompletionRegistrationReceipt> {
+  const tag = record(value)?._tag
+  return tag === 'Registered' || tag === 'NotEnabled'
+    ? ok({ _tag: tag })
+    : err('The Service returned an invalid Completion registration.')
+}
+
 function parseWorkflowEvents(value: unknown): Parsed<WorkflowEvent[]> {
   const input = record(value)
   return Array.isArray(input?.events)
@@ -485,6 +500,18 @@ export function createControlClient(
   const state = () => request({ method: 'GET', path: 'api/state', parse: parseState })
 
   return ok({
+    handoffs(query) {
+      const search = new URLSearchParams({ repository: query.repository })
+      for (const [key, value] of [
+        ['after', query.after],
+        ['limit', query.limit],
+        ['wait-seconds', query.waitSeconds],
+      ] as const) {
+        if (value !== undefined) search.set(key, String(value))
+      }
+      return request({ method: 'GET', path: `api/handoffs?${search}`, parse: parseHandoffPage })
+    },
+    postHandoff: (input) => request({ method: 'POST', path: 'api/handoffs', body: input, parse: parseHandoffReceipt }),
     async reviews(query) {
       const target = parsePullRequestWatchTarget(query)
       if (target._tag === 'Err' || (query.head !== undefined && !/^[a-f\d]{40}$/.test(query.head)))
@@ -506,6 +533,8 @@ export function createControlClient(
         acceptedStatuses: [200, 202],
         parse: parseRepairRecoveryResponse,
       }),
+    registerCompletion: (body) =>
+      request({ method: 'POST', path: 'api/tasks/register-completion', body, parse: parseCompletionRegistration }),
     watchPullRequest(target, watchOptions = {}) {
       const parsed = parsePullRequestWatchTarget(target)
       if (parsed._tag === 'Err') return Promise.resolve(err({ _tag: 'InvalidResponse', message: parsed.error }))
