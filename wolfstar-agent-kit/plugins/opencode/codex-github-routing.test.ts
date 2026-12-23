@@ -44,6 +44,9 @@ function decision(command: string, key = 'command', cwd = outside): string | und
   return undefined
 }
 
+const validBody =
+  '### ❓ Type of change\n\n- [x] 🐞 Bug fix\n\n### 📚 Description\n\nFixes x.\n\n> 🤖 AI disclosure: [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) modified this description. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source).'
+
 describe('registered Codex GitHub routing', () => {
   it.each(['command', 'cmd'])('blocks ordinary-account public reads through %s input', (key) => {
     expect(decision('gh api repos/owner/public/issues', key)).toMatch(/agent-gh/)
@@ -61,16 +64,18 @@ describe('registered Codex GitHub routing', () => {
 
   it('retains the PR skill requirement for writes', () => {
     expect(decision('gh pr create --fill')).toMatch(/PR skill/)
-    expect(decision('WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --fill')).toBeUndefined()
+    expect(decision('WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --fill')).toMatch(/PR skill/)
+    expect(decision(`WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --title "fix: x" --body "${validBody}"`)).toBeUndefined()
   })
 
   it('sends writes on a wolfstar-project checkout through ghbot', () => {
     const checkout = join(outside, 'wolfstar')
     spawnSync('git', ['init', '-q', checkout])
     spawnSync('git', ['-C', checkout, 'remote', 'add', 'origin', 'git@github.com:wolfstar-project/wolfstar.git'])
-    expect(decision('WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --fill', 'command', checkout)).toMatch(/ghbot/)
-    expect(decision('ghbot pr create --fill', 'command', checkout)).toMatch(/PR skill/)
-    expect(decision('WOLFSTAR_AGENT_PR_SKILL=1 ghbot pr create --fill', 'command', checkout)).toBeUndefined()
+    const create = `pr create --title "fix: x" --body "${validBody}"`
+    expect(decision(`WOLFSTAR_AGENT_PR_SKILL=1 gh ${create}`, 'command', checkout)).toMatch(/ghbot/)
+    expect(decision(`ghbot ${create}`, 'command', checkout)).toMatch(/PR skill/)
+    expect(decision(`WOLFSTAR_AGENT_PR_SKILL=1 ghbot ${create}`, 'command', checkout)).toBeUndefined()
   })
 
   it.each([

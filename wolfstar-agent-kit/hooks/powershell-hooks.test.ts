@@ -67,6 +67,9 @@ async function expectSameAnswers(name: string, inputs: unknown[], env: Record<st
 const bashInput = (command: string) => ({ tool_input: { command } })
 const heredoc = (...lines: string[]) => lines.join('\n')
 
+const validPrBody =
+  '### ❓ Type of change\n\n- [x] 🐞 Bug fix\n\n### 📚 Description\n\nFixes x.\n\n> 🤖 AI disclosure: [Wolfstar Agent Kit](https://github.com/wolfstar-project/wolfstar-agent-kit) modified this description. [AI open source policy](https://redstar071.dev/blog/ai-in-open-source).'
+
 const commands: Record<string, string[]> = {
   'pnpm-only': ['npm install', 'yarn add x', 'npx vitest', 'npm', 'pnpm install', 'echo npm install', 'git status'],
   'wt-only': [
@@ -105,6 +108,15 @@ const commands: Record<string, string[]> = {
     'FOO=1 gh pr create --fill',
     '`gh pr create --fill`',
     'WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body "right"',
+    'WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --fill',
+    'WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body-file /tmp/missing-body.md',
+    `WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body "${validPrBody}"`,
+    `WOLFSTAR_AGENT_PR_SKILL=1 gh pr edit 42 --body "${validPrBody}"`,
+    `WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body "${validPrBody}\n\n## Verification\n\n- ran tests"`,
+    `WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body "${validPrBody}\n\n\`\`\`md\n## Verification\n\`\`\`"`,
+    `WOLFSTAR_AGENT_GITHUB_PRIVATE=owner/repo WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body "${validPrBody}"`,
+    'WOLFSTAR_AGENT_PR_SKILL=1 WOLFSTAR_AGENT_PR_SKILL=0 gh pr create --title "fix: example" --body "right"',
+    `WOLFSTAR_AGENT_PR_SKILL=1 ghbot pr create --title "fix: example" --body "${validPrBody}"`,
     'WOLFSTAR_AGENT_PR_SKILL=1 gh pr edit 42 --body "right"',
     'env WOLFSTAR_AGENT_PR_SKILL=1 gh pr create --fill',
     'WOLFSTAR_AGENT_PR_SKILL=2 gh pr create --fill',
