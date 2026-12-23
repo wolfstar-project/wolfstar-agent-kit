@@ -30,7 +30,7 @@ import { refreshReviewGates } from '../src/review-gate-sweep.ts'
 import { openJournalStore } from '../src/store.ts'
 import { createWebhookApp } from '../src/webhook.ts'
 import { createGitPublicationRemote } from '../src/worktree.ts'
-import { pullRequestItem, repositoryMapping, testPublicText } from './fixtures.ts'
+import { noAutoMerge, pullRequestItem, repositoryMapping, testPublicText } from './fixtures.ts'
 import { githubPublicationFixture } from './github-publication-fixture.ts'
 
 const stores: ReturnType<typeof openJournalStore>[] = []
@@ -423,6 +423,7 @@ describe('durable Logged finding pickup', () => {
     store.syncRepositories([{ ...mapping, writablePullRequestAuthors: [] }], at)
     const command = store.claimNextPublication('publisher', at, 60_000)!
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       root: '/unused',
       github: {
         getPullRequest: async () => ok(pullRequest),

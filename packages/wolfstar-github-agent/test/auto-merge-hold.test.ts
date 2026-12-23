@@ -4,7 +4,7 @@ import type { GitHubPullRequestItem, RepositoryAutoMergeScope, RepositoryMapping
 import { afterEach, describe, expect, it } from 'vitest'
 import { createAutoMergeController, openJournalStore } from '../src/index.ts'
 import { ok } from '../src/result.ts'
-import { changedLinesSource, pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { noAutoMerge, changedLinesSource, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const stores: ReturnType<typeof openJournalStore>[] = []
 afterEach(() => stores.splice(0).forEach((store) => store.close()))
@@ -117,6 +117,7 @@ function reviewedHead(input: {
         merges.push(request.expectedHeadSha)
         return ok({ _tag: 'AutoMergeEnabled' })
       },
+      disableAutoMerge: noAutoMerge.disableAutoMerge,
       retargetMergedParent: async () => ok(false),
     },
     now: () => new Date(changed),

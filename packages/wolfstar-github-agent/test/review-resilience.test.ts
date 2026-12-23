@@ -23,6 +23,7 @@ import { refreshReviewGates } from '../src/review-gate-sweep.ts'
 import { createReviewStatusController } from '../src/review-status-controller.ts'
 import { openJournalStore } from '../src/store.ts'
 import {
+  noAutoMerge,
   agentRuntime,
   agentTurnLedger,
   changedLinesSource,
@@ -289,6 +290,7 @@ describe('review resilience', () => {
       store,
       report: () => {},
       merger: {
+        disableAutoMerge: noAutoMerge.disableAutoMerge,
         retargetMergedParent: () => Promise.resolve(ok(false)),
         merge: (input) => {
           merges.push(input.expectedHeadSha)

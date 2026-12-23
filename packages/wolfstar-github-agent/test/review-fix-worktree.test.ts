@@ -13,7 +13,7 @@ import {
   createRepairRecoveryWorktreeManager,
   createReviewFixWorktreeManager,
 } from '../src/worktree.ts'
-import { pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { noAutoMerge, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const temporaryDirectories: string[] = []
 
@@ -387,6 +387,7 @@ describe('review fix worktree', () => {
     ).toBe('G')
     expect(git(prepared.value.path, 'show', '--no-patch', '--format=%P')).toBe(prepared.value.headSha)
     const publisher = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () => Promise.resolve(ok(task.pullRequest)),
         hasOpenPullRequestForBranch: () => Promise.resolve(ok(false)),

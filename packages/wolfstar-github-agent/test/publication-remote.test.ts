@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createPublicationScheduler } from '../src/publication-scheduler.ts'
 import { err, ok } from '../src/result.ts'
 import { createGitPublicationRemote } from '../src/worktree.ts'
-import { pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { noAutoMerge, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const temporaryDirectories: string[] = []
 
@@ -157,6 +157,7 @@ describe('controller pull request Review handoff', () => {
 
   function publisher(requests: Parameters<GitHubPullRequestPublisher['ensurePullRequest']>[0][]) {
     return createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       root: '/unused',
       tokens: {
         getToken: async () => {
@@ -356,6 +357,7 @@ describe('dependency update Auto merge label on publication', () => {
       )
       const requests: Parameters<GitHubPullRequestPublisher['ensurePullRequest']>[0][] = []
       const remote = createGitPublicationRemote({
+        autoMerge: noAutoMerge,
         root,
         tokens: {
           getToken: async () => {
@@ -413,6 +415,43 @@ describe('dependency update Auto merge label on publication', () => {
 })
 
 describe('git publication remote', () => {
+  it.each(['disabled', 'refused'] as const)(
+    'turns off GitHub auto-merge before it updates the branch: %s',
+    async (outcome) => {
+      const { bare, command, root } = fixture()
+      const seen: Array<{ number: number; headSha: string }> = []
+      const remote = createGitPublicationRemote({
+        autoMerge: {
+          disableAutoMerge: async (input) => {
+            seen.push({ number: input.number, headSha: git(bare, 'rev-parse', 'refs/heads/fix/conflict') })
+            return outcome === 'disabled'
+              ? ok(undefined)
+              : err({ repository: command.repository, message: 'GitHub refused.' })
+          },
+        },
+        root,
+        remoteUrl: () => bare,
+        tokens: {
+          getToken: async () => ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' }),
+          invalidate: () => undefined,
+        },
+        github: {
+          getPullRequest: async () => ok(pullRequestItem({ number: 1, headSha: command.expectedHeadSha })),
+          isBranchProtected: async () => ok(false),
+          hasOpenPullRequestForBranch: async () => ok(false),
+        },
+      })
+
+      const result = await remote.push(command, new AbortController().signal)
+
+      expect(seen).toEqual([{ number: 1, headSha: command.expectedHeadSha }])
+      expect(result._tag).toBe(outcome === 'disabled' ? 'Ok' : 'Err')
+      expect(git(bare, 'rev-parse', 'refs/heads/fix/conflict')).toBe(
+        outcome === 'disabled' ? command.commitSha : command.expectedHeadSha,
+      )
+    },
+  )
+
   it.each(['retarget', 'resolved', 'author'] as const)(
     'rejects selected Repair changed during final preparation: %s',
     async (mode) => {
@@ -437,6 +476,7 @@ describe('git publication remote', () => {
       let authorized = false
       let claimed = false
       const remote = createGitPublicationRemote({
+        autoMerge: noAutoMerge,
         root,
         remoteUrl: () => bare,
         github: {
@@ -519,6 +559,7 @@ describe('git publication remote', () => {
       patchDigest: contentDigest(controller, expectedHeadSha, commitSha),
     }
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       root,
       remoteUrl: () => bare,
       github: {
@@ -558,6 +599,7 @@ describe('git publication remote', () => {
       invalidate: () => undefined,
     })
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () =>
           Promise.resolve(
@@ -591,6 +633,7 @@ describe('git publication remote', () => {
     const { bare, command, root } = fixture('.github/workflows/ci.yml')
     const conflict = { ...command, headRepository: 'contributor/example' }
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () =>
           Promise.resolve(
@@ -632,6 +675,7 @@ describe('git publication remote', () => {
     const { bare, command, root } = fixture(changedPath)
     const requested: string[] = []
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () => Promise.reject(new Error('Not needed.')),
         hasOpenPullRequestForBranch: () => Promise.resolve(ok(false)),
@@ -668,6 +712,7 @@ describe('git publication remote', () => {
       diagram: null,
     }
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () => Promise.reject(new Error('An OpenPullRequest reads no pull request by number.')),
         hasOpenPullRequestForBranch: () => Promise.resolve(ok(false)),
@@ -698,6 +743,7 @@ describe('git publication remote', () => {
       pullRequestBody: 'Repairs default branch CI.',
     }
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () => Promise.reject(new Error('An OpenPullRequest reads no pull request by number.')),
         hasOpenPullRequestForBranch: () => Promise.resolve(ok(true)),
@@ -750,6 +796,7 @@ describe('git publication remote', () => {
       changedFiles: 1,
     }
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () => Promise.reject(new Error('An OpenPullRequest reads no pull request by number.')),
         hasOpenPullRequestForBranch: () => Promise.resolve(ok(false)),
@@ -780,6 +827,7 @@ describe('git publication remote', () => {
     git(checkout, 'commit', '-m', 'later base change')
     git(checkout, 'push', 'origin', 'main')
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () =>
           Promise.resolve(
@@ -817,6 +865,7 @@ describe('git publication remote', () => {
     const repair = { ...command, taskKind: 'review_fix' as const, headRepository }
     const remotes: string[] = []
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () =>
           Promise.resolve(
@@ -860,6 +909,7 @@ describe('git publication remote', () => {
     const conflict = { ...command, headRepository }
     const remotes: string[] = []
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () =>
           Promise.resolve(
@@ -900,6 +950,7 @@ describe('git publication remote', () => {
   it('publishes the prepared descendant with an exact head lease', async () => {
     const { bare, command, expectedHeadSha, root } = fixture()
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () =>
           Promise.resolve(
@@ -951,6 +1002,7 @@ describe('git publication remote', () => {
     git(checkout, 'commit', '-m', 'competing change')
     git(checkout, 'push', 'origin', `HEAD:refs/heads/${command.headRef}`)
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () => Promise.reject(new Error('Not needed.')),
         hasOpenPullRequestForBranch: () => Promise.resolve(ok(false)),
@@ -977,6 +1029,7 @@ describe('git publication remote', () => {
     git(checkout, 'commit', '-m', 'later base change')
     git(checkout, 'push', 'origin', 'main')
     const remote = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () =>
           Promise.resolve(

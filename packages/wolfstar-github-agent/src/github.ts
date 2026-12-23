@@ -1309,6 +1309,16 @@ export type MergeHandoff =
   | { _tag: 'RepositoryAutoMergeDisabled' }
 
 export interface GitHubPullRequestMerger {
+  /**
+   * Turns off GitHub auto-merge before the controller updates a pull request branch.
+   *
+   * GitHub keeps auto-merge on when an account with write access pushes, so it
+   * could merge a commit that no Review read.
+   */
+  disableAutoMerge: (
+    input: { repository: RepositoryMapping; number: number },
+    signal?: AbortSignal,
+  ) => Promise<Result<void, GitHubReadError>>
   /** Moves a stack to the default branch only after its exact parent merged there. */
   retargetMergedParent: (
     input: {
@@ -1364,6 +1374,14 @@ const enableAutoMergeMutation = `
   }
 `
 
+const disableAutoMergeMutation = `
+  mutation DisableAutoMerge($pullRequestId: ID!) {
+    disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) {
+      pullRequest { number }
+    }
+  }
+`
+
 function autoMergePullRequestRefusal(
   repository: RepositoryMapping,
   expectedHeadSha: string,
@@ -1391,6 +1409,35 @@ function autoMergePullRequestRefusal(
 
 export function createGitHubPullRequestMerger(options: GitHubPullRequestPublisherOptions): GitHubPullRequestMerger {
   return {
+    async disableAutoMerge(input, signal) {
+      const repository = input.repository.github
+      const credential = await options.tokens.getToken(repository, 'pull_request_merge', signal)
+      if (credential._tag === 'Err') return credential
+      const octokit =
+        options.createClient?.(credential.value.token) ??
+        createAuthenticatedClient({
+          access: 'pull_request_merge',
+          repository,
+          signal,
+          token: credential.value.token,
+          tokens: options.tokens,
+          userAgent: options.userAgent ?? 'wolfstar-github-agent/0.0.0',
+        })
+      const { owner, repo } = repositoryParts(repository)
+      const request = signal === undefined ? {} : { request: { signal } }
+      const failure = (error: unknown): Result<never, GitHubReadError> =>
+        err({ repository, message: error instanceof Error ? error.message : 'GitHub could not turn off Auto merge.' })
+      const pullRequest = await octokit.rest.pulls
+        .get({ owner, repo, pull_number: input.number, ...request })
+        .then((response) => ok(response.data))
+        .catch(failure)
+      if (pullRequest._tag === 'Err') return pullRequest
+      if (!pullRequest.value.auto_merge) return ok(undefined)
+      return octokit
+        .graphql(disableAutoMergeMutation, { pullRequestId: pullRequest.value.node_id, ...request })
+        .then(() => ok(undefined))
+        .catch(failure)
+    },
     async retargetMergedParent(input, signal) {
       const mapping = input.repository
       if (!mapping.enabled || mapping.ownership !== 'owned' || input.expectedBaseRef === mapping.defaultBranch)
@@ -1626,9 +1673,9 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
       )
       if (refusal !== null) return err({ repository: input.repository.github, message: refusal })
 
-      // GitHub owns the merge decision from here. `expectedHeadOid` makes GitHub
-      // cancel its own auto-merge when a new commit lands, so a review can never
-      // merge a commit it did not read.
+      // GitHub owns the merge decision from here. `expectedHeadOid` only checks the
+      // head at this moment. The publication remote turns auto-merge off before it
+      // pushes, so a later controller commit never merges without a Review.
       const autoMerge = hasAutoMergeLabel(labelNames(pullRequest.value.labels))
       const authorization = input.authorize(autoMerge)
       if (authorization._tag === 'Err')

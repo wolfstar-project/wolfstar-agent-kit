@@ -11,6 +11,7 @@ import { refreshReviewGates } from '../src/review-gate-sweep.ts'
 import { openJournalStore } from '../src/store.ts'
 import { runClaimedTask } from '../src/task-scheduler.ts'
 import {
+  noAutoMerge,
   agentRuntime,
   changedLinesSource,
   headChangedFiles,
@@ -309,6 +310,7 @@ describe('a conflict merge pushed with a failing check', () => {
             merges.push(request.expectedHeadSha)
             return ok({ _tag: 'AutoMergeEnabled' })
           },
+          disableAutoMerge: noAutoMerge.disableAutoMerge,
           retargetMergedParent: async () => ok(false),
         },
         now: () => new Date(at(43)),

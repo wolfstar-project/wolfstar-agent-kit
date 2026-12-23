@@ -117,9 +117,12 @@ condition holds:
 7. A complete comparison of the observed base commit and the exact head commit changes no [Protected path](#protected-paths).
 8. No conflict resolution pushed the exact head commit with a check failing outside the merge. CI may never run that check, so a green head does not clear it. A later head commit does.
 
-The handover pins the reviewed head commit as `expectedHeadOid`, so GitHub
-cancels its own auto-merge when a new commit lands. A review can never merge a
-commit it did not read.
+The handover pins the reviewed head commit as `expectedHeadOid`. GitHub checks it only at that moment.
+GitHub keeps auto-merge on when an account with write access pushes.
+So the service turns auto-merge off before it pushes to a pull request branch.
+If that fails, it does not push.
+This also turns off auto-merge that a person enabled.
+A push by a person leaves auto-merge on.
 
 GitHub refuses auto-merge on a pull request with nothing left to wait for, which
 is what a repository with no required checks looks like. The service then merges

@@ -208,6 +208,30 @@ describe('gitHub auto-merge handoff', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['enabled', { merge_method: 'squash' }, [{ pullRequestId: 'PR_node_1' }]],
+    ['off', null, []],
+  ] as const)('turns off auto-merge that is %s', async (_state, autoMerge, mutations) => {
+    const sent: unknown[] = []
+    const service = createGitHubPullRequestMerger({
+      createClient: () =>
+        ({
+          graphql: async (_query: string, variables: unknown) => {
+            sent.push(variables)
+            return {}
+          },
+          rest: { pulls: { get: async () => ({ data: { ...currentPullRequest(), auto_merge: autoMerge } }) } },
+        }) as unknown as Octokit,
+      tokens: {
+        getToken: async () => ok({ token: 'token', expiresAt: '2126-01-01T00:00:00Z' }),
+        invalidate: () => undefined,
+      },
+    })
+
+    expect(await service.disableAutoMerge({ repository: input.repository, number: 24 })).toEqual(ok(undefined))
+    expect(sent).toEqual(mutations)
+  })
+
   it('hands the merge to GitHub, pinned to the reviewed head commit', async () => {
     const recorded: Recorded = { graphql: [], merges: [] }
     const result = await merger({}, recorded).merge(input)

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ok } from '../src/result.ts'
 import { createGitPublicationRemote, createIssueWorktreeManager } from '../src/worktree.ts'
-import { issueItem, repositoryMapping } from './fixtures.ts'
+import { noAutoMerge, issueItem, repositoryMapping } from './fixtures.ts'
 
 const temporaryDirectories: string[] = []
 
@@ -129,6 +129,7 @@ describe('issue worktree', () => {
     const commands: ClaimedPublicationCommand[] = []
     const targets: string[] = []
     const publisher = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       root,
       remoteUrl: () => remote,
       tokens: {

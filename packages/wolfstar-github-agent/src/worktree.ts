@@ -1,7 +1,7 @@
 import type { DependencyUpdateLabel, PublishedPath } from './dependency-update-label.ts'
 import type { GitIdentity } from './git-identity.ts'
 import type { GitHubTokenProvider } from './github-auth.ts'
-import type { GitHubPullRequestPublisher, GitHubSource } from './github.ts'
+import type { GitHubPullRequestMerger, GitHubPullRequestPublisher, GitHubSource } from './github.ts'
 import type { ClaimedReleaseNote } from './package-release-store.ts'
 import type { PublicationRemote } from './publication-scheduler.ts'
 import type { RepairRecoveryArtifact, RepairRecoveryWorktrees } from './repair-recovery.ts'
@@ -1952,6 +1952,7 @@ export function createIssueWorktreeManager(options: ConflictWorktreeManagerOptio
 }
 
 export interface GitPublicationRemoteOptions {
+  autoMerge: Pick<GitHubPullRequestMerger, 'disableAutoMerge'>
   github: Pick<GitHubSource, 'getPullRequest' | 'hasOpenPullRequestForBranch' | 'isBranchProtected'>
   pullRequests?: GitHubPullRequestPublisher
   root: string
@@ -2207,6 +2208,14 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
       if (ancestor.exitCode !== 0) return err('The prepared commit is not based on the expected pull request head.')
       const credential = await token(command, signal)
       if (credential._tag === 'Err') return credential
+      // An existing pull request can carry GitHub auto-merge from its reviewed head.
+      if (command._tag === 'UpdatePullRequest') {
+        const disabled = await options.autoMerge.disableAutoMerge(
+          { repository: command.repositoryMapping, number: command.pullRequestNumber },
+          signal,
+        )
+        if (disabled._tag === 'Err') return err(`Could not turn off Auto merge: ${disabled.error.message}`)
+      }
       const authorized = await beforeSend?.()
       if (authorized?._tag === 'Err') return authorized
       const ref = `refs/heads/${command.headRef}`

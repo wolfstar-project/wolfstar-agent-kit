@@ -218,3 +218,8 @@ export const agentTurnLedger = {
   recordAgentTurn: () => undefined,
   agentSessionTotal: () => null,
 }
+
+/** For publications whose pull request never has GitHub auto-merge enabled. */
+export const noAutoMerge = {
+  disableAutoMerge: async () => ({ _tag: 'Ok' as const, value: undefined }),
+}

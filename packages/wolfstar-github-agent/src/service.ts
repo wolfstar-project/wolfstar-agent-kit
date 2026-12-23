@@ -1100,6 +1100,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     if (!config.mutationsEnabled) return undefined
     const controllerRoot = join(dirname(config.storage.path), 'worktrees')
     const publicationRemote = createGitPublicationRemote({
+      autoMerge: createGitHubPullRequestMerger({ tokens }),
       github,
       forkWorkflowTokens: gatedTokens(userTokens),
       pullRequests: createGitHubPullRequestPublisher({

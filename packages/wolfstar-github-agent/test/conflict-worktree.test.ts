@@ -11,6 +11,7 @@ import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { createConflictWorktreeManager, createGitPublicationRemote } from '../src/worktree.ts'
 import {
+  noAutoMerge,
   agentRuntime,
   agentTurnLedger,
   pullRequestItem,
@@ -624,6 +625,7 @@ describe('conflict worktree', () => {
     git(join(root, 'repositories', `${task.repository.replace('/', '__')}.git`), 'config', 'core.abbrev', '7')
 
     const publication = createGitPublicationRemote({
+      autoMerge: noAutoMerge,
       github: {
         getPullRequest: () => Promise.reject(new Error('This publication reads no pull request.')),
         hasOpenPullRequestForBranch: () => Promise.resolve(ok(false)),
