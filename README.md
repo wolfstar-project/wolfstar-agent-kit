@@ -147,19 +147,20 @@ Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
 [`hooks/codex.json`](./wolfstar-agent-kit/hooks/codex.json).
 `pnpm test:codex-hooks` fails when its Bash guards differ from the Claude manifest.
 
-| Event                     | Hook                                                                          | Description                                                           |
-| ------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| SessionStart              | [`session-start.sh`](./wolfstar-agent-kit/hooks/session-start.sh)             | Detect the project type, print the Git state                          |
-| PreToolUse (Bash)         | [`pnpm-only.sh`](./wolfstar-agent-kit/hooks/pnpm-only.sh)                     | Block [npm](https://npmjs.com), yarn, and npx                         |
-| PreToolUse (Bash)         | [`wt-only.sh`](./wolfstar-agent-kit/hooks/wt-only.sh)                         | Keep every worktree owned by `wt`                                     |
-| WorktreeCreate            | [`wt-worktree-create.sh`](./wolfstar-agent-kit/hooks/wt-worktree-create.sh)   | Create Claude Code worktrees with `wt`, from the caller's HEAD        |
-| WorktreeRemove            | [`wt-worktree-remove.sh`](./wolfstar-agent-kit/hooks/wt-worktree-remove.sh)   | Remove them with `wt`, never with force                               |
-| PreToolUse (Bash)         | [`himalaya-read-only.sh`](./wolfstar-agent-kit/hooks/himalaya-read-only.sh)   | Keep every agent's email access read only                             |
-| PreToolUse (Bash)         | [`pr-skill-only.sh`](./wolfstar-agent-kit/hooks/pr-skill-only.sh)             | Require the `pr` Skill to open a pull request or edit its description |
-| PreToolUse (Bash)         | [`merged-branch-guard.sh`](./wolfstar-agent-kit/hooks/merged-branch-guard.sh) | Block commits on an already merged branch                             |
-| PreToolUse (Bash)         | [`pre-commit-push.sh`](./wolfstar-agent-kit/hooks/pre-commit-push.sh)         | Run `check` before a commit, push, or pull request                    |
-| PostToolUse (Write, Edit) | [`oxlint.sh`](./wolfstar-agent-kit/hooks/oxlint.sh)                           | Autofix lint and format the file that changed                         |
-| PostToolUse (Bash)        | [`command-not-found.sh`](./wolfstar-agent-kit/hooks/command-not-found.sh)     | Recover from a missing shell command                                  |
+| Event                     | Hook                                                                          | Description                                                                           |
+| ------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| SessionStart              | [`session-start.sh`](./wolfstar-agent-kit/hooks/session-start.sh)             | Detect the project type, print the Git state                                          |
+| PreToolUse (Bash)         | [`pnpm-only.sh`](./wolfstar-agent-kit/hooks/pnpm-only.sh)                     | Block [npm](https://npmjs.com), yarn, and npx                                         |
+| PreToolUse (Bash)         | [`wt-only.sh`](./wolfstar-agent-kit/hooks/wt-only.sh)                         | Keep every worktree owned by `wt`                                                     |
+| WorktreeCreate            | [`wt-worktree-create.sh`](./wolfstar-agent-kit/hooks/wt-worktree-create.sh)   | Create Claude Code worktrees with `wt`, from the caller's HEAD                        |
+| WorktreeRemove            | [`wt-worktree-remove.sh`](./wolfstar-agent-kit/hooks/wt-worktree-remove.sh)   | Remove them with `wt`, never with force                                               |
+| PreToolUse (Bash)         | [`himalaya-read-only.sh`](./wolfstar-agent-kit/hooks/himalaya-read-only.sh)   | Keep every agent's email access read only                                             |
+| PreToolUse (Bash)         | [`pr-skill-only.sh`](./wolfstar-agent-kit/hooks/pr-skill-only.sh)             | Require the `pr` Skill to open a pull request or edit its description                 |
+| PreToolUse (Bash)         | [`cf-d1-routing.sh`](./wolfstar-agent-kit/hooks/cf-d1-routing.sh)             | Send remote D1 queries to `cf`, which keeps its login when the wrangler login expires |
+| PreToolUse (Bash)         | [`merged-branch-guard.sh`](./wolfstar-agent-kit/hooks/merged-branch-guard.sh) | Block commits on an already merged branch                                             |
+| PreToolUse (Bash)         | [`pre-commit-push.sh`](./wolfstar-agent-kit/hooks/pre-commit-push.sh)         | Run `check` before a commit, push, or pull request                                    |
+| PostToolUse (Write, Edit) | [`oxlint.sh`](./wolfstar-agent-kit/hooks/oxlint.sh)                           | Autofix lint and format the file that changed                                         |
+| PostToolUse (Bash)        | [`command-not-found.sh`](./wolfstar-agent-kit/hooks/command-not-found.sh)     | Recover from a missing shell command                                                  |
 
 Two more scripts run outside the hook events:
 [`check.sh`](./wolfstar-agent-kit/hooks/check.sh) runs the configured project

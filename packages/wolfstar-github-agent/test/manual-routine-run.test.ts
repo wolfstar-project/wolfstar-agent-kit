@@ -29,7 +29,12 @@ describe('choosing an Agent for one Routine run', () => {
     const runtime = createAgentRuntimeSource({
       configuredProvider: 'opencode',
       maximumActiveAgents: 1,
-      providers: { claude: provider('claude'), codex: provider('codex'), opencode: provider('opencode') },
+      providers: {
+        claude: provider('claude'),
+        codex: provider('codex'),
+        opencode: provider('opencode'),
+        agy: provider('agy'),
+      },
       selection: () => ({
         _tag: 'Pinned',
         provider: 'opencode',

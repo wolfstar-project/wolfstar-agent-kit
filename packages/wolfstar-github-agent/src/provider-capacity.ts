@@ -300,6 +300,24 @@ export interface ProviderCapacitySourceOptions {
   readCodex?: () => Promise<ProviderCapacity>
   readOpencode?: () => Promise<ProviderCapacity>
   readOpencodeGo?: () => Promise<ProviderCapacity>
+  readAgy?: () => Promise<ProviderCapacity>
+}
+
+/** Antigravity CLI stores its Google Account OAuth token under `~/.gemini/antigravity-cli`. */
+export const AGY_OAUTH_TOKEN_PATH = join(homedir(), '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
+
+/** `agy` exposes no quota endpoint. Check its OAuth token file without leaking credentials. */
+export function readAgyCapacity(tokenPath = AGY_OAUTH_TOKEN_PATH): ProviderCapacity {
+  try {
+    const token = readFileSync(tokenPath, 'utf8')
+    return token.trim().length > 0
+      ? { _tag: 'Unpublished' }
+      : { _tag: 'Unavailable', reason: 'Sign in with agy before starting a scan.' }
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT')
+      return { _tag: 'Unavailable', reason: 'Sign in with agy before starting a scan.' }
+    throw error
+  }
 }
 
 /** Go has no supported limit-reading endpoint. Check its existing credential without exposing it. */
@@ -341,9 +359,11 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
   const readOpencode = options.readOpencode ?? (() => readZaiCapacity())
   let claude: ProviderCapacity = { _tag: 'Unpublished' }
   const readGo = options.readOpencodeGo ?? (async () => readOpencodeGoCapacity())
+  const readAgy = options.readAgy ?? (async () => readAgyCapacity())
   let codex: ProviderCapacity = { _tag: 'Unavailable', reason: 'The Codex weekly window has not been read yet.' }
   let opencode: ProviderCapacity = { _tag: 'Unavailable', reason: 'The GLM Coding Plan quota has not been read yet.' }
   let go: ProviderCapacity = { _tag: 'Unavailable', reason: 'OpenCode Go credentials have not been read yet.' }
+  let agy: ProviderCapacity = { _tag: 'Unavailable', reason: 'Google Antigravity credentials have not been read yet.' }
   let timer: NodeJS.Timeout | undefined
   let stopped = true
   let active: Promise<void> = Promise.resolve()
@@ -372,7 +392,7 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
         const readAt = now()
         // One failing provider must not stop the other being read, or a Codex
         // outage would make opencode look exhausted and stop the fleet.
-        const [nextClaude, nextCodex, nextOpencode, nextGo] = await Promise.all([
+        const [nextClaude, nextCodex, nextOpencode, nextGo, nextAgy] = await Promise.all([
           readClaude().catch(
             () => ({ _tag: 'Unavailable', reason: 'The Claude limit could not be read.' }) as ProviderCapacity,
           ),
@@ -385,6 +405,13 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
           readGo().catch(
             () => ({ _tag: 'Unavailable', reason: 'OpenCode Go credentials could not be read.' }) as ProviderCapacity,
           ),
+          readAgy().catch(
+            () =>
+              ({
+                _tag: 'Unavailable',
+                reason: 'Google Antigravity credentials could not be read.',
+              }) as ProviderCapacity,
+          ),
         ])
         claude = nextClaude
         const settledCodex = settle('codex', nextCodex)
@@ -392,6 +419,7 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
         codex = settledCodex.capacity
         opencode = settledOpencode.capacity
         go = nextGo
+        agy = nextAgy
         failures = settledCodex.failed || settledOpencode.failed ? failures + 1 : 0
         if (nextCodex._tag === 'Available' && nextCodex.usedPercent < 100) options.onUsageAllowed?.('codex', readAt)
       })
@@ -415,11 +443,13 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
         ? claude
         : provider === 'codex'
           ? codex
-          : model?.startsWith('opencode-go/')
-            ? go
-            : model === undefined || model.startsWith('zai-coding-plan/')
-              ? opencode
-              : { _tag: 'Unpublished' },
+          : provider === 'agy'
+            ? agy
+            : model?.startsWith('opencode-go/')
+              ? go
+              : model === undefined || model.startsWith('zai-coding-plan/')
+                ? opencode
+                : { _tag: 'Unpublished' },
     refresh,
     start: () => {
       if (!stopped) return

@@ -15,6 +15,7 @@ export {
   AGENT_PROVIDER_NAMES,
   AGENT_ROLES,
   agentProfile,
+  AGY_AGENT_PROFILE,
   CLAUDE_AGENT_PROFILE,
   CODEX_AGENT_PROFILE,
   createAgentRuntimeSource,
@@ -28,6 +29,7 @@ export {
 } from './agent-profile.ts'
 export type { AgentRuntime, AgentRuntimeSource } from './agent-profile.ts'
 export type { AgentEvent, AgentProvider, AgentProviderName, AgentTurnRequest } from './agent-provider.ts'
+export { createAgyProvider } from './agy-provider.ts'
 export { createAgentApp } from './app.ts'
 export { createConfigurationEditor } from './config-editor.ts'
 export type { ConfigurationEditor, ConfigurationView, ConfigurationError } from './config-editor.ts'
@@ -84,10 +86,12 @@ export { createIssueTriageWorker, createReviewWorker } from './item-agent.ts'
 export { createOpencodeProvider } from './opencode-provider.ts'
 export { createPoller } from './poller.ts'
 export {
+  AGY_OAUTH_TOKEN_PATH,
   chooseAgentProvider,
   createProviderCapacitySource,
   hasSpendableCapacity,
   OPENCODE_CONFIG_PATH,
+  readAgyCapacity,
   readCodexCapacity,
   readZaiApiKey,
   readZaiCapacity,
@@ -101,7 +105,12 @@ export { createPublicationScheduler } from './publication-scheduler.ts'
 export type { PublicationRemote } from './publication-scheduler.ts'
 export { createPullRequestStatusController } from './pull-request-status-controller.ts'
 export { parsePullRequestWatchTarget, pullRequestWatchFinished } from './pull-request-watch.ts'
-export type { PullRequestWatchOptions, PullRequestWatchState, PullRequestWatchTarget } from './pull-request-watch.ts'
+export type {
+  PullRequestWatchOptions,
+  PullRequestWatchReconnect,
+  PullRequestWatchState,
+  PullRequestWatchTarget,
+} from './pull-request-watch.ts'
 export { reconcileAllRepositories, reconcileRepository } from './reconcile.ts'
 export {
   createRepairRecoveryController,

@@ -91,6 +91,7 @@ async function submit(): Promise<void> {
             :items="[
               { label: 'Codex', value: 'codex' },
               { label: 'OpenCode', value: 'opencode' },
+              { label: 'Antigravity', value: 'agy' },
             ]"
             aria-label="Agent provider"
             class="min-h-11 w-full"

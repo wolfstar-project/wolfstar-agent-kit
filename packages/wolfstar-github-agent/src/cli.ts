@@ -18,12 +18,13 @@ import { parseIncidentResolutionRequest } from './incident-resolution.ts'
 import { privateDetailsFor } from './public-text.ts'
 import { parsePullRequestWatchTarget } from './pull-request-watch.ts'
 import { discoverLocalCheckouts } from './repository-discovery.ts'
+import { parseHandoffQuery, parsePostHandoff } from './repository-handoff-types.ts'
 import { err } from './result.ts'
 import { describePreflightIssues, loadServiceInputs } from './service-preflight.ts'
 import { combineServiceState } from './service-state.ts'
 import { createGitServiceUpdateSource } from './service-update.ts'
 import { startAgentService } from './service.ts'
-import { stopWithin } from './shutdown.ts'
+import { describeStopOutcome, stopWithin } from './shutdown.ts'
 import { openJournalStore } from './store.ts'
 import { replayStoredIssueTriage, replayStoredTriage } from './triage-evaluation.ts'
 import { agentWorktreeLeaseKey, listSweepableAgentWorktrees, sweepAgentWorktrees } from './worktree.ts'
@@ -72,6 +73,8 @@ type ControlCommandError =
   | { _tag: 'InvalidReviewTarget'; message: string }
   | { _tag: 'InvalidIssueTarget'; message: string }
   | { _tag: 'InvalidWatchTarget'; message: string }
+  | { _tag: 'InvalidCompletionTarget'; message: string }
+  | { _tag: 'InvalidHandoff'; message: string }
   | { _tag: 'InvalidBaseUrl'; message: string }
 
 const workflowEventStreams = [
@@ -227,6 +230,26 @@ const controlCommand = defineCommand({
         )
       },
     }),
+    'register-completion': defineCommand({
+      meta: { name: 'register-completion', description: 'Register a pull request for delivery checks after merge.' },
+      args: {
+        ...controlConnectionArguments,
+        repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
+        number: { type: 'string', description: 'Pull request number.', required: true },
+      },
+      async run({ args }) {
+        const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+        if (target._tag === 'Err') {
+          writeJson(
+            { _tag: 'InvalidCompletionTarget', message: target.error } satisfies ControlCommandError,
+            process.stderr,
+          )
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, (client) => client.registerCompletion(target.value))
+      },
+    }),
     'watch-pr': defineCommand({
       meta: { name: 'watch-pr', description: 'Watch the Service for updates on one pull request.' },
       args: {
@@ -296,6 +319,16 @@ const controlCommand = defineCommand({
                   },
                   process.stderr,
                 ),
+              onReconnect: (reconnect) =>
+                writeJson(
+                  {
+                    event: 'reconnect',
+                    attempt: reconnect.attempt,
+                    delaySeconds: reconnect.delayMilliseconds / 1_000,
+                    error: reconnect.error,
+                  },
+                  process.stderr,
+                ),
             }),
           )
         } finally {
@@ -313,6 +346,67 @@ const controlCommand = defineCommand({
       meta: { name: 'tasks', description: 'List current Tasks.' },
       args: controlConnectionArguments,
       run: ({ args }) => runControl(args, (client) => client.tasks()),
+    }),
+    handoffs: defineCommand({
+      meta: { name: 'handoffs', description: 'Read private Handoffs for one repository.' },
+      args: {
+        ...controlConnectionArguments,
+        repository: { type: 'string', required: true, description: 'Repository as OWNER/NAME.' },
+        after: { type: 'string', description: 'Return Handoffs after this cursor. Use 0 to start at the beginning.' },
+        limit: { type: 'string', description: 'Maximum Handoffs from 1 to 50.' },
+        'wait-seconds': { type: 'string', description: 'With --after, wait up to 25 seconds for a new Handoff.' },
+      },
+      async run({ args }) {
+        const search = new URLSearchParams({ repository: args.repository })
+        for (const key of ['after', 'limit', 'wait-seconds'] as const) {
+          if (args[key] !== undefined) search.set(key, args[key])
+        }
+        const query = parseHandoffQuery(search)
+        if (query._tag === 'Err') {
+          writeJson({ _tag: 'InvalidHandoff', message: query.error } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, (client) => client.handoffs(query.value))
+      },
+    }),
+    'post-handoff': defineCommand({
+      meta: { name: 'post-handoff', description: 'Send a private Handoff to Agents working on one repository.' },
+      args: {
+        ...controlConnectionArguments,
+        repository: { type: 'string', required: true, description: 'Repository as OWNER/NAME.' },
+        agent: { type: 'string', required: true, description: 'The name of your Agent session.' },
+        message: { type: 'string', required: true, description: 'A concise update or a next action for other Agents.' },
+        issue: { type: 'string', description: 'Optional Issue number.' },
+        'pull-request': { type: 'string', description: 'Optional pull request number.' },
+        'reply-to': { type: 'string', description: 'Optional earlier Handoff ID in the same repository.' },
+        'request-id': { type: 'string', required: true, description: 'Reuse this ID if you retry the same Handoff.' },
+      },
+      async run({ args }) {
+        const item =
+          args.issue !== undefined
+            ? { _tag: 'Issue', number: Number(args.issue) }
+            : args['pull-request'] !== undefined
+              ? { _tag: 'PullRequest', number: Number(args['pull-request']) }
+              : undefined
+        const parsed =
+          args.issue !== undefined && args['pull-request'] !== undefined
+            ? err('Link a Handoff to one Issue or pull request.')
+            : parsePostHandoff({
+                repository: args.repository,
+                agent: args.agent,
+                message: args.message,
+                item,
+                replyTo: args['reply-to'] === undefined ? undefined : Number(args['reply-to']),
+                requestId: args['request-id'],
+              })
+        if (parsed._tag === 'Err') {
+          writeJson({ _tag: 'InvalidHandoff', message: parsed.error } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, (client) => client.postHandoff(parsed.value))
+      },
     }),
     incidents: defineCommand({
       meta: { name: 'incidents', description: 'List unresolved Incidents.' },
@@ -825,11 +919,12 @@ const command = defineCommand({
     consola.success(`Dashboard: ${config.server.allowedOrigin}`)
     if (webhook._tag === 'Enabled') consola.success(`Webhooks: http://${webhook.host}:${webhook.port}/webhook`)
     await Promise.race([waitForShutdown(), service.waitForRestart()])
-    const stopped = await stopWithin(service.stop, 10_000)
-    if (!stopped) {
-      consola.warn('An agent ignored shutdown for 10 seconds. The next start will recover its task.')
+    const stopped = await stopWithin(service.stop, { timeoutMilliseconds: 10_000 })
+    if (stopped._tag === 'Overran') {
+      consola.warn(describeStopOutcome(stopped))
       process.exit(0)
     }
+    consola.info(describeStopOutcome(stopped))
   },
 })
 

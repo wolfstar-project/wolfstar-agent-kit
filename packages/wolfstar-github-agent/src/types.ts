@@ -5,6 +5,7 @@ import type { DesktopBroker } from './desktop-broker.ts'
 import type { FindingScope } from './finding-scope.ts'
 import type { GitHubRateLimitHold } from './github-rate-limit.ts'
 import type { AgentSlotLimits, HostCapacity } from './host-capacity.ts'
+import type { ReservationObservation } from './merge-reservation-observation.ts'
 import type { MergeRisk, MergeRiskPolicy } from './merge-risk.ts'
 import type { PackageReleaseConfig, PackageReleaseDefaults } from './package-release.ts'
 import type { PaybackPricing } from './payback.ts'
@@ -16,6 +17,13 @@ import type { CompletionTask } from './take-ownership-store.ts'
 export type RepositoryOwnership = 'owned' | 'maintained' | 'external'
 export type AgentSessionsCodexMode = 'restricted' | 'full_access'
 
+export type CompletionSmokeAssertion = { _tag: 'Revision'; header: string } | { _tag: 'BodyText'; text: string }
+
+export interface CompletionSmokeCheck {
+  path: string
+  assertions: [CompletionSmokeAssertion, ...CompletionSmokeAssertion[]]
+}
+
 export type TakeOwnershipConfig =
   | { _tag: 'Disabled' }
   | {
@@ -23,6 +31,7 @@ export type TakeOwnershipConfig =
       productionUrl: string
       requiredWorkflows: string[]
       smokePaths: string[]
+      smokeChecks?: CompletionSmokeCheck[]
     }
 
 export type RepositoryAuthentication = 'app' | 'user'
@@ -562,7 +571,7 @@ export interface ReviewRun {
    * What this Review exercised, in one clause the Agent wrote.
    *
    * Only the Review knows it, so the canonical comment reads
-   * `Checked … Not checked: …`. Absent or null covers every run recorded
+   * `Checked: … Not checked: …`. Absent or null covers every run recorded
    * before the field existed, and the comment falls back to a plain line.
    */
   checked?: string | null
@@ -1453,7 +1462,17 @@ export type PreparedPublication = PublicationCommand extends infer Command
   : never
 
 export type MutationWorkerOutcome =
-  | { _tag: 'Publish'; publication: PreparedPublication; usage?: AgentTokenUsage }
+  | {
+      _tag: 'Publish'
+      publication: PreparedPublication
+      usage?: AgentTokenUsage
+      /**
+       * The Completed evidence a conflict resolution keeps once GitHub accepts its push.
+       *
+       * It names the checks the pushed merge still fails. Absent, the publisher's own evidence stands.
+       */
+      evidence?: string
+    }
   | { _tag: 'ActionRequired'; reason: string; evidence: string; usage?: AgentTokenUsage }
   /**
    * The work this Task existed for is already on GitHub.
@@ -1624,7 +1643,25 @@ export type WorkersAiAgentModel =
   | 'cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4-flash-0731'
   | 'cloudflare-workers-ai/@cf/qwen/qwen3.8-27b'
   | 'cloudflare-workers-ai/@cf/openai/gpt-oss-120b'
-export type AgentModel = ClaudeAgentModel | CodexAgentModel | OpencodeAgentModel
+export type AgyAgentModel =
+  | 'gemini-3.8-flash-low'
+  | 'gemini-3.8-flash-medium'
+  | 'gemini-3.8-flash-high'
+  | 'gemini-4-hydrogen-low'
+  | 'gemini-4-hydrogen-medium'
+  | 'gemini-4-hydrogen-high'
+  | 'gemini-4-hydrogen-xhigh'
+  | 'gemini-4-argon-low'
+  | 'gemini-4-argon-medium'
+  | 'gemini-4-argon-high'
+  | 'gemini-4-carbon-low'
+  | 'gemini-4-carbon-medium'
+  | 'gemini-4-carbon-high'
+  | 'gemini-4-neon-low'
+  | 'gemini-4-neon-medium'
+  | 'gemini-4-neon-high'
+  | 'gemini-4-neon-xhigh'
+export type AgentModel = ClaudeAgentModel | CodexAgentModel | OpencodeAgentModel | AgyAgentModel
 export type CodexReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 /** Reasoning effort overrides keyed by Agent provider, then by Agent role. */
@@ -1640,7 +1677,7 @@ export interface RoleProfile {
 
 export interface AgentProfile {
   provider: AgentProviderName
-  authentication: 'chatgpt' | 'claude-code' | 'opencode-go'
+  authentication: 'chatgpt' | 'claude-code' | 'opencode-go' | 'google-account'
   maximumActiveAgents: number
   roles: Record<AgentRole, RoleProfile>
 }
@@ -1850,6 +1887,7 @@ export interface TriageSkip {
 export interface DashboardSnapshot {
   /** Controller delivery checks, exposed by the Control API. */
   completionTasks?: CompletionTask[]
+  reservationObservations?: ReservationObservation[]
   hostTasks?: Array<{ taskId: string | null; host: 'hogwild' | 'desktop' }>
   hostCapacity?: HostCapacity
   agentSlots?: AgentSlotLimits

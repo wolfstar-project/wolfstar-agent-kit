@@ -37,11 +37,12 @@ it.skipIf(!caddy)('refuses foreign WebSocket origins before translating the publ
     proxy.once('error', reject)
     proxy.once('exit', () => reject(new Error('Caddy exited before readiness')))
   })
-  const get = (path: string, origin?: string, upgrade = false) =>
+  const get = (path: string, origin?: string, upgrade = false, method = 'GET') =>
     new Promise<number>((resolve, reject) => {
       const call = request(
         `http://127.0.0.1:${proxyAddress.port}${path}`,
         {
+          method,
           headers: {
             host: 'controller.wolfstar.rocks',
             ...(origin ? { origin } : {}),
@@ -71,6 +72,21 @@ it.skipIf(!caddy)('refuses foreign WebSocket origins before translating the publ
     ])
     for (const path of ['/api/sessions', '/api/desktop/sessions/report', '/api/items/pull-request-diff'])
       expect(await get(path, 'https://controller.wolfstar.rocks')).toBe(403)
+    for (const action of [
+      '',
+      '/capacity',
+      '/report',
+      '/claim',
+      '/defer',
+      '/heartbeat',
+      '/events',
+      '/proof',
+      '/complete',
+    ]) {
+      for (const method of ['GET', 'POST'])
+        expect(await get(`/api/desktop${action}`, 'https://controller.wolfstar.rocks', false, method)).toBe(403)
+    }
+    expect(received).toHaveLength(1)
   } finally {
     proxy.kill('SIGTERM')
     await new Promise<void>((resolve) => backend.close(() => resolve()))

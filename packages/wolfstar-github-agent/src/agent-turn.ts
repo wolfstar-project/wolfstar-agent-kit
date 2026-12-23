@@ -84,6 +84,7 @@ export interface AgentTurnResult {
   response: string
   sessionId: string
   usage: AgentTokenUsage
+  acceptHandoff?: () => void
   vitalsComparison?: VitalsComparisonResult
   vitalsEvidenceDirectory?: string | null
   vitalsComparisonRequestId?: string
@@ -173,6 +174,7 @@ export async function runAgentTurn(
   let vitalsComparison: VitalsComparisonResult | undefined
   let vitalsEvidenceDirectory: string | null | undefined
   let currentSessionId = sessionId
+  let acceptHandoff: (() => void) | undefined
   let failure: string | undefined
   let lastUsage: Extract<AgentEvent, { _tag: 'Usage' }> | undefined
   let answered = false
@@ -208,6 +210,7 @@ export async function runAgentTurn(
         )
       }
       if (event._tag === 'Message') response = event.text
+      if (event._tag === 'HandoffReady') acceptHandoff = event.accept
       if (event._tag === 'Usage') lastUsage = event
       if (event._tag === 'ContextBudgetExhausted') {
         // The turn names the Item, so the Incident names the pull request a
@@ -269,6 +272,7 @@ export async function runAgentTurn(
     response,
     sessionId: currentSessionId,
     usage: spent,
+    ...(acceptHandoff === undefined ? {} : { acceptHandoff }),
     ...(input.vitalsComparison === undefined ? {} : { vitalsComparisonRequestId: input.vitalsComparison.id }),
     ...(vitalsComparison === undefined
       ? {}
@@ -336,7 +340,8 @@ export async function runRepairedAgentTurn<Value>(
   const turn = await runAgentTurn(frozen, input, signal)
   if (turn._tag === 'Err') return turn
   const parsed = await parseTurnResponse(options, turn.value.response)
-  if (parsed._tag === 'Ok')
+  if (parsed._tag === 'Ok') {
+    turn.value.acceptHandoff?.()
     return ok({
       _tag: 'Parsed',
       value: parsed.value,
@@ -350,6 +355,7 @@ export async function runRepairedAgentTurn<Value>(
             vitalsComparisonRequestId: turn.value.vitalsComparisonRequestId,
           }),
     })
+  }
 
   // The work is done, so this turn reports no progress of its own.
   const { progress: _reported, ...withoutProgress } = input
@@ -387,7 +393,8 @@ export async function runRepairedAgentTurn<Value>(
     })
   const reparsed = await parseTurnResponse(options, repaired.value.response)
   const usage = addAgentTokenUsage(turn.value.usage, repaired.value.usage)
-  if (reparsed._tag === 'Ok')
+  if (reparsed._tag === 'Ok') {
+    repaired.value.acceptHandoff?.()
     return ok({
       _tag: 'Parsed',
       value: reparsed.value,
@@ -401,6 +408,7 @@ export async function runRepairedAgentTurn<Value>(
             vitalsComparisonRequestId: repaired.value.vitalsComparisonRequestId,
           }),
     })
+  }
   // The correction named the broken rule and the agent gave the same answer.
   // Another turn would too, so the reason stops recovery instead of retrying.
   const reason =

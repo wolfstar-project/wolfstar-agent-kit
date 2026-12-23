@@ -271,6 +271,7 @@ function harness(options: {
         store: {
           listReviewGateRefreshes: () => [options.review ?? gateRefresh()],
           repairSource: () => null,
+          mergedWithFailingChecks: () => null,
           repairRoundPlan: () => options.rounds ?? { _tag: 'Allowed', number: 1 },
           queueReviewFixForGate: ({ at: _at, ...input }) => {
             recorded.fixQueued.push(input)
@@ -367,6 +368,19 @@ describe('refreshControllerGates', () => {
     const refreshed = refreshControllerGates(passedControllerGates(), live.value, repositoryMapping(), refreshClock)
 
     expect(refreshed.gates.merge).toEqual(passedControllerGates().merge)
+  })
+
+  it('uses passing head checks when a base deployment was cancelled', () => {
+    const live = snapshot(
+      [check({ name: 'deploy', conclusion: 'cancelled' })],
+      [check({ name: 'test', conclusion: 'success' })],
+    )
+    if (live._tag !== 'Ok') throw new Error('Expected a Review snapshot.')
+
+    const refreshed = refreshControllerGates(pendingControllerGates(), live.value, repositoryMapping(), refreshClock)
+
+    expect(refreshed.gates.ci._tag).toBe('Passed')
+    expect(refreshed.ciCause).toEqual({ _tag: 'Settled' })
   })
 
   it('takes a red base branch over the settled gate', () => {
@@ -1100,7 +1114,7 @@ describe('refreshReviewGates against the journal store', () => {
       body: expect.stringContaining('🟢 **Ready**'),
     })
     // The restated comment keeps what the Review checked, read back from the Journal.
-    expect(publication?.body).toContain('Checked the parser against split chunks. Not checked: Windows line endings.')
+    expect(publication?.body).toContain('Checked: the parser against split chunks. Not checked: Windows line endings.')
     expect(
       store
         .listReviewRuns('wolfstar-project/example', 24)

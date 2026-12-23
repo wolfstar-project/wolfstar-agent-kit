@@ -8,7 +8,7 @@ import { createAutoMergeController } from '../src/auto-merge-controller.ts'
 import { ok } from '../src/result.ts'
 import { publishClaimedReviewStatus } from '../src/review-status-controller.ts'
 import { openJournalStore } from '../src/store.ts'
-import { changedLinesSource, pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { noAutoMerge, changedLinesSource, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const stores: Array<ReturnType<typeof openJournalStore>> = []
 
@@ -566,6 +566,7 @@ describe('review work follows the head commit', () => {
       const merges: string[] = []
       const controller = createAutoMergeController({
         changedLines: changedLinesSource(),
+        now: () => new Date('2026-08-13T02:00:00.000Z'),
         policy: { _tag: 'Enabled', minimumConfidence: 90, method: 'squash' },
         store,
         report: () => undefined,
@@ -574,6 +575,7 @@ describe('review work follows the head commit', () => {
             merges.push('merge')
             return ok({ _tag: 'Merged', sha: 'merged' })
           },
+          disableAutoMerge: noAutoMerge.disableAutoMerge,
           retargetMergedParent: async () => {
             merges.push('retarget')
             return ok(false)

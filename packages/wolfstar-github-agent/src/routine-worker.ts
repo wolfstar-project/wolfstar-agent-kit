@@ -37,6 +37,7 @@ export interface RoutineScanWorkerOptions {
     | 'firstTrialEventAt'
     | 'listTrialRetroCandidates'
     | 'listTrialReviewedMerges'
+    | 'listTrialAutoMergeHolds'
     | 'listReadyPullRequests'
   >
   /** Repositories GitHub reports as public. The `ready-digest` list shows titles only for these. */

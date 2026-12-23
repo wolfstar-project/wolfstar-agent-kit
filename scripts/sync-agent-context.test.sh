@@ -32,7 +32,31 @@ mkdir -p "$(dirname "$sites_fixture")"
 printf '%s\n' '# Sites' '- example.com' > "$sites_fixture"
 export WOLFSTAR_AGENT_CONTEXT_SITES_FILE="$sites_fixture"
 
+mkdir -p "$test_home/.t3/userdata/providers/antigravity/instance-1/config" \
+  "$test_home/.gemini/config/plugins/wolfstar-agent-kit/rules"
+printf '%s\n' 'NEVER commit to git unless explicitly asked.' > "$test_home/.gemini/GEMINI.md"
+printf '%s\n' '# Legacy duplicate plugin rules' > "$test_home/.gemini/config/plugins/wolfstar-agent-kit/rules/AGENTS.md"
 WOLFSTAR_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/sync-agent-context.sh" local >/dev/null
+
+agy_dir="$test_home/.gemini/config/plugins/wolfstar-agent-kit"
+for agy_file in plugin.json package.json hooks.json scripts/antigravity-hook.ts; do
+  cmp "$repo_root/wolfstar-agent-kit/plugins/antigravity/$agy_file" "$agy_dir/$agy_file"
+done
+cmp "$repo_root/agent-context/context.md" "$test_home/.gemini/GEMINI.md"
+if [ -e "$agy_dir/rules/AGENTS.md" ]; then
+  printf '%s\n' 'The sync kept the legacy Antigravity plugin rules copy.' >&2
+  exit 1
+fi
+jq -e --arg kit "$HOME/pkg/wolfstar-agent-kit/wolfstar-agent-kit/skills" \
+  --arg skilld "$test_home/.local/share/wolfstar-agent-kit/skilld/skills" \
+  --arg agents "$test_home/.agents/skills" '
+  (.entries | map(.path)) == [$kit, $skilld, $agents]
+  and ((.entries[2].exclude | index("pull-request-summary")) != null)
+' "$test_home/.gemini/config/skills.json" >/dev/null
+cmp "$test_home/.gemini/config/skills.json" "$test_home/.t3/userdata/providers/antigravity/instance-1/config/skills.json"
+jq -e --arg plugins "$test_home/.gemini/config/plugins" '
+  .entries == [{ path: $plugins, include_only: ["wolfstar-agent-kit"] }]
+' "$test_home/.t3/userdata/providers/antigravity/instance-1/config/plugins.json" >/dev/null
 
 cmp "$memory_root/$primary_slug/memory/MEMORY.md" "$test_home/.claude/projects/$primary_slug/memory/MEMORY.md"
 cmp "$memory_root/$primary_slug/memory/deployment.md" "$test_home/.claude/projects/$primary_slug/memory/deployment.md"
@@ -49,7 +73,31 @@ fi
 
 # A note the desktop deleted must not survive on the worker host.
 printf '%s\n' '# Stale' > "$test_home/.claude/projects/$primary_slug/memory/stale.md"
+mkdir -p "$test_home/.t3/userdata/providers/antigravity/instance-1/config" \
+  "$test_home/.gemini/config/plugins/wolfstar-agent-kit/rules"
+printf '%s\n' 'NEVER commit to git unless explicitly asked.' > "$test_home/.gemini/GEMINI.md"
+printf '%s\n' '# Legacy duplicate plugin rules' > "$test_home/.gemini/config/plugins/wolfstar-agent-kit/rules/AGENTS.md"
 WOLFSTAR_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/sync-agent-context.sh" local >/dev/null
+
+agy_dir="$test_home/.gemini/config/plugins/wolfstar-agent-kit"
+for agy_file in plugin.json package.json hooks.json scripts/antigravity-hook.ts; do
+  cmp "$repo_root/wolfstar-agent-kit/plugins/antigravity/$agy_file" "$agy_dir/$agy_file"
+done
+cmp "$repo_root/agent-context/context.md" "$test_home/.gemini/GEMINI.md"
+if [ -e "$agy_dir/rules/AGENTS.md" ]; then
+  printf '%s\n' 'The sync kept the legacy Antigravity plugin rules copy.' >&2
+  exit 1
+fi
+jq -e --arg kit "$HOME/pkg/wolfstar-agent-kit/wolfstar-agent-kit/skills" \
+  --arg skilld "$test_home/.local/share/wolfstar-agent-kit/skilld/skills" \
+  --arg agents "$test_home/.agents/skills" '
+  (.entries | map(.path)) == [$kit, $skilld, $agents]
+  and ((.entries[2].exclude | index("pull-request-summary")) != null)
+' "$test_home/.gemini/config/skills.json" >/dev/null
+cmp "$test_home/.gemini/config/skills.json" "$test_home/.t3/userdata/providers/antigravity/instance-1/config/skills.json"
+jq -e --arg plugins "$test_home/.gemini/config/plugins" '
+  .entries == [{ path: $plugins, include_only: ["wolfstar-agent-kit"] }]
+' "$test_home/.t3/userdata/providers/antigravity/instance-1/config/plugins.json" >/dev/null
 if [ -e "$test_home/.claude/projects/$primary_slug/memory/stale.md" ]; then
   printf '%s\n' 'The sync kept a note the desktop no longer has.' >&2
   exit 1
@@ -57,14 +105,17 @@ fi
 
 cmp "$repo_root/agent-context/context.md" "$test_home/.claude/CLAUDE.md"
 cmp "$repo_root/agent-context/context.md" "$test_home/.codex/AGENTS.md"
-if rg -F '{{> context.md}}' "$test_home/.claude/CLAUDE.md" "$test_home/.codex/AGENTS.md" >/dev/null; then
+cmp "$repo_root/agent-context/context.md" "$test_home/.gemini/GEMINI.md"
+cmp "$repo_root/agent-context/worker.md" "$test_home/.local/share/wolfstar-agent-kit/worker.md"
+if rg -F '{{> context.md}}' "$test_home/.claude/CLAUDE.md" "$test_home/.codex/AGENTS.md" "$test_home/.gemini/GEMINI.md" >/dev/null; then
   printf '%s\n' 'Installed Agent instructions contain a template tag.' >&2
   exit 1
 fi
-if rg -F 'Once work turns long with no name assigned' "$test_home/.claude/CLAUDE.md" "$test_home/.codex/AGENTS.md" >/dev/null; then
+if rg -F 'Once work turns long with no name assigned' "$test_home/.claude/CLAUDE.md" "$test_home/.codex/AGENTS.md" "$test_home/.gemini/GEMINI.md" >/dev/null; then
   printf '%s\n' 'Installed Agent instructions contain the chat rename rule.' >&2
   exit 1
 fi
+WOLFSTAR_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null
 
 # Every hook plugin.json registers, plus the files they source. The list comes
 # from the same derivation the sync script uses, so a new hook needs no edit
@@ -135,6 +186,8 @@ printf '%s %s\n' wolfstar-hooks.ts \
   "$(/usr/bin/sha256sum "$repo_root/wolfstar-agent-kit/plugins/opencode/wolfstar-hooks.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' plugin.json \
   "$(/usr/bin/sha256sum "$repo_root/wolfstar-agent-kit/.claude-plugin/plugin.json" | cut -d' ' -f1)" >> "$opencode_hashes"
+printf '%s %s\n' worker.md \
+  "$(/usr/bin/sha256sum "$repo_root/agent-context/worker.md" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-tools.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-tools.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
@@ -258,11 +311,16 @@ manifest_target=/home/wolfstar/.local/share/wolfstar-agent-kit/.claude-plugin/pl
 grep -F "hogwild:$manifest_target.next" "$calls" >/dev/null
 grep -E "mv '$manifest_target.next\.[0-9.]+' '$manifest_target'" "$calls" >/dev/null
 grep -E "chmod 644 '$manifest_target.next\.[0-9.]+'" "$calls" >/dev/null
+worker_target=/home/wolfstar/.local/share/wolfstar-agent-kit/worker.md
+grep -F "hogwild:$worker_target.next" "$calls" >/dev/null
+grep -E "mv '$worker_target.next\.[0-9.]+' '$worker_target'" "$calls" >/dev/null
+grep -E "chmod 644 '$worker_target.next\.[0-9.]+'" "$calls" >/dev/null
 
 # A hook added to plugin.json must reach both installs with no other edit.
 fixture="$test_root/fixture"
 mkdir -p "$fixture/scripts" "$fixture/wolfstar-agent-kit/hooks" \
-  "$fixture/wolfstar-agent-kit/.claude-plugin" "$fixture/wolfstar-agent-kit/plugins/opencode"
+  "$fixture/wolfstar-agent-kit/.claude-plugin" "$fixture/wolfstar-agent-kit/plugins/opencode" \
+  "$fixture/wolfstar-agent-kit/plugins/antigravity/scripts" "$fixture/.skills"
 mkdir -p "$fixture/bin"
 cp "$repo_root/bin/check" "$fixture/bin/check"
 cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$repo_root/scripts/agent-plugins.ts" "$fixture/scripts/"
@@ -272,6 +330,13 @@ cp "$repo_root/wolfstar-agent-kit/skills/hogwild/scripts/"*.ts "$fixture/wolfsta
 cp -r "$repo_root/agent-context" "$fixture/agent-context"
 cp "$repo_root/wolfstar-agent-kit/hooks/"*.sh "$repo_root/wolfstar-agent-kit/hooks/codex.json" "$fixture/wolfstar-agent-kit/hooks/"
 cp "$repo_root/wolfstar-agent-kit/plugins/opencode/wolfstar-hooks.ts" "$fixture/wolfstar-agent-kit/plugins/opencode/"
+cp "$repo_root/wolfstar-agent-kit/plugins/antigravity/plugin.json" \
+  "$repo_root/wolfstar-agent-kit/plugins/antigravity/package.json" \
+  "$repo_root/wolfstar-agent-kit/plugins/antigravity/hooks.json" \
+  "$fixture/wolfstar-agent-kit/plugins/antigravity/"
+cp "$repo_root/wolfstar-agent-kit/plugins/antigravity/scripts/antigravity-hook.ts" \
+  "$fixture/wolfstar-agent-kit/plugins/antigravity/scripts/"
+cp "$repo_root/.skills/skilld.json" "$fixture/.skills/skilld.json"
 printf '%s\n' '#!/usr/bin/env bash' 'source "$(dirname "$0")/check-config.sh"' 'exit 0' \
   > "$fixture/wolfstar-agent-kit/hooks/proof-hook.sh"
 jq '.hooks.PreToolUse[0].hooks += [{"type":"command","command":"${CLAUDE_PLUGIN_ROOT}/hooks/proof-hook.sh","timeout":7000}]' \
@@ -303,6 +368,8 @@ for hook_file in "${fixture_hook_files[@]}"; do
 done
 printf '%s %s\n' plugin.json \
   "$(/usr/bin/sha256sum "$fixture/wolfstar-agent-kit/.claude-plugin/plugin.json" | cut -d' ' -f1)" >> "$fixture_hashes"
+printf '%s %s\n' worker.md \
+  "$(/usr/bin/sha256sum "$fixture/agent-context/worker.md" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' wolfstar-hooks.ts \
   "$(/usr/bin/sha256sum "$fixture/wolfstar-agent-kit/plugins/opencode/wolfstar-hooks.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 

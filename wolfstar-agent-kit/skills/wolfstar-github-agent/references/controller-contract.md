@@ -32,6 +32,8 @@ Bind Approval to the exact head commit; never let the label approve a head commi
 Review every tracked pull request, whatever its labels. Merge one pull request automatically only when it carries `wolfstar-agent-auto-merge`, `auto_merge.enabled` is true, the repository is owned, the author is trusted, and review returned `READY` at or above `auto_merge.minimum_confidence`. A repository block with `auto_merge.pull_requests: every` drops the label condition and uses its own `minimum_confidence`. Never merge a pull request that changes a Protected path, in any scope. The label and Merge risk never override this. Before the merge, compare the last observed base commit with the exact head commit, by SHA. If the comparison is unavailable, empty, or may be incomplete, hold. Hold when the observed base commit moves away from the compared one. Recheck the head commit at merge time. Everything else waits for Wolfstar.
 
 Auto merge targets the default branch only. If a stack's exact parent merged there, retarget the child before the next observation.
+
+When Auto merge holds a candidate head that has a published `READY` Review, record one `auto_merge_hold` workflow event for that head and reason. Store the fixed reason name, never the reason text. Record nothing for a merge or for a pull request outside Auto merge. The weekly trial report counts these holds.
 Keep independent Issue work on the default branch, even when another pull request changes the same file.
 If the default branch advances normally, publish the existing verified patch. Fresh Review and GitHub checks evaluate the current base.
 
@@ -107,7 +109,9 @@ Every command prints one JSON value. A tagged JSON error exits with status 1.
 It uses the authenticated Service stream, without polling GitHub.
 Use `--until review` for published current-Revision Review readiness, or `--until merged` to wait through actionable findings.
 The default returns actionable work only after Service Tasks stop owning that head.
-Use `--timeout-seconds` for a bounded wait. Reconnect with the same command after a Service restart.
+Use `--timeout-seconds` for a bounded wait.
+A dropped stream or an HTTP 502 or 504 reconnects by itself for up to 3 minutes, inside that timeout.
+Each reconnect writes one `reconnect` line to stderr. If the watch still fails, run the same command again.
 Follow [pull request watching](../../pr/references/pull-request-watch.md) for the submitting Agent's completion contract.
 
 Workers run as normal local agent sessions inside disposable Git worktrees. They inherit Wolfstar's global agent context, installed skills, environment, provider login, and a public-read-only `gh` wrapper. Private reads and GitHub writes stay in the controller.
@@ -180,7 +184,7 @@ Dismiss an Item to stop every planner for it. A Dismissal is durable and belongs
 
 Treat the SQLite journal as service-owned state. Do not edit it manually.
 
-Restart through a durable Restart request. The service stops new Task claims, lets active Agents and controller writes finish, then exits. Systemd starts the next process. The new process completes the request after its health listener starts. The requesting client may disconnect after the API accepts the request. Never use Pause to coordinate a restart.
+Restart through a durable Restart request. The service stops new Task claims, lets active Agents and controller writes finish, then exits. It waits only for terminal comments queued before the request. A comment held by a GitHub rate limit holds the wait only after its retry time. The next process publishes comments queued later. After the Restart begins, the old process starts no comment Publication. Systemd starts the next process. The new process completes the request after its health listener starts. The requesting client may disconnect after the API accepts the request. Never use Pause to coordinate a restart.
 
 ```bash
 agent_config=/absolute/path/to/wolfstar-github-agent.yml
@@ -206,8 +210,6 @@ Use the exact issue state or pull request head commit for every dispatch.
 - Regression repair: apply `../../unit-tests/SKILL.md` before the fix.
 
 Keep one implementation Agent for an issue and its resulting pull request. Start one fresh Review Agent per head SHA.
-
-A head can carry the Review of an earlier head instead. Every new commit after the earlier head must merge the base branch. Git must merge its two parents without a conflict, and its tree must equal that merge. The pull request must still add and remove the same lines at the same paths. The earlier Review must pass its review gate and match the current base branch and repository policy. If the merge changed the file of a carried finding, start a fresh Review. A rerun or the manual Review label also starts a fresh Review. The carried run records zero usage. Its merge and CI gates read the new head.
 
 Preflight Repair authority before Review. Keep Review read only, and reject a Review worktree that changed.
 
@@ -477,7 +479,19 @@ A missing toolchain, setup step, or generated output stops a check from starting
 Never push a merge whose required check did not run. CI can pass without running that check.
 Mark Action required with the command, the error, and the merge-by-hand step.
 If a prerequisite ran and found a code failure, the Agent returns `blocked`.
-If a check ran and failed, and the fix needs a path outside the merge, the Agent returns `blocked`.
+
+If the merge is resolved, every check ran, and a failing check's fix needs a path outside the merge, the Agent returns `resolved_with_failures`.
+It names each failed check's exact command and the paths its fix needs, relative to the repository root.
+The controller accepts it only when no check is unavailable and every failed check names its paths.
+If any named path is one the merge changed, the controller stops as for `blocked`. The Agent may edit that path.
+Otherwise the controller pushes the merge through the same verification, authority, and publication checks as a resolved merge.
+The canonical comment of the pushed head names the failing checks in one sentence.
+CI, a fresh Review, and head CI Repair then follow, as for any head. The controller never queues Repair itself.
+While a required check fails on GitHub, that head reads BLOCKED.
+Auto merge never merges that head, even when CI passes and its Review reads READY, because CI may never run the failing command.
+It holds with the `MergedWithFailingChecks` reason. A later head commit clears the hold.
+
+The Agent returns `blocked` for everything else: a conflict it could not resolve, an edit outside the merge, a failure whose fix needs a path the merge changed, or any doubt.
 
 After the push, invalidate old evidence and run `adversarial-review` again against the new remote SHA.
 
@@ -519,14 +533,18 @@ Replace each line that names a private detail with one fixed line. Never cut out
 Keep the removed line's indentation, blockquote, list or checkbox marker, a leading `Repair:`, and its HTML comment markers, so parsers and Markdown structure still hold. Remove every other word. Drop a marker that itself names a private detail.
 A control line whose label held a private detail keeps its marker, and its parser ignores the changed label.
 Multi-line markup inside code, a comment opener with no closer, and markup that would cross into another block render as text. They join no lines, so they never remove another line.
+A line starts another block only where CommonMark always ends the paragraph. A list item that cannot interrupt a paragraph continues it, such as an item numbered above 1, an empty item, or a marker after four spaces. A blockquote marker starts a block only past the most markers the paragraph's lines hold. Inside a raw HTML block, no Markdown marker starts a block. If a block may be inline HTML instead, such as a lone tag after a paragraph line, a fence opener still ends it. A code span never pairs across a line that might start a block.
+A removed line can change the Markdown around it, such as a fence opener. Read the structure again with the removed lines in place, and remove what it exposes.
 Guard a title and its body apart. A withheld body then keeps its own marker lines, and the title stays the title.
 Match entries glued to any option or assignment, such as `-I`, `CFLAGS=`, `-Wp,`, and `PATH=`, after removing every URL from the text.
 After line removal, check the body with its lines joined. If a private detail appears only across lines, withhold the whole body: keep the marker lines that name nothing private, then one fixed withheld line.
 Join the lines a second time without their blockquote markers, list markers, and indentation, as Markdown does before a URL parser reads an attribute.
+In that second join, keep a space before a list item line or a deeper blockquote line. Markdown never joins such a line to the line above.
 Record one `private_detail` Incident that names the item and the writer, only after GitHub accepts the redacted body. A no-op, a refused write, or a rejected write records nothing. If the Journal cannot record it, log the failure and keep the accepted write. Only a person resolves it.
 Compare a stored body with GitHub's text line by line, where a removed line stands for its source line, so a configuration change never strands a comment.
 Before the canonical comment compare and swap writes, a removed line stands for its source line only if the current deny list removes that line. A withheld body counts only if the current deny list withholds the source. A stale edit then never replaces a newer Review that differs only on a removed line.
 When an edit keeps a line GitHub shows removed, redact the intact new source first, then keep that removal. A kept removal then never hides a host from the rest of its tag.
+Also remove each line the guard removes from the source with the kept removals in place. A kept removal can change the Markdown around it, such as a removed fence opener.
 An approved Release note draft passes the guard again when the controller adds it to the GitHub release.
 Show an Agent provider failure in a comment as its cause, such as "The agent lost its sign-in." Keep the raw reason in the Journal and the Dashboard. Only a reason that starts with the provider's own wrapper counts. Other reasons stay as written.
 

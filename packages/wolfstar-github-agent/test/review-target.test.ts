@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createAutoMergeController, openJournalStore } from '../src/index.ts'
-import { changedLinesSource, pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { noAutoMerge, changedLinesSource, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const cleanups: Array<() => void> = []
 afterEach(() =>
@@ -61,6 +61,7 @@ describe('review target branch authority', () => {
       const retargets: string[] = []
       const controller = createAutoMergeController({
         changedLines: changedLinesSource(),
+        now: () => new Date('2026-08-13T02:00:00.000Z'),
         policy: { _tag: 'Enabled', minimumConfidence: 100, method: 'squash' },
         store,
         report: () => undefined,
@@ -68,6 +69,7 @@ describe('review target branch authority', () => {
           merge: async () => {
             throw new Error('A stacked pull request must retarget first.')
           },
+          disableAutoMerge: noAutoMerge.disableAutoMerge,
           retargetMergedParent: async (input) => {
             retargets.push(input.expectedHeadSha)
             return { _tag: 'Ok', value: false }
@@ -130,10 +132,12 @@ describe('review target branch authority', () => {
     const merges: string[] = []
     const controller = createAutoMergeController({
       changedLines: changedLinesSource(),
+      now: () => new Date('2026-08-13T02:00:00.000Z'),
       policy: { _tag: 'Enabled', minimumConfidence: 100, method: 'squash' },
       store: restarted,
       report: () => {},
       merger: {
+        disableAutoMerge: noAutoMerge.disableAutoMerge,
         retargetMergedParent: async () => ({ _tag: 'Ok', value: false }),
         merge: async (input) => {
           merges.push(input.expectedHeadSha)
@@ -249,10 +253,12 @@ describe('review target branch authority', () => {
     const merges: string[] = []
     const controller = createAutoMergeController({
       changedLines: changedLinesSource(),
+      now: () => new Date('2026-08-13T02:00:00.000Z'),
       policy: { _tag: 'Enabled', minimumConfidence: 100, method: 'squash' },
       store: upgraded,
       report: () => {},
       merger: {
+        disableAutoMerge: noAutoMerge.disableAutoMerge,
         retargetMergedParent: async () => ({ _tag: 'Ok', value: false }),
         merge: async (input) => {
           merges.push(input.expectedHeadSha)

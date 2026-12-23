@@ -457,11 +457,18 @@ export async function reconcileRepository(
 
 export function reconcileAllRepositories(
   repositories: RepositoryMapping[],
-  dependencies: ReconciliationDependencies,
+  dependencies: ReconciliationDependencies & {
+    runCompletion?: (repository: RepositoryMapping) => Promise<void>
+  },
 ): Promise<Array<Result<ReconciliationSummary, ReconciliationError>>> {
   return Promise.all(
     repositories
       .filter((repository) => repository.enabled)
-      .map((repository) => reconcileRepository(repository, dependencies)),
+      .map(async (repository) => {
+        const result = await reconcileRepository(repository, dependencies)
+        // Completion already has its own confirmed merge evidence.
+        await dependencies.runCompletion?.(repository)
+        return result
+      }),
   )
 }

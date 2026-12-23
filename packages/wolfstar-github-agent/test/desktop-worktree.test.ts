@@ -1,8 +1,9 @@
 import type { AgentEvent } from '../src/agent-provider.ts'
-import type { DesktopTurn } from '../src/desktop-broker.ts'
+import type { DesktopBroker, DesktopTurn } from '../src/desktop-broker.ts'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createCodexProvider } from '../src/codex-provider.ts'
 import { createDesktopBroker } from '../src/desktop-broker.ts'
@@ -28,6 +29,20 @@ const directories: string[] = []
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })))
 })
+
+/**
+ * Claims the next turn, however long the broker takes to queue it.
+ *
+ * The broker queues a turn only after its Git export, and nothing announces that moment.
+ * So this polls with no deadline of its own. The test timeout aborts `signal`.
+ */
+async function queuedTurn(broker: DesktopBroker, signal: AbortSignal): Promise<DesktopTurn> {
+  for (;;) {
+    const turn = broker.claim()
+    if (turn !== null) return turn
+    await delay(10, undefined, { signal })
+  }
+}
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'desktop-worktree-test-'))
@@ -180,7 +195,7 @@ it('round trips a pending merge with a base-added file and retains its merge par
   }
 })
 
-it('imports one desktop result and rejects late duplicate completion', async () => {
+it('imports one desktop result and rejects late duplicate completion', async (context) => {
   const f = await fixture()
   const broker = createDesktopBroker({ now: () => 1 })
   broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
@@ -196,12 +211,7 @@ it('imports one desktop result and rejects late duplicate completion', async () 
     })
     [Symbol.asyncIterator]()
   const response = iterator.next()
-  let turn: ReturnType<typeof broker.claim> = null
-  await vi.waitFor(() => {
-    turn = broker.claim()
-    expect(turn).not.toBeNull()
-  })
-  const claimed = turn as unknown as DesktopTurn
+  const claimed = await queuedTurn(broker, context.signal)
   expect(broker.claim()).toBeNull()
   expect(broker.events(claimed.id, [{ _tag: 'Message', text: 'finished' }], 0)).toBe(true)
   expect(broker.complete(claimed.id, claimed.worktree, null)).toBe(true)
@@ -210,7 +220,7 @@ it('imports one desktop result and rejects late duplicate completion', async () 
   expect(broker.complete(claimed.id, claimed.worktree, null)).toBe(false)
 })
 
-it('fences the previous desktop identity after a capacity deferral', async () => {
+it('fences the previous desktop identity after a capacity deferral', async (context) => {
   const f = await fixture()
   const broker = createDesktopBroker({ now: () => 1 })
   broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
@@ -228,12 +238,7 @@ it('fences the previous desktop identity after a capacity deferral', async () =>
     [Symbol.asyncIterator]()
   const response = iterator.next()
   const stopped = expect(response).rejects.toThrow()
-  let first: DesktopTurn | null = null
-  await vi.waitFor(() => {
-    first = broker.claim()
-    expect(first).not.toBeNull()
-  })
-  const previous = first as unknown as DesktopTurn
+  const previous = await queuedTurn(broker, context.signal)
   expect(broker.defer(previous.id)).toBe(true)
   const next = broker.claim()!
   expect(next.id).not.toBe(previous.id)
@@ -247,7 +252,7 @@ it('fences the previous desktop identity after a capacity deferral', async () =>
   expect(broker.active(next.id)).toBe(false)
 })
 
-it('keeps an active turn through stale inventory and fences duplicated event delivery', async () => {
+it('keeps an active turn through stale inventory and fences duplicated event delivery', async (context) => {
   const f = await fixture()
   let now = 1
   const broker = createDesktopBroker({ now: () => now })
@@ -264,12 +269,8 @@ it('keeps an active turn through stale inventory and fences duplicated event del
     })
     [Symbol.asyncIterator]()
   const first = iterator.next()
-  let turn: DesktopTurn | null = null
-  await vi.waitFor(() => {
-    turn = broker.claim()
-    expect(turn).not.toBeNull()
-  })
-  const id = (turn as unknown as DesktopTurn).id
+  const turn = await queuedTurn(broker, context.signal)
+  const id = turn.id
   now = 10_001
   expect(broker.active(id)).toBe(true)
   now = 20_001
@@ -278,12 +279,12 @@ it('keeps an active turn through stale inventory and fences duplicated event del
   const message = [{ _tag: 'Message' as const, text: 'once' }]
   expect(broker.events(id, message, 0)).toBe(true)
   expect(broker.events(id, message, 0)).toBe(true)
-  expect(broker.complete(id, (turn as unknown as DesktopTurn).worktree, null)).toBe(true)
+  expect(broker.complete(id, turn.worktree, null)).toBe(true)
   expect(await first).toEqual({ done: false, value: message[0] })
   expect((await iterator.next()).done).toBe(true)
 })
 
-it('pins proof callbacks to the active desktop turn and refuses cancelled or disconnected turns', async () => {
+it('pins proof callbacks to the active desktop turn and refuses cancelled or disconnected turns', async (context) => {
   const f = await fixture()
   let now = 1
   const owners: unknown[] = []
@@ -324,12 +325,7 @@ it('pins proof callbacks to the active desktop turn and refuses cancelled or dis
     [Symbol.asyncIterator]()
   const response = iterator.next()
   const stopped = expect(response).rejects.toThrow()
-  let turn: ReturnType<typeof broker.claim> = null
-  await vi.waitFor(() => {
-    turn = broker.claim()
-    expect(turn).not.toBeNull()
-  })
-  const claimed = turn as unknown as DesktopTurn
+  const claimed = await queuedTurn(broker, context.signal)
   const input = {
     taskId: 'review-task',
     headSha: policy.headSha,
@@ -353,7 +349,7 @@ it('pins proof callbacks to the active desktop turn and refuses cancelled or dis
   await expect(broker.proof(claimed.id, 'reserve', input)).rejects.toThrow('active Review')
 })
 
-it('revokes cancelled desktop work before accepting another result', async () => {
+it('revokes cancelled desktop work before accepting another result', async (context) => {
   const f = await fixture()
   const broker = createDesktopBroker({ now: () => 1 })
   broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
@@ -371,12 +367,7 @@ it('revokes cancelled desktop work before accepting another result', async () =>
     [Symbol.asyncIterator]()
   const response = iterator.next()
   const rejected = expect(response).rejects.toThrow()
-  let turn: ReturnType<typeof broker.claim> = null
-  await vi.waitFor(() => {
-    turn = broker.claim()
-    expect(turn).not.toBeNull()
-  })
-  const claimed = turn as unknown as DesktopTurn
+  const claimed = await queuedTurn(broker, context.signal)
   signal.abort()
   await rejected
   expect(broker.active(claimed.id)).toBe(false)
@@ -629,7 +620,7 @@ it('separates repositories that share a name across owners', () => {
   expect(() => desktopRepositoryPath('/cache', '/tmp/repo')).toThrow('not a GitHub repository')
 })
 
-it('stands down a desktop running another revision', async () => {
+it('stands down a desktop running another revision', async (context) => {
   const f = await fixture()
   const broker = createDesktopBroker({ now: () => 1 })
   broker.report({ protocol: DESKTOP_PROTOCOL - 1, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
@@ -655,12 +646,7 @@ it('stands down a desktop running another revision', async () => {
 
   // The same desktop, once it catches up, takes the turn already waiting.
   broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
-  let turn: ReturnType<typeof broker.claim> = null
-  await vi.waitFor(() => {
-    turn = broker.claim()
-    expect(turn).not.toBeNull()
-  })
-  const claimed = turn as unknown as DesktopTurn
+  const claimed = await queuedTurn(broker, context.signal)
   broker.events(claimed.id, [{ _tag: 'Message', text: 'finished' }], 0)
   broker.complete(claimed.id, claimed.worktree, null)
   expect(await response).toEqual({ done: false, value: { _tag: 'Message', text: 'finished' } })
@@ -797,7 +783,7 @@ it('reports a desktop Worktree that cannot be set up as a setup failure', async 
   expect((failure as Error).cause).toBe('desktop-setup')
 })
 
-it('runs the turn on Hogwild when the desktop fails before its Agent starts', async () => {
+it('runs the turn on Hogwild when the desktop fails before its Agent starts', async (context) => {
   const f = await fixture()
   const broker = createDesktopBroker({ now: () => 1 })
   broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
@@ -827,12 +813,7 @@ it('runs the turn on Hogwild when the desktop fails before its Agent starts', as
     })
     [Symbol.asyncIterator]()
   const response = iterator.next()
-  let turn: ReturnType<typeof broker.claim> = null
-  await vi.waitFor(() => {
-    turn = broker.claim()
-    expect(turn).not.toBeNull()
-  })
-  const claimed = turn as unknown as DesktopTurn
+  const claimed = await queuedTurn(broker, context.signal)
 
   broker.complete(claimed.id, null, {
     _tag: 'SetupFailed',

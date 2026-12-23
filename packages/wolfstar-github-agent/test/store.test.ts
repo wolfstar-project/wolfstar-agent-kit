@@ -2853,115 +2853,119 @@ describe('journal store', () => {
     expect(store.listStoppedReviews()).toEqual([])
   })
 
-  it('finalizes a completed PENDING Review after GitHub closes its pull request', () => {
-    const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
-    const pullRequest = pullRequestItem({ mergeState: 'clean' })
-    const observed = store.recordObservation({
-      externalId: 'review-before-merge',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequest,
-    })
-    if (observed._tag !== 'Inserted') throw new Error('Expected the open pull request Revision.')
-    const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
-    if (review === null) throw new Error('Expected the Review Task.')
-    const staged = store.stageReviewStatus({
-      taskKind: 'adversarial_review',
-      phase: 'terminal',
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      revisionId: review.revisionId,
-      expectedHeadSha: pullRequest.headSha,
-      body: '### 🤖 PENDING\n\n- **CI gate:** PENDING. Base branch CI is still running.',
-    })
-    if (staged._tag === 'Rejected') throw new Error(staged.reason)
-    const command = store.claimReviewStatus(staged.commandId, 'status-worker', '2026-08-13T01:02:01.000Z', 60_000)
-    if (command === null) throw new Error('Expected the review status command.')
-    store.completeReviewStatus({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-08-13T01:02:02.000Z',
-      commentId: 42,
-      url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42',
-    })
-    expect(
-      store.completeWorkerTask({
+  it.each(['### 🤖 PENDING\n\n- **CI gate:** PENDING. Base branch CI is still running.', '### 🤖 MERGED'])(
+    'finalizes a completed Review with prior body %s',
+    (priorBody) => {
+      const store = createStore()
+      store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+      const pullRequest = pullRequestItem({ mergeState: 'clean' })
+      const observed = store.recordObservation({
+        externalId: 'review-before-merge',
+        observedAt: '2026-08-13T01:00:00.000Z',
+        source: 'poll',
+        subject: pullRequest,
+      })
+      if (observed._tag !== 'Inserted') throw new Error('Expected the open pull request Revision.')
+      const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
+      if (review === null) throw new Error('Expected the Review Task.')
+      const staged = store.stageReviewStatus({
+        taskKind: 'adversarial_review',
+        phase: 'terminal',
         taskId: review.id,
         workerId: review.state.workerId,
         fence: review.state.fence,
-        at: '2026-08-13T01:02:03.000Z',
-        evidence: 'Waiting for Baseline repair baseline-task.',
-      }),
-    ).toBe(true)
-    expect(store.listStoppedReviews()).toEqual([])
-
-    const merged = store.recordObservation({
-      externalId: 'review-merged',
-      observedAt: '2026-08-13T01:03:00.000Z',
-      source: 'poll',
-      subject: {
-        ...pullRequest,
-        state: 'closed',
-        mergedAt: '2026-08-13T01:03:00.000Z',
-        updatedAt: '2026-08-13T01:03:00.000Z',
-      },
-    })
-    if (merged._tag !== 'Inserted') throw new Error('Expected the merged pull request Revision.')
-    expect(
-      store.recordVerifiedPullRequestClosure({
-        repository: pullRequest.repository,
-        pullRequestNumber: pullRequest.number,
-        revisionId: merged.revisionId,
-        headSha: pullRequest.headSha,
-        baseSha: pullRequest.baseSha,
-        disposition: { _tag: 'Merged' },
-        at: '2026-08-13T01:03:00.000Z',
-      }),
-    ).toBe(true)
-
-    const stopped = store.listStoppedReviews()
-    expect(stopped).toEqual([
-      expect.objectContaining({
-        taskId: review.id,
-        revisionId: observed.revisionId,
-        headSha: pullRequest.headSha,
-      }),
-    ])
-    expect(
-      store.recordStoppedReviewStatus({
-        taskId: review.id,
-        taskKind: 'adversarial_review',
-        revisionId: observed.revisionId,
+        at: '2026-08-13T01:02:00.000Z',
+        revisionId: review.revisionId,
         expectedHeadSha: pullRequest.headSha,
-        body: '### 🤖 MERGED',
-        at: '2026-08-13T01:04:00.000Z',
+        body: priorBody,
+        desiredOutcome: 'PENDING',
+      })
+      if (staged._tag === 'Rejected') throw new Error(staged.reason)
+      const command = store.claimReviewStatus(staged.commandId, 'status-worker', '2026-08-13T01:02:01.000Z', 60_000)
+      if (command === null) throw new Error('Expected the review status command.')
+      store.completeReviewStatus({
+        commandId: command.id,
+        workerId: command.workerId,
+        fence: command.fence,
+        at: '2026-08-13T01:02:02.000Z',
         commentId: 42,
         url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42',
-      }),
-    ).toBe(true)
-    expect(
-      store.recordReviewClosure({
-        repository: stopped[0]!.repository,
-        pullRequestNumber: stopped[0]!.pullRequestNumber,
-        revisionId: stopped[0]!.closureRevisionId,
-        headSha: stopped[0]!.currentHeadSha,
-        baseSha: stopped[0]!.currentBaseSha,
-        disposition: { _tag: 'Merged' },
-        result: {
-          _tag: 'Published',
+      })
+      expect(
+        store.completeWorkerTask({
+          taskId: review.id,
+          workerId: review.state.workerId,
+          fence: review.state.fence,
+          at: '2026-08-13T01:02:03.000Z',
+          evidence: 'Waiting for Baseline repair baseline-task.',
+        }),
+      ).toBe(true)
+      expect(store.listStoppedReviews()).toEqual([])
+
+      const merged = store.recordObservation({
+        externalId: 'review-merged',
+        observedAt: '2026-08-13T01:03:00.000Z',
+        source: 'poll',
+        subject: {
+          ...pullRequest,
+          state: 'closed',
+          mergedAt: '2026-08-13T01:03:00.000Z',
+          updatedAt: '2026-08-13T01:03:00.000Z',
+        },
+      })
+      if (merged._tag !== 'Inserted') throw new Error('Expected the merged pull request Revision.')
+      expect(
+        store.recordVerifiedPullRequestClosure({
+          repository: pullRequest.repository,
+          pullRequestNumber: pullRequest.number,
+          revisionId: merged.revisionId,
+          headSha: pullRequest.headSha,
+          baseSha: pullRequest.baseSha,
+          disposition: { _tag: 'Merged' },
+          at: '2026-08-13T01:03:00.000Z',
+        }),
+      ).toBe(true)
+
+      const stopped = store.listStoppedReviews()
+      expect(stopped).toEqual([
+        expect.objectContaining({
+          taskId: review.id,
+          revisionId: observed.revisionId,
+          headSha: pullRequest.headSha,
+        }),
+      ])
+      expect(
+        store.recordStoppedReviewStatus({
+          taskId: review.id,
+          taskKind: 'adversarial_review',
+          revisionId: observed.revisionId,
+          expectedHeadSha: pullRequest.headSha,
           body: '### 🤖 MERGED',
+          at: '2026-08-13T01:04:00.000Z',
           commentId: 42,
           url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42',
-        },
-        at: '2026-08-13T01:04:00.000Z',
-      }),
-    ).toBe(true)
-    expect(store.listStoppedReviews()).toEqual([])
-  })
+        }),
+      ).toBe(true)
+      expect(
+        store.recordReviewClosure({
+          repository: stopped[0]!.repository,
+          pullRequestNumber: stopped[0]!.pullRequestNumber,
+          revisionId: stopped[0]!.closureRevisionId,
+          headSha: stopped[0]!.currentHeadSha,
+          baseSha: stopped[0]!.currentBaseSha,
+          disposition: { _tag: 'Merged' },
+          result: {
+            _tag: 'Published',
+            body: '### 🤖 MERGED',
+            commentId: 42,
+            url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42',
+          },
+          at: '2026-08-13T01:04:00.000Z',
+        }),
+      ).toBe(true)
+      expect(store.listStoppedReviews()).toEqual([])
+    },
+  )
 
   it('banners its own comment when GitHub closes a pull request with another trusted comment', async () => {
     const store = createStore()

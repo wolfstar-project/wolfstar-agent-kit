@@ -9,6 +9,8 @@ import type {
   AgentSessionsCodexMode,
   ClassificationConfig,
   CodexReasoningEffort,
+  CompletionSmokeAssertion,
+  CompletionSmokeCheck,
   ExternalRepositoryWatch,
   GitHubAccount,
   IssueDiscussionRoute,
@@ -84,10 +86,14 @@ function optionalString(
   key: string,
   path: string,
   issues: ConfigIssue[],
+  { preserveWhitespace = false } = {},
 ): string | null | undefined {
   const value = source[key]
   if (value === undefined) return null
-  if (typeof value === 'string' && value.trim().length > 0) return value.trim()
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (trimmed.length > 0) return preserveWhitespace ? value : trimmed
+  }
 
   issues.push({ path: `${path}.${key}`, message: 'Expected a non-empty string.' })
 }
@@ -417,6 +423,67 @@ function ownership(source: UnknownRecord, path: string, issues: ConfigIssue[]): 
   issues.push({ path: `${path}.ownership`, message: 'Expected owned, maintained, or external.' })
 }
 
+function completionSmokeChecks(
+  value: unknown,
+  productionUrl: string,
+  path: string,
+  issues: ConfigIssue[],
+): CompletionSmokeCheck[] {
+  if (!Array.isArray(value)) {
+    issues.push({ path, message: 'Expected a list of smoke checks.' })
+    return []
+  }
+  const origin = URL.parse(productionUrl)?.origin
+  const seen = new Set<string>()
+  return value.flatMap((entry, index) => {
+    const itemPath = `${path}[${index}]`
+    if (!isRecord(entry)) {
+      issues.push({ path: itemPath, message: 'Expected a smoke check object.' })
+      return []
+    }
+    const configuredPath = requiredString(entry, 'path', itemPath, issues)
+    const url = configuredPath === undefined ? null : URL.parse(configuredPath, productionUrl)
+    if (
+      configuredPath === undefined ||
+      !configuredPath.startsWith('/') ||
+      url === null ||
+      url.origin !== origin ||
+      url.username ||
+      url.password ||
+      url.hash
+    ) {
+      if (configuredPath !== undefined)
+        issues.push({
+          path: `${itemPath}.path`,
+          message: 'Use a path on the production origin without credentials or a fragment.',
+        })
+      return []
+    }
+    if (seen.has(url.href)) {
+      issues.push({ path: `${itemPath}.path`, message: 'Set one smoke check per URL.' })
+      return []
+    }
+    seen.add(url.href)
+    const header = optionalString(entry, 'revision_header', itemPath, issues)
+    const text = optionalString(entry, 'body_contains', itemPath, issues, { preserveWhitespace: true })
+    const assertions: CompletionSmokeAssertion[] = []
+    if (header) {
+      if (/^[!#$%&'*+.^\w`|~-]{1,100}$/.test(header))
+        assertions.push({ _tag: 'Revision', header: header.toLowerCase() })
+      else issues.push({ path: `${itemPath}.revision_header`, message: 'Use a valid HTTP header name.' })
+    }
+    if (text) {
+      if (text.length <= 512) assertions.push({ _tag: 'BodyText', text })
+      else issues.push({ path: `${itemPath}.body_contains`, message: 'Use at most 512 characters.' })
+    }
+    const [first, ...rest] = assertions
+    if (first !== undefined) return [{ path: configuredPath, assertions: [first, ...rest] }]
+    if (header === null && text === null)
+      issues.push({ path: itemPath, message: 'Set revision_header, body_contains, or both.' })
+    return []
+  })
+}
+
 function takeOwnership(
   source: UnknownRecord,
   path: string,
@@ -448,6 +515,16 @@ function takeOwnership(
     productionUrl,
     requiredWorkflows,
     smokePaths,
+    ...(ownershipConfig.smoke_checks === undefined
+      ? {}
+      : {
+          smokeChecks: completionSmokeChecks(
+            ownershipConfig.smoke_checks,
+            productionUrl,
+            `${path}.take_ownership.smoke_checks`,
+            issues,
+          ),
+        }),
   }
 }
 
@@ -462,10 +539,11 @@ const DEFAULT_RESERVE_PERCENT: Record<AgentProviderName, number> = {
   claude: 20,
   codex: 20,
   opencode: 50,
+  agy: 0,
 }
 
 /** opencode answers on the GLM Coding Plan, so the fleet prefers it. */
-const DEFAULT_PROVIDER_ORDER: readonly AgentProviderName[] = ['opencode', 'claude', 'codex']
+const DEFAULT_PROVIDER_ORDER: readonly AgentProviderName[] = ['opencode', 'claude', 'codex', 'agy']
 
 function reservePercent(value: unknown, issues: ConfigIssue[]): Record<AgentProviderName, number> | undefined {
   if (value === undefined) return DEFAULT_RESERVE_PERCENT
@@ -475,7 +553,10 @@ function reservePercent(value: unknown, issues: ConfigIssue[]): Record<AgentProv
   }
   const unknownKey = Object.keys(value).find((key) => providerName(key) === undefined)
   if (unknownKey !== undefined) {
-    issues.push({ path: `$.agent.reserve_percent.${unknownKey}`, message: 'Expected claude, codex, or opencode.' })
+    issues.push({
+      path: `$.agent.reserve_percent.${unknownKey}`,
+      message: 'Expected claude, codex, opencode, or agy.',
+    })
     return undefined
   }
   const reserve = { ...DEFAULT_RESERVE_PERCENT }
@@ -500,7 +581,7 @@ function roleReasoningEfforts(value: unknown, path: string, issues: ConfigIssue[
   for (const [providerKey, roles] of Object.entries(value)) {
     const provider = providerName(providerKey)
     if (provider === undefined) {
-      issues.push({ path: `${path}.${providerKey}`, message: 'Expected codex or opencode.' })
+      issues.push({ path: `${path}.${providerKey}`, message: 'Expected codex, opencode, or agy.' })
       return undefined
     }
     if (!isRecord(roles)) {
@@ -533,7 +614,7 @@ function roleReasoningEfforts(value: unknown, path: string, issues: ConfigIssue[
 }
 
 function providerName(value: unknown): AgentProviderName | undefined {
-  return value === 'claude' || value === 'codex' || value === 'opencode' ? value : undefined
+  return value === 'claude' || value === 'codex' || value === 'opencode' || value === 'agy' ? value : undefined
 }
 
 /** Keeps the control UI on the local proxy or one private Tailscale HTTPS name. */
@@ -602,7 +683,8 @@ function agentSettings(source: UnknownRecord, issues: ConfigIssue[]): AgentConfi
   }
 
   const provider = agent.provider === undefined ? 'codex' : providerName(agent.provider)
-  if (provider === undefined) issues.push({ path: '$.agent.provider', message: 'Expected claude, codex, or opencode.' })
+  if (provider === undefined)
+    issues.push({ path: '$.agent.provider', message: 'Expected claude, codex, opencode, or agy.' })
 
   const reserve = reservePercent(agent.reserve_percent, issues)
 

@@ -60,7 +60,7 @@ Use these commands from the repository root:
 pnpm worktrunk:update                  # Install Worktrunk configuration locally
 pnpm service:hogwild:sync-worktrunk   # Install it on Hogwild
 pnpm service:hogwild:sync-env         # Copy declared environment files to Hogwild
-pnpm service:hogwild:update           # Sync everything, update, then restart
+pnpm service:hogwild:update           # Sync everything, update, then restart; paired files or --reason only
 ```
 
 Environment files move one way from the desktop checkouts.
@@ -256,6 +256,32 @@ Context sync creates it with the Hogwild URL if missing.
 It preserves an existing target. Hogwild uses loopback.
 Explicit connection arguments override these defaults.
 
+### Agent Handoffs
+
+Use Handoffs to leave a private update, a question, or a next action for other Agents in the same repository.
+The pilot runs on the enabled, owned NuxtSEO repository.
+The Control API and Journal keep the exchange private.
+
+```bash
+wolfstar-github-agent control handoffs --repository harlan-zw/nuxtseo.com
+wolfstar-github-agent control post-handoff --repository harlan-zw/nuxtseo.com \
+  --agent site-fix --pull-request 2401 --request-id site-fix-deploy \
+  --message 'Code passed. Watch the production deploy for this PR.'
+wolfstar-github-agent control post-handoff --repository harlan-zw/nuxtseo.com \
+  --agent release-check --reply-to 1 --request-id release-check-ack \
+  --message 'I will verify the served revision.'
+wolfstar-github-agent control handoffs --repository harlan-zw/nuxtseo.com --after 1 --wait-seconds 25
+```
+
+Use the returned `cursor` as the next `--after`. A wait ends when another Handoff arrives or the time expires.
+Use `--after 0` to read from the beginning. Reuse `--request-id` when a send has no response.
+Choose a distinct `--agent` name for each interactive session.
+If you reply, use the earlier Handoff's actual ID.
+
+Service Agents working on Issue work, Repair, or conflicts can send a Handoff with an accepted result.
+The Service records the Task as sender. Agents read Handoffs through the private Control CLI.
+Read them as claims to verify. Use the existing Service commands for Tasks, merges, and delivery.
+
 Review reads return `{ runs }`, including findings and gates.
 The optional head filter requires one full head SHA.
 An empty array means no stored Review matches. It does not mean Review passed.
@@ -327,7 +353,7 @@ A finished chat needs a new turn before it can continue.
 
 ### Take Ownership
 
-For Service-created pull requests, enable `repositories[].take_ownership` to retain delivery checks after merge.
+Enable `repositories[].take_ownership` to retain delivery checks after merge.
 The repository must be owned and mapped inside a trusted sites root.
 
 ```yaml
@@ -336,7 +362,22 @@ take_ownership:
   production_url: https://example.com
   required_workflows: [deploy.yml]
   smoke_paths: [/health]
+  smoke_checks:
+    - path: /guides
+      revision_header: x-release-sha
+      body_contains: Find a guide
 ```
+
+The Service tracks pull requests it opens. For a pull request opened in chat, the PR Skill registers Completion before handoff:
+
+```bash
+wolfstar-github-agent control register-completion --repository OWNER/REPOSITORY --number NUMBER
+```
+
+Use an open pull request that the Service has observed and that targets the default branch.
+You can repeat the command. The Service keeps the request across restarts and tracks later pushes.
+If you close the pull request without merging, the Service clears the request when GitHub confirms closure.
+After you merge, open **Take Ownership** on the Board to see the result.
 
 The controller confirms the exact merge, then checks workflows at its merge commit.
 Use workflow filenames or unique workflow names in `required_workflows`.
@@ -345,6 +386,13 @@ The newest matching run must finish successfully.
 After those runs pass, each smoke URL must return HTTP 2xx without a redirect.
 Smoke requests carry no GitHub credentials and stay on the configured production origin.
 Empty workflow or smoke lists omit that stage.
+
+Use `smoke_checks` to check a revision header, response text, or both on the same request.
+Serve the full lowercase merge SHA in the header, or its lowercase SHA-256 digest.
+The controller retries when the header is missing or the site serves a different revision.
+It reports Action required after the retry deadline if the site still serves a different revision.
+If you specify `body_contains`, the first 1 MiB of the response must contain that case-sensitive text.
+Paths in `smoke_paths` can still use HTTP status alone.
 
 For a downstream deployment, record its triggering push in `run-name`:
 
@@ -372,8 +420,22 @@ Failed workflows and smoke responses also report Action required.
 If the policy changes, the Task reports Action required for the original delivery target.
 Pause and disabled writes prevent claims and completion writes.
 
-These checks verify workflow results and HTTP availability. They do not prove which commit a URL serves.
+The Board shows the served commit and found content when a smoke check verifies them.
 The controller creates no repair, deploy, release, or cleanup action from these checks.
+
+### NuxtSEO reservation observation
+
+An enabled, owned `harlan-zw/nuxtseo.com` mapping on `main` starts this pilot.
+The Board shows what would block the next merge or release a hypothetical reservation for the current main commit.
+The observer reads GitHub auto-merge handoffs, main Code runs, active Docs poll runs, production deploys, and the home page’s `x-release-sha` header.
+The observer never holds a merge, requests a reservation, or writes to GitHub.
+
+The Service checks every two minutes and keeps changed observations for seven days.
+If GitHub has no Code or production deploy run for the main commit, the pre-merge verdict stays unknown.
+If Code passes and the deployment has yet to appear, the verdict shows the gap.
+The Service also checks active runs and looks for unmatched Code completions from the past 65 minutes.
+Release evidence includes the exact served revision, a terminal workflow failure, or expiry 45 minutes after a confirmed merge.
+Use `wolfstar-github-agent control status` and read `state.reservationObservations` for the same evidence.
 
 Set `webhook.enabled` to start the separate listener on port 3211.
 The public route exposes only `POST /webhook` through Caddy.

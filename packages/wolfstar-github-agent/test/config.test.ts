@@ -8,6 +8,8 @@ import {
   parseConfigText,
   validateRepositoryMappings,
 } from '../src/config.ts'
+import { ok } from '../src/result.ts'
+import { verifyCompletion } from '../src/take-ownership-completion.ts'
 
 const temporaryDirectories: string[] = []
 
@@ -716,19 +718,24 @@ agent:
   it('runs Codex until the configuration names another agent provider', () => {
     const parsed = parseConfigText(configText)
     expect(parsed._tag === 'Ok' && parsed.value.agent.provider).toBe('codex')
+    expect(parsed._tag === 'Ok' && parsed.value.agent.order).toEqual(['opencode', 'claude', 'codex', 'agy'])
 
     const opencode = parseConfigText(`agent:\n  provider: opencode\n${configText}`)
     expect(opencode._tag === 'Ok' && opencode.value.agent.provider).toBe('opencode')
 
     const claude = parseConfigText(`agent:\n  provider: claude\n${configText}`)
     expect(claude._tag === 'Ok' && claude.value.agent.provider).toBe('claude')
+    const agy = parseConfigText(`agent:\n  provider: agy\n${configText}`)
+    expect(agy._tag === 'Ok' && agy.value.agent.provider).toBe('agy')
   })
 
   it('rejects an unknown agent provider', () => {
     const parsed = parseConfigText(`agent:\n  provider: gemini\n${configText}`)
     expect(parsed).toEqual({
       _tag: 'Err',
-      error: expect.arrayContaining([{ path: '$.agent.provider', message: 'Expected claude, codex, or opencode.' }]),
+      error: expect.arrayContaining([
+        { path: '$.agent.provider', message: 'Expected claude, codex, opencode, or agy.' },
+      ]),
     })
   })
 
@@ -880,6 +887,92 @@ agent:
       _tag: 'Err',
       error: [{ path: '$.github.private_key_path', message: 'GitHub App private key must use mode 0600.' }],
     })
+  })
+
+  it('accepts smoke checks beside plain HTTP smoke paths', () => {
+    const result = parseConfigText(
+      configText.replace(
+        'take_ownership:\n      enabled: false',
+        `take_ownership:
+      enabled: true
+      production_url: https://example.com
+      required_workflows: [deploy.yml]
+      smoke_paths: [/health]
+      smoke_checks:
+        - path: /guides
+          revision_header: X-Release-SHA
+          body_contains: Find a guide`,
+      ),
+    )
+    expect(result._tag === 'Ok' && result.value.repositories[0]?.takeOwnership).toMatchObject({
+      smokePaths: ['/health'],
+      smokeChecks: [
+        {
+          path: '/guides',
+          assertions: [
+            { _tag: 'Revision', header: 'x-release-sha' },
+            { _tag: 'BodyText', text: 'Find a guide' },
+          ],
+        },
+      ],
+    })
+  })
+
+  it.each([
+    { body: 'not_ready', expected: 'ActionRequired' },
+    { body: 'Service ready now', expected: 'Completed' },
+  ])('requires the configured spaces in smoke response text ($expected)', async ({ body, expected }) => {
+    const config = parseConfigText(
+      configText.replace(
+        'take_ownership:\n      enabled: false',
+        `take_ownership:
+      enabled: true
+      production_url: https://example.com
+      required_workflows: []
+      smoke_paths: []
+      smoke_checks:
+        - path: /health
+          body_contains: " ready "`,
+      ),
+    )
+    expect(config._tag).toBe('Ok')
+    if (config._tag !== 'Ok') return
+
+    const result = await verifyCompletion(
+      config.value.repositories[0]!,
+      {
+        pullRequestNumber: 24,
+        headSha: 'a'.repeat(40),
+        mergeSha: 'b'.repeat(40),
+        mergedAt: '2026-10-05T00:00:00Z',
+      },
+      {
+        workflows: async () => ok([]),
+        smoke: async () => ok(new Response(body)),
+      },
+      new AbortController().signal,
+    )
+
+    expect(result._tag).toBe(expected)
+  })
+
+  it('rejects a smoke check on another origin', () => {
+    const result = parseConfigText(
+      configText.replace(
+        'take_ownership:\n      enabled: false',
+        `take_ownership:
+      enabled: true
+      production_url: https://example.com
+      required_workflows: []
+      smoke_paths: []
+      smoke_checks:
+        - path: //other.example/guides
+          revision_header: x-release-sha`,
+      ),
+    )
+    expect(result._tag === 'Err' && result.error.map((issue) => issue.path)).toContain(
+      '$.repositories[0].take_ownership.smoke_checks[0].path',
+    )
   })
 
   it('rejects non-loopback servers and unsafe ownership', () => {
