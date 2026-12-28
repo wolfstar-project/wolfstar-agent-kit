@@ -107,7 +107,7 @@ Prefer the control CLI from the desktop over raw `systemctl`:
 
 ```bash
 wolfstar-github-agent control status
-wolfstar-github-agent control pause
+wolfstar-github-agent control pause --confirm-global
 wolfstar-github-agent control restart
 ```
 

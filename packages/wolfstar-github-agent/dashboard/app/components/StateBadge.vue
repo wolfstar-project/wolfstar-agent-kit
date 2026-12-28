@@ -26,7 +26,7 @@ const toneClass = {
 
 <template>
   <span
-    class="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-medium"
+    class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium"
     :class="[toneClass[tone], uppercase ? 'uppercase tracking-wide' : undefined]"
   >
     <LiveDot :tone="tone" />

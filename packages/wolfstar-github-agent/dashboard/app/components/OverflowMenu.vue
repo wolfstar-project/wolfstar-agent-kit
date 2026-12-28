@@ -10,7 +10,7 @@ import { restartNotice } from '../utils/system.ts'
  * shows it only on wide screens. Pages live in the sidebar and the tab bar; on a
  * phone Sessions hides the bar, so this menu lists the pages there.
  */
-const emit = defineEmits<{ keyboard: [] }>()
+const emit = defineEmits<{ keyboard: []; pause: [] }>()
 
 const { snapshot, controlsUnavailable, controlPending, setSelectionMode, setAgentControl, requestRestart } =
   useDashboard()
@@ -52,7 +52,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
                 label: paused.value ? 'Resume' : 'Pause',
                 icon: paused.value ? 'i-octicon-play-16' : 'i-octicon-stop-16',
                 disabled: controlPending.value || controlsUnavailable.value,
-                onSelect: () => setAgentControl(paused.value ? 'resume' : 'pause'),
+                onSelect: () => (paused.value ? setAgentControl('resume') : emit('pause')),
               },
             ],
       ]

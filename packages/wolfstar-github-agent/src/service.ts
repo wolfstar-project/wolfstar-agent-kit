@@ -51,6 +51,12 @@ import { createClaudeProvider } from './claude-provider.ts'
 import { createClassificationSource } from './classification.ts'
 import { loadConfig, validateRepositoryMappings } from './config.ts'
 import { createConflictWorker } from './conflict-worker.ts'
+import {
+  createContributorAnalysis,
+  createContributorAnalysisModel,
+  openContributorAnalysisStore,
+} from './contributor-analysis.ts'
+import { createPublicContributorSource } from './contributor-snapshots.ts'
 import { createDesktopBroker } from './desktop-broker.ts'
 import { DESKTOP_AGENT_SLOT_CEILING } from './desktop-protocol.ts'
 import { emergencyIsolationRequest } from './emergency-isolation.ts'
@@ -727,8 +733,8 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     return {
       provider,
       model:
-        provider === 'opencode' && !canStart(defaultModel) && canStart('opencode-go/glm-5.3-flash')
-          ? ('opencode-go/glm-5.3-flash' as const)
+        provider === 'opencode' && !canStart(defaultModel) && canStart('opencode-go/beam-free')
+          ? ('opencode-go/beam-free' as const)
           : null,
       reasoningEffort: null,
     }
@@ -1049,6 +1055,50 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
             model: options.classification.model,
           }),
         })
+  const contributorPilot = (() => {
+    if (config.contributorAnalysisRepository === undefined) return undefined
+    const repository = config.repositories.find(
+      (entry) => entry.github.toLowerCase() === config.contributorAnalysisRepository?.toLowerCase(),
+    )
+    if (
+      classification === null ||
+      repository?.ownership !== 'owned' ||
+      !repository.enabled ||
+      !config.triggers.includes('github') ||
+      config.storage.path === ':memory:'
+    ) {
+      options.logger.error(
+        'Contributor analysis needs durable storage, Classification, and an enabled owned GitHub repository.',
+      )
+      return undefined
+    }
+    const pilot = createContributorAnalysis({
+      repository: repository.github,
+      storage: openContributorAnalysisStore(join(dirname(config.storage.path), 'contributor-analysis.sqlite')),
+      source: createPublicContributorSource({ repository: repository.github, fetch: globalThis.fetch }),
+      analyze: createContributorAnalysisModel(classification),
+      mayRun: () =>
+        store.getAgentControl()._tag === 'Running' &&
+        restartAllowsTaskClaims(store.getRestartRequest()) &&
+        !store.isRepositoryPaused(repository.github),
+      eligible: (candidate) =>
+        (candidate.kind === 'issue'
+          ? repository.issueWork
+          : repository.pullRequestReview && store.getSelectionMode() === 'auto') &&
+        !repository.writablePullRequestAuthors.some(
+          (login) => login.toLowerCase() === candidate.account.login.toLowerCase(),
+        ) &&
+        !store.isItemDismissed(repository.github, candidate.kind, candidate.number),
+      now,
+    })
+    const poller = createPoller({
+      intervalMilliseconds: 10 * 60_000,
+      timeoutMilliseconds: 60_000,
+      poll: pilot.poll,
+      onError: (error) => options.logger.error('Contributor analysis', error),
+    })
+    return { pilot, poller }
+  })()
   const reportCheckRun = createReviewCheckRunReport(store, now)
   const findingThreads: ReviewFindingThreadMirror = {
     source: workerGithub,
@@ -2448,10 +2498,26 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     return { ...current, agentStart: resolveAgentStartState(current) }
   }
   const installedRepositoryNames = installedRepositories.map((repository) => repository.github).sort()
+  // Webhooks and global contributor trust toggles refresh only affected repositories.
+  // Timers still recover missed deliveries. Global maintenance and Routine reads keep their own timer.
+  const reconcileHint = createReconcileHint({
+    onError: (error) => options.logger.error(error),
+    run: async (repositories) => {
+      await Promise.all(repositories.map((repository) => repositoryPollers.get(repository)?.runNow()))
+    },
+  })
   const app = createAgentApp({
     ...(options.configPath === undefined ? {} : { configuration: createConfigurationEditor(options.configPath) }),
     installedRepositories: () => installedRepositoryNames,
     handoffs,
+    ...(contributorPilot === undefined ? {} : { contributorAnalysis: contributorPilot.pilot }),
+    wakeRepositories: (repositories) => {
+      repositories.forEach((repository) => {
+        const name = repository.toLowerCase()
+        if (repositoryPollers.has(name)) reconcileHint.hint(name)
+      })
+    },
+    logAgentControlRequest: (action, source) => options.logger.info(`Agent control: ${action} requested by ${source}.`),
     paybackPricing: config.payback,
     ...(config.mutationsEnabled && config.triggers.includes('github')
       ? { registerCompletion: store.registerCompletion }
@@ -2573,6 +2639,9 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       setSelectionMode: store.setSelectionMode,
       dismissItem: store.dismissItem,
       restoreItem: store.restoreItem,
+      listTrustedContributors: store.listTrustedContributors,
+      setTrustedContributor: store.setTrustedContributor,
+      removeTrustedContributor: store.removeTrustedContributor,
     },
     allowedOrigin: config.server.allowedOrigin,
     listenOrigin: `http://${config.server.host.includes(':') ? `[${config.server.host}]` : config.server.host}:${config.server.port}`,
@@ -2637,14 +2706,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         })
   updateScheduler?.start()
   capacity.start()
-  // Webhooks refresh only their repository. Timers still recover missed deliveries.
-  // Global maintenance and Routine reads keep their own timer.
-  const reconcileHint = createReconcileHint({
-    onError: (error) => options.logger.error(error),
-    run: async (repositories) => {
-      await Promise.all(repositories.map((repository) => repositoryPollers.get(repository)?.runNow()))
-    },
-  })
   const webhookServer =
     config.webhook._tag === 'Disabled' || options.webhookSecret === undefined
       ? null
@@ -2832,6 +2893,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   if (answers('github') || answers('routine')) poller.start()
   if (answers('github')) {
     externalPoller.start()
+    contributorPilot?.poller.start()
     repositoryPollers.forEach((repositoryPoller) => repositoryPoller.start())
   }
   worktreeSweeper.start()
@@ -2868,6 +2930,9 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         stages.run('delivery polls', () => reconcileHint.stop()),
         stages.run('maintenance polls', () => poller.stop()),
         stages.run('external watch poll', () => externalPoller.stop()),
+        ...(contributorPilot === undefined
+          ? []
+          : [stages.run('Contributor analysis poll', () => contributorPilot.poller.stop())]),
         ...[...repositoryPollers].map(([repository, repositoryPoller]) =>
           stages.run(`${repository} poll`, () => repositoryPoller.stop()),
         ),
@@ -2892,6 +2957,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         ...(webhookServer === null ? [] : [stages.run('webhook listener', () => webhookServer.close())]),
       ])
       browserAuth?.close()
+      contributorPilot?.pilot.close()
       requestCounts.stop()
       await stages.run('Journal', () => store.close())
     },

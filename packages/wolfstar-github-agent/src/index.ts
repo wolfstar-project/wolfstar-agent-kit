@@ -156,6 +156,8 @@ export { createPassIncidentRecorder, replaceServiceIncidents, startAgentService 
 export { openJournalStore } from './store.ts'
 export { createTaskScheduler, runClaimedTask } from './task-scheduler.ts'
 export type { ClaimedTaskResult } from './task-scheduler.ts'
+export { parseTrustedContributorChange, parseTrustedContributorLogin } from './trusted-contributors.ts'
+export type { TrustedContributor, TrustedContributorChange } from './trusted-contributors.ts'
 export type * from './types.ts'
 export { createWebhookControls } from './webhook-controls.ts'
 export {

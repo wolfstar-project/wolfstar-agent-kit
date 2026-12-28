@@ -13,6 +13,7 @@ import type { RepairRecoveryCandidate } from './repair-recovery.ts'
 import type { PriorAutomatedReview } from './review-comment.ts'
 import type { RoutineName } from './routines/index.ts'
 import type { CompletionTask } from './take-ownership-store.ts'
+import type { TrustedContributor } from './trusted-contributors.ts'
 
 export type RepositoryOwnership = 'owned' | 'maintained' | 'external'
 export type AgentSessionsCodexMode = 'restricted' | 'full_access'
@@ -221,6 +222,8 @@ export interface AgentConfig {
   webhook: WebhookConfig
   /** The Jev classification service, reached through Cloudflare. Off unless the configuration turns it on. */
   classification: ClassificationConfig
+  /** One owned public repository may opt in to private contributor analysis. */
+  contributorAnalysisRepository?: string
   storage: {
     path: string
   }
@@ -1612,25 +1615,36 @@ export type OpencodeAgentModel =
   | 'opencode/mimo-v2.5-free'
   | 'opencode/nemotron-3-ultra-free'
   | 'opencode/nemotron-3.5-lightning-free'
+  | 'opencode-go/beam-free'
+  | 'opencode-go/claude-haiku-5-5'
   | 'opencode-go/deepseek-v4-flash'
   | 'opencode-go/deepseek-v4-pro'
+  | 'opencode-go/deepseek-v4.1-flash'
+  | 'opencode-go/gemini-4-argon'
   | 'opencode-go/glm-5.1'
   | 'opencode-go/glm-5.2'
   | 'opencode-go/glm-5.3'
   | 'opencode-go/glm-5.3-flash'
   | 'opencode-go/gpt-5.6-luna'
+  | 'opencode-go/gpt-6-luna'
   | 'opencode-go/grok-4.5'
+  | 'opencode-go/hungerg-free'
   | 'opencode-go/hy3'
+  | 'opencode-go/hy4-flash-free'
   | 'opencode-go/kimi-k2.6'
   | 'opencode-go/kimi-k2.7-code'
   | 'opencode-go/kimi-k3'
+  | 'opencode-go/kimi-k3.1-pro'
   | 'opencode-go/mimo-v2.5'
   | 'opencode-go/mimo-v2.5-pro'
+  | 'opencode-go/mimo-v2.6-flash'
   | 'opencode-go/minimax-m2.7'
   | 'opencode-go/minimax-m3'
+  | 'opencode-go/muse-spark-1.3-contributor'
   | 'opencode-go/qwen3.6-plus'
   | 'opencode-go/qwen3.7-max'
   | 'opencode-go/qwen3.7-plus'
+  | 'opencode-go/qwen3.8-flash'
   | WorkersAiAgentModel
 /** Cloudflare Workers AI models opencode runs through its `cloudflare-workers-ai` provider. */
 export type WorkersAiAgentModel =
@@ -1935,6 +1949,8 @@ export interface DashboardSnapshot {
   routineRuns: DashboardRoutineRun[]
   /** Open Batches first, then the most recent finished ones. */
   batches: Batch[]
+  /** Outside contributors trusted for Review and Issue triage across repositories. */
+  trustedContributors?: TrustedContributor[]
 }
 
 export type StoredAgentControl = { _tag: 'Running' } | { _tag: 'Paused'; pausedAt: string }

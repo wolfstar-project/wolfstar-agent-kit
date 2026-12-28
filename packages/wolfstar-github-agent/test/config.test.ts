@@ -50,6 +50,20 @@ repositories:
 `
 
 describe('configuration boundary', () => {
+  it('configures one optional contributor analysis repository', () => {
+    const enabled = parseConfigText(`${configText}
+contributor_analysis_repository: harlan-zw/brundlefly
+`)
+    expect(enabled._tag === 'Ok' && enabled.value.contributorAnalysisRepository).toBe('harlan-zw/brundlefly')
+    const multiple = parseConfigText(
+      `${configText}
+contributor_analysis_repository: [harlan-zw/brundlefly, wolfstar-project/example]
+`,
+    )
+    expect(multiple._tag === 'Err' && multiple.error.map((issue) => issue.path)).toContain(
+      '$.contributor_analysis_repository',
+    )
+  })
   it('requires private Agent sessions and public Passkey-only login before enabling public terminals', () => {
     const configured = configText.replace(
       'server:',

@@ -79,17 +79,27 @@ describe('agent selection parsing', () => {
     })
   })
 
-  it('accepts GLM 5.3 Flash from OpenCode Go', () => {
+  it('accepts GLM 5.3 Flash and Beam Free from OpenCode Go', () => {
     const parsed = parseAgentSelection({
       _tag: 'Pinned',
       provider: 'opencode',
       model: 'opencode-go/glm-5.3-flash',
       reasoningEffort: 'high',
     })
+    const beam = parseAgentSelection({
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: 'opencode-go/beam-free',
+      reasoningEffort: 'high',
+    })
 
     expect(parsed).toEqual({
       _tag: 'Ok',
       value: { _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/glm-5.3-flash', reasoningEffort: 'high' },
+    })
+    expect(beam).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/beam-free', reasoningEffort: 'high' },
     })
   })
 

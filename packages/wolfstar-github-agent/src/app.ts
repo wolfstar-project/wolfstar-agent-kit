@@ -1,6 +1,7 @@
 import type { AgentActivityLog } from './agent-activity.ts'
 import type { BrowserAuth } from './browser-auth.ts'
 import type { ConfigurationEditor } from './config-editor.ts'
+import type { createContributorAnalysis } from './contributor-analysis.ts'
 import type { DesktopBroker } from './desktop-broker.ts'
 import type { EmergencyProxy } from './emergency-isolation.ts'
 import type { AgentHost, AgentSlotLimits, HostAgentPool, HostCapacity } from './host-capacity.ts'
@@ -23,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { assertBodySize, createError, createEventStream, H3, setResponseStatus } from 'h3'
 import { parseAgentFeedback } from './agent-feedback.ts'
 import { parseAgentSelection } from './agent-profile.ts'
+import { parseContributorTrustChange } from './contributor-analysis.ts'
 import {
   parseDesktopEvents,
   parseDesktopFailure,
@@ -41,12 +43,14 @@ import { parseHandoffQuery, parsePostHandoff } from './repository-handoff-types.
 import { registerSessionRoutes } from './session-routes.ts'
 import { parseStatsRange } from './stats.ts'
 import { parseTimelineWindow, timelineWindowMessage } from './timeline.ts'
+import { parseTrustedContributorChange } from './trusted-contributors.ts'
 
 export interface AgentAppOptions {
   configuration?: ConfigurationEditor
   /** The repositories the GitHub App can see, for the Settings repository pickers. */
   installedRepositories?: () => string[]
   emergencyIsolation?: EmergencyProxy
+  contributorAnalysis?: Pick<ReturnType<typeof createContributorAnalysis>, 'change' | 'status'>
   pullRequestDiff?: ReturnType<typeof createPullRequestDiffSource>
   repairRecovery?: (request: RepairRecoveryRequest) => Promise<Result<RepairRecoveryResponse, string>>
   registerCompletion?: JournalStore['registerCompletion']
@@ -70,6 +74,12 @@ export interface AgentAppOptions {
   resumeAgents?: (
     at: string,
   ) => ReturnType<JournalStore['resumeAgents']> | Promise<ReturnType<JournalStore['resumeAgents']>>
+  logAgentControlRequest?: (
+    action: 'pause' | 'resume',
+    source: 'dashboard' | 'tray' | 'cli' | 'helper' | 'unknown',
+  ) => void
+  /** Wakes repository pollers after a global policy change affects open items. */
+  wakeRepositories?: (repositories: readonly string[]) => void
   /** Dated rates and an hourly value for Payback. Absent leaves every cost unpriced. */
   paybackPricing?: PaybackPricing
   store: Pick<
@@ -110,6 +120,9 @@ export interface AgentAppOptions {
     | 'setRepositoryWritesEnabled'
     | 'stopReviewForHead'
     | 'resolveIncident'
+    | 'listTrustedContributors'
+    | 'setTrustedContributor'
+    | 'removeTrustedContributor'
   >
   allowedOrigin: string
   /**
@@ -846,11 +859,35 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     return write(request.host, request.slots)
   })
 
-  app.post('/api/agents/pause', () => (options.pauseAgents ?? options.store.pauseAgents)(options.now().toISOString()))
-
-  app.post('/api/agents/resume', () =>
-    (options.resumeAgents ?? options.store.resumeAgents)(options.now().toISOString()),
-  )
+  for (const action of ['pause', 'resume'] as const) {
+    app.post(`/api/agents/${action}`, async (event) => {
+      const at = options.now().toISOString()
+      assertBodySize(event, 1024)
+      const body = await event.req.text()
+      let value: unknown
+      try {
+        value = JSON.parse(body)
+      } catch {
+        // Resume still accepts an empty body from older clients.
+      }
+      const input =
+        value !== null && typeof value === 'object'
+          ? (value as { source?: unknown; confirmGlobal?: unknown })
+          : undefined
+      if (action === 'pause' && input?.confirmGlobal !== true)
+        throw createError({ status: 400, message: 'Use the current CLI, dashboard or tray to confirm global Pause.' })
+      const source = input?.source
+      options.logAgentControlRequest?.(
+        action,
+        source === 'dashboard' || source === 'tray' || source === 'cli' || source === 'helper' ? source : 'unknown',
+      )
+      const control =
+        action === 'pause'
+          ? (options.pauseAgents ?? options.store.pauseAgents)
+          : (options.resumeAgents ?? options.store.resumeAgents)
+      return control(at)
+    })
+  }
 
   app.post('/api/service/restart', async (event) => {
     const body = (await event.req.json().catch(() => {
@@ -1147,6 +1184,64 @@ export function createAgentApp(options: AgentAppOptions): H3 {
         limit,
       }),
     }
+  })
+
+  app.get('/api/contributor-analysis', (event) => {
+    const pilot =
+      event.req.headers.get('x-wolfstar-agent-ingress') === 'public' ? undefined : options.contributorAnalysis
+    return pilot?.status() ?? { _tag: 'Off' }
+  })
+
+  app.post('/api/contributor-analysis/trust', async (event) => {
+    const pilot =
+      event.req.headers.get('x-wolfstar-agent-ingress') === 'public' ? undefined : options.contributorAnalysis
+    if (pilot === undefined)
+      throw createError({ status: 404, statusText: 'Not Found', message: 'Contributor analysis is unavailable.' })
+    assertBodySize(event, 1024)
+    const change = parseContributorTrustChange(
+      await event.req.json().catch(() => {
+        // Invalid JSON is handled by the same 400 response as an invalid trust request.
+        return undefined
+      }),
+    )
+    if (change === undefined)
+      throw createError({
+        status: 400,
+        statusText: 'Bad Request',
+        message: 'Set a valid GitHub account for contributor trust.',
+      })
+    const signal = AbortSignal.any([
+      event.req.signal,
+      AbortSignal.timeout(15_000),
+      ...(options.shutdownSignal ? [options.shutdownSignal] : []),
+    ])
+    const result = await pilot.change(change, signal)
+    if (result._tag === 'Err') throw createError({ status: 409, statusText: 'Conflict', message: result.error })
+    return pilot.status()
+  })
+
+  app.get('/api/trusted-contributors', () => ({
+    contributors: options.store.listTrustedContributors(),
+  }))
+
+  app.post('/api/trusted-contributors', async (event) => {
+    assertBodySize(event, 1024)
+    const change = parseTrustedContributorChange(
+      await event.req.json().catch(() => {
+        // Invalid JSON is handled by the same 400 response as an invalid trust change.
+        return undefined
+      }),
+    )
+    if (change === undefined)
+      throw createError({ status: 400, statusText: 'Bad Request', message: 'Set a valid non-bot GitHub login.' })
+    const at = options.now().toISOString()
+    const result =
+      change.action === 'set'
+        ? options.store.setTrustedContributor(change.login, change.enabled, at)
+        : options.store.removeTrustedContributor(change.login, at)
+    if (change.action === 'set' && change.enabled && result.affectedRepositories.length > 0)
+      options.wakeRepositories?.(result.affectedRepositories)
+    return { contributors: result.contributors }
   })
 
   app.post('/api/approvals', async (event) => {

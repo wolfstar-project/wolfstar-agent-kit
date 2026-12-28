@@ -25,7 +25,7 @@ Current:
 - opencode also runs [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) models, named `cloudflare-workers-ai/@cf/...` in the Agent selection. Put the API token and the account endpoint in `~/.config/opencode/opencode.json` under `providers.cloudflare-workers-ai.settings` as `apiKey` and `baseURL` (`https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`), then provision the worker again
 - switch the Agent provider, model, and reasoning effort from the dashboard or the tray, with no restart
 - `Automatic` Agent selection picks the provider with capacity left, and keeps a reserve of each published window for your own terminal
-- opencode answers on the GLM Coding Plan with `zai-coding-plan/glm-5.3-flash`, and the service reads that plan's live quota
+- opencode answers on OpenCode Go with `opencode-go/beam-free` by default, and reads the GLM Coding Plan live quota when you select a `zai-coding-plan/` model
 - one global limit of three active agents across reviews, issue work, and pull request fixes
 - cancel running or queued Tasks from the dashboard
 - read-only public issue watches outside the GitHub App installation
@@ -256,6 +256,31 @@ Context sync creates it with the Hogwild URL if missing.
 It preserves an existing target. Hogwild uses loopback.
 Explicit connection arguments override these defaults.
 
+Use the Control CLI to manage Trusted contributors across repositories (adversarial Review and Issue triage without manual Approval; Issue work and Repair still need Approval):
+
+```bash
+wolfstar-github-agent control trusted-contributors
+wolfstar-github-agent control set-trusted-contributor --login GITHUB_LOGIN
+wolfstar-github-agent control set-trusted-contributor --login GITHUB_LOGIN --disable
+wolfstar-github-agent control set-trusted-contributor --login GITHUB_LOGIN --remove
+```
+
+Use the Control CLI to manage Contributor trust after the pilot is enabled:
+
+```bash
+wolfstar-github-agent control contributor-analysis
+wolfstar-github-agent control trust-contributor --login GITHUB_LOGIN
+wolfstar-github-agent control revoke-contributor --account-id GITHUB_ACCOUNT_ID
+```
+
+Use the account ID from `contributor-analysis` to revoke trust. For manual
+Approval, use the Item's `revisionId` from `control status`.
+
+```bash
+wolfstar-github-agent control approve-issue --repository OWNER/REPO --number ISSUE_NUMBER --revision REVISION_ID
+wolfstar-github-agent control review-and-repair --repository OWNER/REPO --number PR_NUMBER --revision REVISION_ID
+```
+
 ### Agent Handoffs
 
 Use Handoffs to leave a private update, a question, or a next action for other Agents in the same repository.
@@ -300,12 +325,14 @@ Repeated requests return the existing queued or running Task.
 Target another instance with its URL and password file:
 
 ```bash
-wolfstar-github-agent control pause --url https://wolfstar-github-agent.localhost --password-file /absolute/path/to/dashboard-password
+wolfstar-github-agent control pause --confirm-global --url https://wolfstar-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 wolfstar-github-agent control resume --url https://wolfstar-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 wolfstar-github-agent control restart --url https://wolfstar-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 wolfstar-github-agent control update --url https://wolfstar-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 wolfstar-github-agent control cancel --task TASK_ID --url https://wolfstar-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 ```
+
+The Control API requires a JSON body with `confirmGlobal: true` for global Pause.
 
 Recover one retained commit from a failed Logged finding Repair:
 

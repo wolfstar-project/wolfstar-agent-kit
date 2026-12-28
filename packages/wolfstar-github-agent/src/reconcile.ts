@@ -183,9 +183,10 @@ export async function reconcileRepository(
         // decision could land and asking would re-pay the classification and
         // re-settle the comment on every poll. The manual Review label is the
         // exception: it carries its own override decision.
-        const trustedAuthor = repository.writablePullRequestAuthors.some(
-          (author) => author.toLowerCase() === subject.author.toLowerCase(),
-        )
+        const trustedAuthor =
+          repository.writablePullRequestAuthors.some(
+            (author) => author.toLowerCase() === subject.author.toLowerCase(),
+          ) || dependencies.store.isTrustedContributor(subject.author)
         const approvalRequired = dependencies.store.getSelectionMode() === 'manual' || !trustedAuthor
         if (approvalRequired && !subject.approvalLabels.includes('review')) return null
         return dependencies.pullRequestTriage?.verdict(repository, subject, triageSignal)

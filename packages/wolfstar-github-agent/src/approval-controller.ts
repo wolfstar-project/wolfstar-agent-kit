@@ -39,7 +39,8 @@ export interface ApprovalControllerOptions {
     | 'hasPullRequestApproval'
     | 'isIssueApprovalPending'
     | 'recordApprovalPromptComment'
-  >
+  > &
+    Partial<Pick<JournalStore, 'isTrustedContributor'>>
 }
 
 /**
@@ -114,7 +115,8 @@ export function createApprovalController(options: ApprovalControllerOptions): Ap
 
       const pullRequest: GitHubPullRequestItem = subject
       const manualSelection = options.store.getSelectionMode() === 'manual'
-      if (!repository.enabled || !repository.pullRequestReview || (trustedAuthor && !manualSelection))
+      const reviewTrusted = trustedAuthor || options.store.isTrustedContributor?.(subject.author) === true
+      if (!repository.enabled || !repository.pullRequestReview || (reviewTrusted && !manualSelection))
         return ok(undefined)
       const checkbox = options.checkboxApprovals?.getReviewApprovalLabelIntent(repository.github, pullRequest.number)
       if (checkbox !== undefined && checkbox !== null && pullRequest.approvalLabels.includes('review')) {
@@ -149,7 +151,7 @@ export function createApprovalController(options: ApprovalControllerOptions): Ap
         //
         // A trusted author never needed the comment either, and the label is a
         // repository-wide write, so both wait until there is something to say.
-        if (manualSelection || trustedAuthor) return ok(undefined)
+        if (manualSelection || reviewTrusted) return ok(undefined)
         const available = await options.github.ensureApprovalLabel(repository, label, signal)
         if (available._tag === 'Err') return available
         // A verdict label answers for one head commit, and this prompt says no

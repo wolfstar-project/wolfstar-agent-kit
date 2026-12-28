@@ -11,7 +11,7 @@ Write the community-facing post for a release, a stage change, a feature drop, a
 
 The maintainer chats in Italian. The announcement itself is written in English unless he says otherwise.
 
-For a full changelog or an upgrade guide, use [release-notes](../release-notes/SKILL.md). This Skill writes the short post that points at it.
+For a full changelog or an upgrade guide, use the installed `release-notes` Skill. This Skill writes the short post that points at it.
 
 ## Surfaces
 
@@ -79,7 +79,7 @@ Check each line against the dashboard answer and the Known issues before it stay
 
 ## 4. Finish
 
-Run the prose through [humanize-writing](../humanize-writing/SKILL.md) before it goes out.
+Run the prose through the installed `humanize-writing` Skill before it goes out.
 
 Close with a short summary:
 

@@ -68,6 +68,9 @@ const agentControls = {
   setSelectionMode: (mode: SelectionMode) => mode,
   dismissItem: () => ({ _tag: 'Dismissed' as const }),
   restoreItem: () => ({ _tag: 'Restored' as const }),
+  listTrustedContributors: () => [],
+  setTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
+  removeTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
   recordAgentFeedback: () => ({ _tag: 'Rejected' as const, reason: { _tag: 'ReviewRunNotFound' as const } }),
   listWorkflowEvents: () => [],
   listAgentTurns: () => [],
@@ -87,16 +90,15 @@ function createApp(
   repairRecovery?: AgentAppOptions['repairRecovery'],
   root = dashboardRoot,
   overrides: Partial<AgentAppOptions['store']> = {},
-  pullRequestDiff?: AgentAppOptions['pullRequestDiff'],
-  configuration?: AgentAppOptions['configuration'],
-  installedRepositories?: AgentAppOptions['installedRepositories'],
+  appOptions: Pick<
+    AgentAppOptions,
+    'pullRequestDiff' | 'contributorAnalysis' | 'wakeRepositories' | 'configuration' | 'installedRepositories'
+  > = {},
 ) {
   return createAgentApp({
-    ...(installedRepositories === undefined ? {} : { installedRepositories }),
-    ...(configuration === undefined ? {} : { configuration }),
     ...(desktop === undefined ? {} : { desktop }),
     ...(repairRecovery === undefined ? {} : { repairRecovery }),
-    ...(pullRequestDiff === undefined ? {} : { pullRequestDiff }),
+    ...appOptions,
     allowedOrigin,
     dashboardPassword,
     dashboardRoot: root,
@@ -127,7 +129,7 @@ describe('dashboard HTTP app', () => {
     const view = { path: '/private/config.yml', revision: 'revision', values: { mutations_enabled: false } }
     const read = vi.fn(async () => ({ _tag: 'Ok' as const, value: view }))
     const save = vi.fn(async (_input: unknown) => ({ _tag: 'Ok' as const, value: view }))
-    const app = createApp(undefined, undefined, undefined, dashboardRoot, {}, undefined, { read, save })
+    const app = createApp(undefined, undefined, undefined, dashboardRoot, {}, { configuration: { read, save } })
     const url = `${allowedOrigin}/api/configuration`
     expect((await app.request(url, { headers: { host: allowedHost } })).status).toBe(401)
     const headers = { host: allowedHost, authorization }
@@ -145,9 +147,16 @@ describe('dashboard HTTP app', () => {
     expect(save).toHaveBeenCalledWith(view)
   })
   it('lists the repositories the GitHub App sees for private access only', async () => {
-    const app = createApp(undefined, undefined, undefined, dashboardRoot, {}, undefined, undefined, () => [
-      'wolfstar-project/plugins',
-    ])
+    const app = createApp(
+      undefined,
+      undefined,
+      undefined,
+      dashboardRoot,
+      {},
+      {
+        installedRepositories: () => ['wolfstar-project/plugins'],
+      },
+    )
     const url = `${allowedOrigin}/api/installed-repositories`
     const headers = { host: allowedHost, authorization }
     expect((await app.request(url, { headers: { host: allowedHost } })).status).toBe(401)
@@ -160,7 +169,7 @@ describe('dashboard HTTP app', () => {
       error: { _tag: 'Invalid' as const, issues: [{ path: '$.server.port', message: 'Invalid port.' }] },
     })
     const save = async () => ({ _tag: 'Err' as const, error: { _tag: 'Conflict' as const } })
-    const app = createApp(undefined, undefined, undefined, dashboardRoot, {}, undefined, { read, save })
+    const app = createApp(undefined, undefined, undefined, dashboardRoot, {}, { configuration: { read, save } })
     const headers = { host: allowedHost, authorization, origin: allowedOrigin }
     const response = await app.request(`${allowedOrigin}/api/configuration`, { headers })
     expect(response.status).toBe(422)
@@ -170,6 +179,122 @@ describe('dashboard HTTP app', () => {
     const conflict = await app.request(`${allowedOrigin}/api/configuration`, { method: 'POST', headers, body: '{}' })
     expect(conflict.status).toBe(409)
   })
+  it('accepts contributor trust only through the private authenticated dashboard', async () => {
+    const approveIssue = vi.fn<AgentAppOptions['store']['approveIssue']>()
+    const approvePullRequest = vi.fn<AgentAppOptions['store']['approvePullRequest']>()
+    const change = vi.fn(async () => ({ _tag: 'Ok' as const, value: undefined }))
+    const status = () => ({
+      _tag: 'Enabled' as const,
+      repository: 'harlan-zw/brundlefly',
+      grants: [],
+      runs: [],
+      error: null,
+    })
+    const app = createApp(
+      undefined,
+      undefined,
+      undefined,
+      dashboardRoot,
+      { approveIssue, approvePullRequest },
+      { contributorAnalysis: { change, status } },
+    )
+    const url = `${allowedOrigin}/api/contributor-analysis`
+    const headers = { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' }
+    const body = JSON.stringify({ action: 'grant', login: 'octocat' })
+
+    expect(
+      (await app.request(`${url}/trust`, { method: 'POST', body, headers: { ...headers, authorization: '' } })).status,
+    ).toBe(401)
+    expect(
+      (
+        await app.request(`${url}/trust`, {
+          method: 'POST',
+          body,
+          headers: { ...headers, origin: 'https://elsewhere.example' },
+        })
+      ).status,
+    ).toBe(403)
+    const publicHeaders = { ...headers, 'x-wolfstar-agent-ingress': 'public' }
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers: publicHeaders })).status).toBe(404)
+    expect(await (await app.request(url, { headers: publicHeaders })).json()).toEqual({ _tag: 'Off' })
+
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers })).status).toBe(200)
+    expect(change).toHaveBeenCalledExactlyOnceWith({ action: 'grant', login: 'octocat' }, expect.any(AbortSignal))
+    expect(approveIssue).not.toHaveBeenCalled()
+    expect(approvePullRequest).not.toHaveBeenCalled()
+  })
+
+  it('toggles across-repository trusted contributors and wakes affected repositories', async () => {
+    const contributors = [{ login: 'tberk', enabled: true, updatedAt: '2026-08-12T00:00:00.000Z' }]
+    const setTrustedContributor = vi.fn(() => ({
+      contributors,
+      affectedRepositories: ['harlan-zw/nuxt-seo-utils', 'nuxt/scripts'],
+    }))
+    const removeTrustedContributor = vi.fn(() => ({ contributors: [], affectedRepositories: [] }))
+    const wakeRepositories = vi.fn()
+    const app = createApp(
+      undefined,
+      undefined,
+      undefined,
+      dashboardRoot,
+      {
+        listTrustedContributors: () => contributors,
+        setTrustedContributor,
+        removeTrustedContributor,
+      },
+      { wakeRepositories },
+    )
+    const url = `${allowedOrigin}/api/trusted-contributors`
+    const headers = { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' }
+
+    expect(
+      (
+        await app.request(url, {
+          method: 'POST',
+          body: JSON.stringify({ action: 'set', login: 'tberk', enabled: true }),
+          headers: { ...headers, authorization: '' },
+        })
+      ).status,
+    ).toBe(401)
+    expect(
+      (
+        await app.request(url, {
+          method: 'POST',
+          body: JSON.stringify({ action: 'set', login: 'tberk', enabled: true }),
+          headers: { ...headers, origin: 'https://elsewhere.example' },
+        })
+      ).status,
+    ).toBe(403)
+    expect(
+      (
+        await app.request(url, {
+          method: 'POST',
+          body: JSON.stringify({ action: 'set', login: 'dependabot[bot]', enabled: true }),
+          headers,
+        })
+      ).status,
+    ).toBe(400)
+
+    const setResponse = await app.request(url, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'set', login: '@tberk', enabled: true }),
+      headers,
+    })
+    expect(setResponse.status).toBe(200)
+    expect(await setResponse.json()).toEqual({ contributors })
+    expect(setTrustedContributor).toHaveBeenCalledExactlyOnceWith('tberk', true, now().toISOString())
+    expect(wakeRepositories).toHaveBeenCalledExactlyOnceWith(['harlan-zw/nuxt-seo-utils', 'nuxt/scripts'])
+
+    const removeResponse = await app.request(url, {
+      method: 'POST',
+      body: JSON.stringify({ action: 'remove', login: 'tberk' }),
+      headers,
+    })
+    expect(removeResponse.status).toBe(200)
+    expect(removeTrustedContributor).toHaveBeenCalledExactlyOnceWith('tberk', now().toISOString())
+    expect(wakeRepositories).toHaveBeenCalledTimes(1)
+  })
+
   it('serves only tracked exact Revision diffs and refuses public ingress', async () => {
     const base = 'a'.repeat(40)
     const head = 'b'.repeat(40)
@@ -186,7 +311,7 @@ describe('dashboard HTTP app', () => {
         },
       ],
     })
-    const app = createApp(snapshot, undefined, undefined, dashboardRoot, {}, { list, file })
+    const app = createApp(snapshot, undefined, undefined, dashboardRoot, {}, { pullRequestDiff: { list, file } })
     const url = `${allowedOrigin}/api/items/pull-request-diff?repository=wolfstar-project/example&number=24&base=${base}&head=${head}`
     const headers = { authorization, host: allowedHost }
     const response = await app.request(url, { headers })
@@ -807,11 +932,13 @@ describe('dashboard HTTP app', () => {
 
   it('pauses and resumes new agent work', async () => {
     const controls: unknown[] = []
+    const logAgentControlRequest = vi.fn()
     const app = createAgentApp({
       allowedOrigin,
       dashboardPassword,
       dashboardRoot,
       now,
+      logAgentControlRequest,
       store: {
         ...agentControls,
         approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
@@ -832,14 +959,29 @@ describe('dashboard HTTP app', () => {
     })
     const headers = { authorization, host: allowedHost, origin: allowedOrigin }
 
-    const paused = await app.request(`http://${allowedHost}/api/agents/pause`, { method: 'POST', headers })
+    const unconfirmed = await app.request(`http://${allowedHost}/api/agents/pause`, { method: 'POST', headers })
+    const paused = await app.request(`http://${allowedHost}/api/agents/pause`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'tray', confirmGlobal: true }),
+    })
     const resumed = await app.request(`http://${allowedHost}/api/agents/resume`, { method: 'POST', headers })
+    const refused = await app.request(`http://${allowedHost}/api/agents/pause`, {
+      method: 'POST',
+      headers: { ...headers, origin: 'http://evil.local' },
+    })
 
+    expect(unconfirmed.status).toBe(400)
     expect(await paused.json()).toEqual({ _tag: 'Paused', pausedAt: now().toISOString() })
     expect(await resumed.json()).toEqual({ _tag: 'Running' })
     expect(controls).toEqual([
       { _tag: 'Pause', at: now().toISOString() },
       { _tag: 'Resume', at: now().toISOString() },
+    ])
+    expect(refused.status).toBe(403)
+    expect(logAgentControlRequest.mock.calls).toEqual([
+      ['pause', 'tray'],
+      ['resume', 'unknown'],
     ])
   })
 
@@ -1256,7 +1398,8 @@ describe('dashboard HTTP app', () => {
     })
     const response = await app.request(`${listenOrigin}/api/agents/pause`, {
       method: 'POST',
-      headers: { authorization, host: '127.0.0.1:3210', origin: listenOrigin },
+      headers: { authorization, host: '127.0.0.1:3210', origin: listenOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'cli', confirmGlobal: true }),
     })
 
     expect(response.status).toBe(200)

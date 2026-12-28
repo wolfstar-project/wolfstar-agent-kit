@@ -43,7 +43,10 @@ watch([provider, open], ([, value]) => {
     ) &&
     snapshot.value.agentModelCapacities?.opencodeGo._tag === 'Unpublished'
   )
-    model.value = models.value.find((value) => value === 'opencode-go/glm-5.3-flash') ?? model.value
+    model.value =
+      models.value.find((value) => value === 'opencode-go/beam-free') ??
+      models.value.find((value) => value === 'opencode-go/glm-5.3-flash') ??
+      model.value
   reasoningEffort.value = provider.value === 'codex' ? 'medium' : 'high'
   error.value = undefined
 })

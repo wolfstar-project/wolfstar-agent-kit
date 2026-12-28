@@ -16,7 +16,7 @@ The WolfStar site is a Nuxt 4 and Vue 3 app in `wolfstar-project/wolfstar.rocks`
 1. Reuse the research and the three buckets from the Skill: shipped, coming soon, removed or breaking.
 2. Write a plain title, a one-sentence meta description, and an opening paragraph that says what is live and who it affects. Then add the sections from the content structure in the Skill.
 3. Put in a screenshot only when the maintainer supplies one. Never invent an image, a quote, or a date.
-4. Run the prose through [humanize-writing](../../humanize-writing/SKILL.md). Check user-visible strings against [copywriting](../../copywriting/SKILL.md) and the repository's `COPY.md`, and terms against its `GLOSSARY.md`.
+4. Run the prose through the installed `humanize-writing` Skill. Check user-visible strings against the installed `copywriting` Skill and the repository's `COPY.md`, and terms against its `GLOSSARY.md`.
 5. When a string goes through Tolgee, add the English key only and say that the other languages sync later. Never hand-edit a generated locale file.
 
 ## Deliver
