@@ -3,12 +3,8 @@
 # Delegates to the shared bin/check script
 source "$(dirname "$0")/check-config.sh" 2>/dev/null
 
-# Build skip flags from hooks.json
-export CHECK_SKIP=""
-is_hook_disabled "oxlint" 2>/dev/null && CHECK_SKIP+="oxlint,"
-is_hook_disabled "oxfmt" 2>/dev/null && CHECK_SKIP+="oxfmt,"
-is_hook_disabled "typecheck" 2>/dev/null && CHECK_SKIP+="typecheck,"
-is_hook_disabled "vitest" 2>/dev/null && CHECK_SKIP+="test,"
+CHECK_SKIP="$(check_skip_list 2>/dev/null)"
+export CHECK_SKIP
 
 if command -v check &>/dev/null; then
   exec check
