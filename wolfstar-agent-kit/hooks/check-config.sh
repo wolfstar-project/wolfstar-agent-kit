@@ -13,13 +13,3 @@ is_hook_disabled() {
   fi
   return 1
 }
-
-# Prints the CHECK_SKIP list for the tools hooks.json disables.
-check_skip_list() {
-  local skip=""
-  is_hook_disabled "oxlint" && skip+="oxlint,"
-  is_hook_disabled "oxfmt" && skip+="oxfmt,"
-  is_hook_disabled "typecheck" && skip+="typecheck,"
-  is_hook_disabled "vitest" && skip+="test,"
-  printf '%s' "$skip"
-}

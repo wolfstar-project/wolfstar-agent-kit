@@ -56,8 +56,8 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/pre-commit-push.sh",
-            "timeout": 600,
-            "statusMessage": "Running check"
+            "timeout": 10,
+            "statusMessage": "Adding the commit format"
           }
         ]
       }

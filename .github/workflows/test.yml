@@ -217,8 +217,8 @@ jobs:
       # its bash twin and must give the same answer.
       - name: PowerShell hooks
         run: pnpm test:powershell-hooks
-      - name: Commit gate hook
-        run: pnpm test:pre-commit-push
+      - name: Git pre-push hook
+        run: pnpm test:pre-push-hook
       - name: Antigravity hooks
         run: pnpm test:antigravity-hooks
 

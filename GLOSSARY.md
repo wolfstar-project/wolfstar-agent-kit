@@ -30,7 +30,7 @@ Where the two files disagree about a service word, the package glossary wins.
 | Agent instructions                         | `agent-context/CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `context.md`                | Claude Code, Codex, Antigravity, at session start | 1 tracked source, 3 installed copies                            | "Agent instructions" |
 | Root docs                                  | every repository root, `references/root-docs.md`                                 | every Agent, on demand                            | 1 set per repository                                            | "root docs"          |
 | Brief                                      | `docs/work/EXECUTE-<topic>.md`                                                   | every Agent, Wolfstar                             | 1 per open initiative                                           | "brief"              |
-| Check                                      | `bin/check`, `wolfstar-agent-kit/hooks/check.sh`                                 | `pre-commit-push.sh`, Wolfstar                    | 1 per commit or push                                            | "`check`"            |
+| Check                                      | `bin/check`, `wolfstar-agent-kit/hooks/check.sh`                                 | git `pre-push`, Wolfstar                          | 1 per commit or push                                            | "`check`"            |
 | Worktree                                   | `<parent>/<repo>.<branch-slug>`                                                  | `wt`, `scripts/worktree-sweep.sh`, `.ps1`         | 1 per task-owned branch                                         | "worktree"           |
 | Commit scope                               | the `type(scope):` subject prefix                                                | `agent-context/git-hooks/commit-msg`              | 1 per commit, retired spellings in `## Scopes`                  | "scope"              |
 | Service                                    | `packages/wolfstar-github-agent`, systemd `wolfstar-github-agent`                | Wolfstar, GitHub                                  | 1 Dashboard, 1 Control API                                      | "GitHub agent"       |
@@ -157,7 +157,7 @@ and prose about what every agent reads at session start.
 ### Check
 
 **Is:** `bin/check`, which runs lint, typecheck, and tests in parallel.
-**Use for:** the command name, the `pre-commit-push.sh` gate, prose about what must pass
+**Use for:** the command name, the git `pre-push` hook, prose about what must pass
 before a commit or a push.
 **Never:** CI, validation, verify, gate, preflight, quality check.
 **Casing:** `check` as the command, `Check` in prose.

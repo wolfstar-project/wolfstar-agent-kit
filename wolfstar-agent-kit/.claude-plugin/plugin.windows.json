@@ -56,7 +56,7 @@
           {
             "type": "command",
             "command": "pwsh -NoProfile -NonInteractive -File \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-commit-push.ps1\"",
-            "timeout": 600
+            "timeout": 120
           }
         ]
       }

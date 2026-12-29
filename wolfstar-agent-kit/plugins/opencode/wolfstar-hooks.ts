@@ -43,8 +43,8 @@ type HookRun = { _tag: 'Ok'; stdout: string } | { _tag: 'Err'; reason: string }
  * The hook chains this plugin runs, read from the plugin manifest.
  *
  * `command` holds the PreToolUse Bash chain, in manifest order.
- * `pre-commit-push.sh` denies when `check` fails. opencode has no place for its
- * commit format `additionalContext`, so that part is dropped.
+ * `pre-commit-push.sh` only prints `additionalContext`. opencode has no place
+ * to put that, so the output is dropped. It stays in the chain for parity.
  *
  * `file` holds the PostToolUse Write and Edit chain.
  *

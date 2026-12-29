@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Refuses a push when `check` fails. Tests are skipped here, CI runs them.
+#
+# Git runs this for every author and every provider, in the worktree being
+# pushed, after every earlier step of the shell command. So it needs no command
+# parsing. `check` reads the working tree, not only the pushed commits.
+set -uo pipefail
+
+# `check` runs the repository's own scripts, so only the trusted checkout roots.
+repository_root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+case "$repository_root" in
+  "$HOME"/pkg | "$HOME"/pkg/* | "$HOME"/sites | "$HOME"/sites/* | "$HOME"/codes/* | "$HOME"/orca/workspaces/*) ;;
+  *) exit 0 ;;
+esac
+
+# A push that only deletes refs sends no code. Git marks it with a zero local id.
+sends_code=false
+while read -r _ local_id _ _; do
+  [[ "$local_id" =~ ^0+$ ]] || sends_code=true
+done
+[ "$sends_code" = true ] || exit 0
+
+cd "$repository_root" || exit 0
+
+disabled() {
+  [ -f .claude/hooks.json ] &&
+    jq -e --arg name "$1" '.disabled // [] | index($name) != null' .claude/hooks.json >/dev/null 2>&1
+}
+disabled pre-push && exit 0
+
+skip='test,'
+disabled oxlint && skip+='oxlint,'
+disabled oxfmt && skip+='oxfmt,'
+disabled typecheck && skip+='typecheck,'
+
+check=$(command -v check || printf '%s' "$HOME/.local/bin/check")
+if [ ! -x "$check" ]; then
+  printf '`check` is not installed, so this push was not checked.\n' >&2
+  exit 0
+fi
+
+# Git exports GIT_DIR to hooks. Tools and tests that call git would follow it.
+unset $(git rev-parse --local-env-vars)
+
+if ! CHECK_SKIP="$skip" "$check" </dev/null >&2; then
+  printf '\nPush refused: `check` failed. Fix every failure, then push again.\n' >&2
+  exit 1
+fi
+exit 0
