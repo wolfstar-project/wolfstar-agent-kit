@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import process from 'node:process'
 import { afterEach, expect, it, vi } from 'vitest'
 
@@ -111,14 +111,26 @@ it('shows uncommitted paths without changing them during a dry run', () => {
   expect(git('status', '--porcelain')).toBe(before)
 })
 
-function releaseFixture(ghbotExit = 0) {
+// A PATH without the real ghbot, so a test never reaches GitHub.
+const pathWithoutGhbot = (process.env.PATH ?? '')
+  .split(delimiter)
+  .filter((dir) => !existsSync(join(dir, 'ghbot')))
+  .join(delimiter)
+
+function releaseFixture(ghbot: 'on-path' | 'function' | 'missing' = 'on-path') {
   const base = fixture()
   const remote = mkdtempSync(join(tmpdir(), 'release-remote-'))
   const bin = mkdtempSync(join(tmpdir(), 'release-bin-'))
   fixtures.push(remote, bin)
   execFileSync('git', ['init', '--quiet', '--bare', remote])
   const calls = join(bin, 'calls')
-  writeFileSync(join(bin, 'ghbot'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${calls}'\nexit ${ghbotExit}\n`, { mode: 0o755 })
+  const record = (exit: number) => `printf '%s\\n' "$@" > '${calls}'\n  return ${exit} 2>/dev/null || exit ${exit}`
+  const install = (exit: number) => {
+    if (ghbot === 'on-path') writeFileSync(join(bin, 'ghbot'), `#!/bin/sh\n${record(exit)}\n`, { mode: 0o755 })
+    // scripts/setup-ghbot.sh installs a shell function, not an executable.
+    if (ghbot === 'function') writeFileSync(join(bin, 'ghbot.sh'), `ghbot() {\n  ${record(exit)}\n}\n`)
+  }
+  install(0)
   base.git('branch', '-M', 'main')
   base.git('config', 'core.hooksPath', '/dev/null')
   base.git('remote', 'add', 'origin', remote)
@@ -129,11 +141,11 @@ function releaseFixture(ghbotExit = 0) {
     spawnSync(process.execPath, ['--experimental-strip-types', script, ...args], {
       cwd: base.cwd,
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      env: { ...process.env, PATH: `${bin}${delimiter}${pathWithoutGhbot}`, WOLFSTAR_GHBOT_HOME: bin },
     })
   const onRemote = (...args: string[]) =>
     execFileSync('git', ['--git-dir', remote, ...args], { encoding: 'utf8' }).trim()
-  return { ...base, release, onRemote, calls }
+  return { ...base, release, onRemote, calls, install }
 }
 
 it('pushes the release branch, opens a pull request, and leaves main alone', () => {
@@ -186,10 +198,37 @@ it('refuses to release with uncommitted files', () => {
   expect(existsSync(calls)).toBe(false)
 })
 
-it('fails when the pull request is not opened', () => {
-  const { git, release } = releaseFixture(1)
+it('resumes the same version after the pull request failed to open', () => {
+  const { git, release, onRemote, calls, install } = releaseFixture()
+  git('switch', '--quiet', '-c', 'chore/release')
+  install(1)
+  const failed = release('patch')
+  expect(failed.status).not.toBe(0)
+  expect(failed.stdout).not.toContain('Opened')
+  install(0)
+  const result = release('patch')
+  expect(result.status, result.stderr).toBe(0)
+  expect(onRemote('show', 'chore/release:wolfstar-agent-kit/.claude-plugin/plugin.json')).toBe('{"version":"1.0.1"}')
+  const call = readFileSync(calls, 'utf8')
+  expect(call).toContain('chore: release v1.0.1')
+  expect(call).toContain('feat: add release preview')
+})
+
+it('opens the pull request through the installed ghbot shell function', () => {
+  const { git, release, calls } = releaseFixture('function')
   git('switch', '--quiet', '-c', 'chore/release')
   const result = release('patch')
-  expect(result.status).not.toBe(0)
-  expect(result.stdout).not.toContain('Opened')
+  expect(result.status, result.stderr).toBe(0)
+  expect(readFileSync(calls, 'utf8')).toContain('chore: release v1.0.1')
+})
+
+it('changes nothing when ghbot is not installed', () => {
+  const { git, release } = releaseFixture('missing')
+  git('switch', '--quiet', '-c', 'chore/release')
+  const head = git('rev-parse', 'HEAD')
+  const result = release('patch')
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('setup-ghbot')
+  expect(git('rev-parse', 'HEAD')).toBe(head)
+  expect(git('status', '--porcelain')).toBe('')
 })

@@ -28,17 +28,25 @@ const manifestPaths = [
   '.claude-plugin/marketplace.json',
 ]
 const oldVersion = JSON.parse(readFileSync(pluginPath, 'utf-8')).version
-const newVersion = bumpVersion(oldVersion, bumpType)
 
 // A release is its squash-merged commit on main, so no tag marks it.
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trimEnd()
 const releaseSubject = /^chore: release (v\d+\.\d+\.\d+)(?: \(#\d+\))?$/
-const previous = git('log', '--format=%H%x09%s')
+// A release commit that main does not have yet is an earlier run that stopped. Finish that one.
+const branch = git('branch', '--show-current')
+const pending =
+  branch !== 'main' &&
+  releaseSubject.exec(git('log', '-1', '--format=%s'))?.[1] === `v${oldVersion}` &&
+  git('for-each-ref', 'refs/remotes/origin/main') !== '' &&
+  git('for-each-ref', '--contains', 'HEAD', 'refs/remotes/origin/main') === ''
+const newVersion = pending ? oldVersion : bumpVersion(oldVersion, bumpType)
+const head = pending ? 'HEAD~1' : 'HEAD'
+const previous = git('log', '--format=%H%x09%s', head)
   .split('\n')
   .map((line) => line.split('\t'))
   .map(([hash, subject]) => ({ hash, version: releaseSubject.exec(subject)?.[1] }))
   .find((commit) => commit.version)
-const range = previous ? `${previous.hash.slice(0, 8)}..HEAD` : 'HEAD'
+const range = previous ? `${previous.hash.slice(0, 8)}..${head}` : head
 const fields = git('log', '--reverse', '-z', '--format=%h%x00%s%x00%b', range, '--').split('\0')
 const groups = new Map<string, string[]>([
   ['breaking change', []],
@@ -81,39 +89,52 @@ function refuse(reason: string): never {
 }
 
 // main only changes through a pull request.
-const branch = git('branch', '--show-current')
 if (!branch || branch === 'main')
   refuse('Release from its own branch. Run `wt switch --create chore/release --base origin/main` first.')
 if (uncommitted) refuse(`Commit or remove these files first:\n${uncommitted}`)
 
-console.log(`\nBumping ${oldVersion} → ${newVersion}`)
-
-// Replace the version in place, so each file keeps its formatting.
-for (const path of manifestPaths) {
-  const content = readFileSync(path, 'utf-8')
-  writeFileSync(path, content.replace(/("version":\s*")[^"]*"/, `$1${newVersion}"`))
-  console.log(`  ✓ ${path}`)
+// scripts/setup-ghbot.sh installs ghbot as a shell function, which Node cannot call directly.
+const loadGhbot =
+  'command -v ghbot >/dev/null || . "${WOLFSTAR_GHBOT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/wolfstar-agent-kit}/ghbot.sh"'
+const ghbot = (script: string, args: string[] = []) =>
+  execFileSync('bash', ['-c', `${loadGhbot} && ${script}`, 'ghbot', ...args], { stdio: 'inherit' })
+try {
+  ghbot('command -v ghbot >/dev/null')
+} catch {
+  refuse('ghbot is not installed. Run `scripts/setup-ghbot.sh`, then release again.')
 }
 
-// Update all SKILL.md files (if they have version in frontmatter)
-for await (const file of glob('**/skill.md', { nocase: true })) {
-  const content = readFileSync(file, 'utf-8')
-  const updated = content.replace(/^(---[\s\S]*?version:\s*)[\d.]+/m, `$1${newVersion}`)
-  if (updated !== content) {
-    writeFileSync(file, updated)
-    console.log(`  ✓ ${file}`)
+if (!pending) await bump()
+
+async function bump() {
+  console.log(`\nBumping ${oldVersion} → ${newVersion}`)
+
+  // Replace the version in place, so each file keeps its formatting.
+  for (const path of manifestPaths) {
+    const content = readFileSync(path, 'utf-8')
+    writeFileSync(path, content.replace(/("version":\s*")[^"]*"/, `$1${newVersion}"`))
+    console.log(`  ✓ ${path}`)
   }
+
+  // Update all SKILL.md files (if they have version in frontmatter)
+  for await (const file of glob('**/skill.md', { nocase: true })) {
+    const content = readFileSync(file, 'utf-8')
+    const updated = content.replace(/^(---[\s\S]*?version:\s*)[\d.]+/m, `$1${newVersion}`)
+    if (updated !== content) {
+      writeFileSync(file, updated)
+      console.log(`  ✓ ${file}`)
+    }
+  }
+
+  git('commit', '--all', '--quiet', '-m', `chore: release v${newVersion}`)
 }
 
-// Git operations. A failure here throws, and the steps already done stay.
+// A failure here throws. Run the same command again to finish.
 const title = `chore: release v${newVersion}`
-git('commit', '--all', '--quiet', '-m', title)
 execFileSync('git', ['push', '--set-upstream', 'origin', 'HEAD'], { stdio: 'inherit' })
 // The code block keeps GitHub from notifying an @name in a commit subject.
 const body = `Releases v${newVersion}. Merging this pull request publishes it.\n\n\`\`\`\n${changelog.join('\n\n')}\n\`\`\``
 // ghbot, never gh: it writes to wolfstar-project repositories as wolfstarbot.
-execFileSync('ghbot', ['pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body', body], {
-  stdio: 'inherit',
-})
+ghbot('ghbot "$@"', ['pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body', body])
 
 console.log(`\nOpened the pull request for v${newVersion}`)
