@@ -1,4 +1,4 @@
-import { execFileSync, execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { glob } from 'node:fs/promises'
 import process from 'node:process'
@@ -18,23 +18,35 @@ function bumpVersion(version: string, type: 'patch' | 'minor' | 'major'): string
   return `${major}.${minor}.${patch + 1}`
 }
 
-// Get current version from plugin.json
+// Every manifest carries the same version. plugin.json is the source.
 const pluginPath = 'wolfstar-agent-kit/.claude-plugin/plugin.json'
-const codexPluginPath = 'wolfstar-agent-kit/.codex-plugin/plugin.json'
-const windowsPluginPath = 'wolfstar-agent-kit/.claude-plugin/plugin.windows.json'
-const marketplacePath = '.claude-plugin/marketplace.json'
-const plugin = JSON.parse(readFileSync(pluginPath, 'utf-8'))
-const codexPlugin = JSON.parse(readFileSync(codexPluginPath, 'utf-8'))
-const windowsPlugin = JSON.parse(readFileSync(windowsPluginPath, 'utf-8'))
-const marketplace = JSON.parse(readFileSync(marketplacePath, 'utf-8'))
-const oldVersion = plugin.version
-const newVersion = bumpVersion(oldVersion, bumpType)
+const manifestPaths = [
+  pluginPath,
+  'wolfstar-agent-kit/.codex-plugin/plugin.json',
+  'wolfstar-agent-kit/.claude-plugin/plugin.windows.json',
+  'wolfstar-agent-kit/plugins/antigravity/plugin.json',
+  '.claude-plugin/marketplace.json',
+]
+const oldVersion = JSON.parse(readFileSync(pluginPath, 'utf-8')).version
 
-// Read the same reachable history that the new tag will contain.
+// A release is its squash-merged commit on main, so no tag marks it.
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trimEnd()
-const releaseTags = git('tag', '--merged', 'HEAD', '--list', 'v[0-9]*')
-const previousTag = releaseTags ? git('describe', '--tags', '--match', 'v[0-9]*', '--abbrev=0', 'HEAD') : undefined
-const range = previousTag ? `${previousTag}..HEAD` : 'HEAD'
+const releaseSubject = /^chore: release (v\d+\.\d+\.\d+)(?: \(#\d+\))?$/
+// A release commit that main does not have yet is an earlier run that stopped. Finish that one.
+const branch = git('branch', '--show-current')
+const pending =
+  branch !== 'main' &&
+  releaseSubject.exec(git('log', '-1', '--format=%s'))?.[1] === `v${oldVersion}` &&
+  git('for-each-ref', 'refs/remotes/origin/main') !== '' &&
+  git('for-each-ref', '--contains', 'HEAD', 'refs/remotes/origin/main') === ''
+const newVersion = pending ? oldVersion : bumpVersion(oldVersion, bumpType)
+const head = pending ? 'HEAD~1' : 'HEAD'
+const previous = git('log', '--format=%H%x09%s', head)
+  .split('\n')
+  .map((line) => line.split('\t'))
+  .map(([hash, subject]) => ({ hash, version: releaseSubject.exec(subject)?.[1] }))
+  .find((commit) => commit.version)
+const range = previous ? `${previous.hash.slice(0, 8)}..${head}` : head
 const fields = git('log', '--reverse', '-z', '--format=%h%x00%s%x00%b', range, '--').split('\0')
 const groups = new Map<string, string[]>([
   ['breaking change', []],
@@ -53,57 +65,76 @@ for (let i = 0; i + 2 < fields.length; i += 3) {
   groups.set(type, entries)
 }
 
-console.log(`\nRelease ${previousTag ?? '(no previous tag)'} → v${newVersion}`)
-console.log(`Commits: ${range}`)
+const changelog: string[] = []
 for (const [type, entries] of groups) {
-  if (entries.length) console.log(`\n${type} (${entries.length})\n${entries.join('\n')}`)
+  if (entries.length) changelog.push(`${type} (${entries.length})\n${entries.join('\n')}`)
 }
-if (!fields[0]) console.log(previousTag ? `\nNo commits since ${previousTag}.` : '\nNo commits.')
+
+console.log(`\nRelease ${previous?.version ?? '(no previous release)'} → v${newVersion}`)
+console.log(`Commits: ${range}`)
+for (const group of changelog) console.log(`\n${group}`)
+if (!fields[0]) console.log(previous ? `\nNo commits since ${previous.version}.` : '\nNo commits.')
 
 const uncommitted = git('status', '--short')
-if (uncommitted) console.log(`\nUncommitted files included by the release:\n${uncommitted}`)
+if (uncommitted) console.log(`\nUncommitted files:\n${uncommitted}`)
 
 if (dryRun) {
   console.log('\nDry run complete. No files, commits, or tags changed.')
   process.exit(0)
 }
 
-console.log(`\nBumping ${oldVersion} → ${newVersion}`)
-
-// Update plugin.json
-plugin.version = newVersion
-writeFileSync(pluginPath, `${JSON.stringify(plugin, null, 2)}\n`)
-console.log(`  ✓ ${pluginPath}`)
-
-// Update .codex-plugin/plugin.json
-codexPlugin.version = newVersion
-writeFileSync(codexPluginPath, `${JSON.stringify(codexPlugin, null, 2)}\n`)
-console.log(`  ✓ ${codexPluginPath}`)
-
-// Update the Windows hook manifest
-windowsPlugin.version = newVersion
-writeFileSync(windowsPluginPath, `${JSON.stringify(windowsPlugin, null, 2)}\n`)
-console.log(`  ✓ ${windowsPluginPath}`)
-
-// Update marketplace.json (sync version in plugins array)
-marketplace.plugins[0].version = newVersion
-writeFileSync(marketplacePath, `${JSON.stringify(marketplace, null, 2)}\n`)
-console.log(`  ✓ ${marketplacePath}`)
-
-// Update all SKILL.md files (if they have version in frontmatter)
-for await (const file of glob('**/skill.md', { nocase: true })) {
-  const content = readFileSync(file, 'utf-8')
-  const updated = content.replace(/^(---[\s\S]*?version:\s*)[\d.]+/m, `$1${newVersion}`)
-  if (updated !== content) {
-    writeFileSync(file, updated)
-    console.log(`  ✓ ${file}`)
-  }
+function refuse(reason: string): never {
+  console.error(`\n${reason}`)
+  process.exit(1)
 }
 
-// Git operations
-execSync('git add -A')
-execSync(`git commit -m "chore: release v${newVersion}"`)
-execSync(`git tag v${newVersion}`)
-execSync('git push && git push --tags', { stdio: 'inherit' })
+// main only changes through a pull request.
+if (!branch || branch === 'main')
+  refuse('Release from its own branch. Run `wt switch --create chore/release --base origin/main` first.')
+if (uncommitted) refuse(`Commit or remove these files first:\n${uncommitted}`)
 
-console.log(`\nReleased v${newVersion}`)
+// scripts/setup-ghbot.sh installs ghbot as a shell function, which Node cannot call directly.
+const loadGhbot =
+  'command -v ghbot >/dev/null || . "${WOLFSTAR_GHBOT_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/wolfstar-agent-kit}/ghbot.sh"'
+const ghbot = (script: string, args: string[] = []) =>
+  execFileSync('bash', ['-c', `${loadGhbot} && ${script}`, 'ghbot', ...args], { stdio: 'inherit' })
+try {
+  ghbot('command -v ghbot >/dev/null')
+} catch {
+  refuse('ghbot is not installed. Run `scripts/setup-ghbot.sh`, then release again.')
+}
+
+if (!pending) await bump()
+
+async function bump() {
+  console.log(`\nBumping ${oldVersion} → ${newVersion}`)
+
+  // Replace the version in place, so each file keeps its formatting.
+  for (const path of manifestPaths) {
+    const content = readFileSync(path, 'utf-8')
+    writeFileSync(path, content.replace(/("version":\s*")[^"]*"/, `$1${newVersion}"`))
+    console.log(`  ✓ ${path}`)
+  }
+
+  // Update all SKILL.md files (if they have version in frontmatter)
+  for await (const file of glob('**/skill.md', { nocase: true })) {
+    const content = readFileSync(file, 'utf-8')
+    const updated = content.replace(/^(---[\s\S]*?version:\s*)[\d.]+/m, `$1${newVersion}`)
+    if (updated !== content) {
+      writeFileSync(file, updated)
+      console.log(`  ✓ ${file}`)
+    }
+  }
+
+  git('commit', '--all', '--quiet', '-m', `chore: release v${newVersion}`)
+}
+
+// A failure here throws. Run the same command again to finish.
+const title = `chore: release v${newVersion}`
+execFileSync('git', ['push', '--set-upstream', 'origin', 'HEAD'], { stdio: 'inherit' })
+// The code block keeps GitHub from notifying an @name in a commit subject.
+const body = `Releases v${newVersion}. Merging this pull request publishes it.\n\n\`\`\`\n${changelog.join('\n\n')}\n\`\`\``
+// ghbot, never gh: it writes to wolfstar-project repositories as wolfstarbot.
+ghbot('ghbot "$@"', ['pr', 'create', '--base', 'main', '--head', branch, '--title', title, '--body', body])
+
+console.log(`\nOpened the pull request for v${newVersion}`)

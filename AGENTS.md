@@ -13,7 +13,7 @@ pnpm check:skills  # Check installed Skills against .skills/skilld.json
 pnpm sync:context # Install tracked Claude, Codex, and Antigravity instructions, the worker instructions, the commit-msg hook, the opencode plugin, the Antigravity plugin, and the kit plugin for Claude Code and Codex (Windows: agent-gh only)
 pnpm sync:context:hogwild # Install the same on Hogwild; fast-forward its clean ~/pkg checkout first, because Claude Code reads it in place
 pnpm test:opencode-hooks # Run the opencode plugin against the real hook scripts
-pnpm release patch|minor|major  # Bump version, tag, push (syncs plugin.json, marketplace.json, skill frontmatter)
+pnpm release patch|minor|major  # From a release branch: bump versions and open a pull request (needs ghbot)
 ```
 
 ## Architecture
