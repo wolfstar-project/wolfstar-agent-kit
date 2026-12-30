@@ -230,7 +230,7 @@ pnpm install
 check                 # Parallel lint, typecheck, and test
 pnpm lint:fix         # Oxlint autofix + Oxfmt
 pnpm check:context    # Check the shared agent context for drift
-pnpm release patch    # Bump the version, tag it, push it
+pnpm release patch    # From a release branch: bump the version, open a pull request
 ```
 
 ## License

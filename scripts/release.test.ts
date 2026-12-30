@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -24,7 +24,8 @@ function fixture() {
   git('config', 'commit.gpgsign', 'false')
   for (const dir of ['wolfstar-agent-kit/.claude-plugin', 'wolfstar-agent-kit/.codex-plugin', '.claude-plugin'])
     mkdirSync(join(cwd, dir), { recursive: true })
-  for (const dir of ['.claude-plugin', '.codex-plugin'])
+  mkdirSync(join(cwd, 'wolfstar-agent-kit/plugins/antigravity'), { recursive: true })
+  for (const dir of ['.claude-plugin', '.codex-plugin', 'plugins/antigravity'])
     writeFileSync(join(cwd, 'wolfstar-agent-kit', dir, 'plugin.json'), JSON.stringify({ version: '1.0.0' }))
   writeFileSync(
     join(cwd, 'wolfstar-agent-kit/.claude-plugin/plugin.windows.json'),
@@ -32,7 +33,7 @@ function fixture() {
   )
   writeFileSync(join(cwd, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [{ version: '1.0.0' }] }))
   git('add', '.')
-  git('commit', '--quiet', '-m', 'chore: initial release')
+  git('commit', '--quiet', '-m', 'chore: initial commit')
   const commit = (message: string) => git('commit', '--quiet', '--allow-empty', '-m', message)
   const preview = (...args: string[]) =>
     spawnSync(process.execPath, ['--experimental-strip-types', script, ...args], { cwd, encoding: 'utf8' })
@@ -45,7 +46,7 @@ afterEach(() => {
 
 it('groups only unreleased commits and leaves the repository unchanged', () => {
   const { git, commit, preview } = fixture()
-  git('tag', 'v1.0.0')
+  commit('chore: release v1.0.0')
   commit('feat(cli): add preview')
   commit('fix: repair output')
   commit('chore: update tools')
@@ -60,15 +61,15 @@ it('groups only unreleased commits and leaves the repository unchanged', () => {
   expect(result.stdout).toMatch(/chore \(1\)[\s\S]*chore: update tools/)
   expect(result.stdout).toMatch(/docs \(1\)[\s\S]*docs: explain usage/)
   expect(result.stdout).toMatch(/other \(1\)[\s\S]*Refresh examples/)
-  expect(result.stdout).not.toContain('initial release')
+  expect(result.stdout).not.toContain('initial commit')
   expect(git('rev-parse', 'HEAD')).toBe(head)
   expect(git('status', '--porcelain')).toBe('')
-  expect(git('tag', '--list')).toBe('v1.0.0')
+  expect(git('tag', '--list')).toBe('')
 })
 
 it('puts breaking markers and footers first without duplicating commits', () => {
-  const { git, commit, preview } = fixture()
-  git('tag', 'v1.0.0')
+  const { commit, preview } = fixture()
+  commit('chore: release v1.0.0')
   commit('feat(api)!: remove old API')
   commit('fix: change defaults\n\nBREAKING CHANGE: configure the new default')
   commit('chore: remove option\n\nBREAKING-CHANGE: use the replacement')
@@ -83,22 +84,22 @@ it('puts breaking markers and footers first without duplicating commits', () => 
 })
 
 it('uses the nearest reachable release tag, ignoring unrelated tags', () => {
-  const { git, commit, preview } = fixture()
-  git('tag', 'v0.9.0')
+  const { commit, preview } = fixture()
+  commit('chore: release v0.9.0 (#3)')
   commit('feat: released already')
-  git('tag', 'v1.0.0')
+  commit('chore: release v1.0.0')
   commit('fix: pending change')
-  git('tag', 'deployment')
+  commit('chore: release notes for the docs')
   const result = preview('patch', '--dry-run')
-  expect(result.stdout).toContain('Commits: v1.0.0..HEAD')
+  expect(result.stdout).toContain('v1.0.0 → v1.0.1')
   expect(result.stdout).toContain('pending change')
   expect(result.stdout).not.toContain('released already')
 })
 
 it('shows initial history when no release tag exists and explains empty releases', () => {
-  const { git, preview } = fixture()
-  expect(preview('patch', '--dry-run').stdout).toContain('chore: initial release')
-  git('tag', 'v1.0.0')
+  const { commit, preview } = fixture()
+  expect(preview('patch', '--dry-run').stdout).toContain('chore: initial commit')
+  commit('chore: release v1.0.0')
   expect(preview('patch', '--dry-run').stdout).toContain('No commits since v1.0.0.')
 })
 
@@ -110,32 +111,85 @@ it('shows uncommitted paths without changing them during a dry run', () => {
   expect(git('status', '--porcelain')).toBe(before)
 })
 
-it('prints the preview before releasing and pushes the new version to a local remote', () => {
-  const { git, commit, preview } = fixture()
+function releaseFixture(ghbotExit = 0) {
+  const base = fixture()
   const remote = mkdtempSync(join(tmpdir(), 'release-remote-'))
-  fixtures.push(remote)
+  const bin = mkdtempSync(join(tmpdir(), 'release-bin-'))
+  fixtures.push(remote, bin)
   execFileSync('git', ['init', '--quiet', '--bare', remote])
-  git('config', 'core.hooksPath', '/dev/null')
-  git('remote', 'add', 'origin', remote)
-  git('push', '--quiet', '-u', 'origin', 'HEAD')
-  git('tag', 'v1.0.0')
-  commit('feat: add release preview')
-  const result = preview('minor')
+  const calls = join(bin, 'calls')
+  writeFileSync(join(bin, 'ghbot'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${calls}'\nexit ${ghbotExit}\n`, { mode: 0o755 })
+  base.git('branch', '-M', 'main')
+  base.git('config', 'core.hooksPath', '/dev/null')
+  base.git('remote', 'add', 'origin', remote)
+  base.git('push', '--quiet', '-u', 'origin', 'main')
+  base.commit('chore: release v1.0.0')
+  base.commit('feat: add release preview')
+  const release = (...args: string[]) =>
+    spawnSync(process.execPath, ['--experimental-strip-types', script, ...args], {
+      cwd: base.cwd,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    })
+  const onRemote = (...args: string[]) =>
+    execFileSync('git', ['--git-dir', remote, ...args], { encoding: 'utf8' }).trim()
+  return { ...base, release, onRemote, calls }
+}
+
+it('pushes the release branch, opens a pull request, and leaves main alone', () => {
+  const { git, release, onRemote, calls } = releaseFixture()
+  git('switch', '--quiet', '-c', 'chore/release')
+  const main = onRemote('rev-parse', 'main')
+  const result = release('minor')
   expect(result.status, result.stderr).toBe(0)
-  expect(result.stdout).toContain('feat (1)')
   expect(result.stdout.indexOf('feat (1)')).toBeLessThan(result.stdout.indexOf('Bumping'))
-  expect(result.stdout).toContain('Released v1.1.0')
-  const manifest = execFileSync(
-    'git',
-    ['--git-dir', remote, 'show', 'v1.1.0:wolfstar-agent-kit/.claude-plugin/plugin.json'],
-    { encoding: 'utf8' },
-  )
-  expect(JSON.parse(manifest).version).toBe('1.1.0')
-  const windowsManifest = execFileSync(
-    'git',
-    ['--git-dir', remote, 'show', 'v1.1.0:wolfstar-agent-kit/.claude-plugin/plugin.windows.json'],
-    { encoding: 'utf8' },
-  )
-  expect(JSON.parse(windowsManifest).version).toBe('1.1.0')
+  expect(onRemote('rev-parse', 'main')).toBe(main)
+  expect(onRemote('tag', '--list')).toBe('')
+  expect(git('tag', '--list')).toBe('')
+  for (const manifest of [
+    '.claude-plugin/plugin.json',
+    '.claude-plugin/plugin.windows.json',
+    '.codex-plugin/plugin.json',
+    'plugins/antigravity/plugin.json',
+  ]) {
+    // Only the version changes, so the formatter has nothing to complain about.
+    expect(onRemote('show', `chore/release:wolfstar-agent-kit/${manifest}`)).toBe('{"version":"1.1.0"}')
+  }
+  const call = readFileSync(calls, 'utf8')
+  expect(call).toContain('pr\ncreate\n')
+  expect(call).toContain('--base\nmain\n')
+  expect(call).toContain('--head\nchore/release\n')
+  expect(call).toContain('--title\nchore: release v1.1.0\n')
+  expect(call).toContain('feat: add release preview')
+})
+
+it('refuses to release from main', () => {
+  const { git, release, calls } = releaseFixture()
+  const head = git('rev-parse', 'HEAD')
+  const result = release('patch')
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('wt switch --create')
+  expect(git('rev-parse', 'HEAD')).toBe(head)
   expect(git('status', '--porcelain')).toBe('')
+  expect(existsSync(calls)).toBe(false)
+})
+
+it('refuses to release with uncommitted files', () => {
+  const { cwd, git, release, calls } = releaseFixture()
+  git('switch', '--quiet', '-c', 'chore/release')
+  writeFileSync(join(cwd, 'mise.toml'), 'pending')
+  const head = git('rev-parse', 'HEAD')
+  const result = release('patch')
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('mise.toml')
+  expect(git('rev-parse', 'HEAD')).toBe(head)
+  expect(existsSync(calls)).toBe(false)
+})
+
+it('fails when the pull request is not opened', () => {
+  const { git, release } = releaseFixture(1)
+  git('switch', '--quiet', '-c', 'chore/release')
+  const result = release('patch')
+  expect(result.status).not.toBe(0)
+  expect(result.stdout).not.toContain('Opened')
 })
