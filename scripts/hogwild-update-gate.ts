@@ -53,7 +53,10 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   const basis: HogwildUpdateBasis =
     flag === '--reason'
       ? { _tag: 'Override', reason: reason ?? '' }
-      : { _tag: 'ChangedPaths', paths: readFileSync(0, 'utf8').split('\n').filter(Boolean) }
+      : {
+          _tag: 'ChangedPaths',
+          paths: readFileSync(0, 'utf8').split('\n').filter(Boolean),
+        }
   const decision = decideHogwildUpdate(basis)
   if (decision._tag === 'Refused') {
     process.stderr.write(`${decision.message}\n`)

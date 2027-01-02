@@ -8,7 +8,6 @@ import type { AgentHost, AgentSlotLimits, HostAgentPool, HostCapacity } from './
 import type { PaybackPricing } from './payback.ts'
 import type { createPullRequestDiffSource } from './pull-request-diff.ts'
 import type { PullRequestWatchState, PullRequestWatchTarget } from './pull-request-watch.ts'
-import type { RepairRecoveryRequest, RepairRecoveryResponse } from './repair-recovery.ts'
 import type { HandoffController } from './repository-handoffs.ts'
 import type { Result } from './result.ts'
 import type { SessionController } from './session-controller.ts'
@@ -22,7 +21,6 @@ import { dirname, extname, join, relative } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { assertBodySize, createError, createEventStream, H3, setResponseStatus } from 'h3'
-import { parseAgentFeedback } from './agent-feedback.ts'
 import { parseAgentSelection } from './agent-profile.ts'
 import { parseContributorTrustChange } from './contributor-analysis.ts'
 import {
@@ -38,7 +36,6 @@ import { parseIncidentResolutionRequest } from './incident-resolution.ts'
 import { latestDelivery } from './latest-delivery.ts'
 import { buildPayback } from './payback.ts'
 import { parsePullRequestWatchTarget } from './pull-request-watch.ts'
-import { parseRepairRecoveryRequest } from './repair-recovery.ts'
 import { parseHandoffQuery, parsePostHandoff } from './repository-handoff-types.ts'
 import { registerSessionRoutes } from './session-routes.ts'
 import { parseStatsRange } from './stats.ts'
@@ -52,7 +49,6 @@ export interface AgentAppOptions {
   emergencyIsolation?: EmergencyProxy
   contributorAnalysis?: Pick<ReturnType<typeof createContributorAnalysis>, 'change' | 'status'>
   pullRequestDiff?: ReturnType<typeof createPullRequestDiffSource>
-  repairRecovery?: (request: RepairRecoveryRequest) => Promise<Result<RepairRecoveryResponse, string>>
   registerCompletion?: JournalStore['registerCompletion']
   pullRequestWatch?: {
     state: (repository: string, number: number) => PullRequestWatchState | null
@@ -165,9 +161,16 @@ function framingHeaders(frameAncestors: readonly string[]): {
   securityHeaders: Record<string, string>
   frameAncestors: string
 } {
-  if (frameAncestors.length === 0)
-    return { securityHeaders: { ...securityHeaders, 'x-frame-options': 'DENY' }, frameAncestors: "'none'" }
-  return { securityHeaders, frameAncestors: ["'self'", ...frameAncestors].join(' ') }
+  if (frameAncestors.length === 0) {
+    return {
+      securityHeaders: { ...securityHeaders, 'x-frame-options': 'DENY' },
+      frameAncestors: "'none'",
+    }
+  }
+  return {
+    securityHeaders,
+    frameAncestors: ["'self'", ...frameAncestors].join(' '),
+  }
 }
 
 const contentTypes: Record<string, string> = {
@@ -195,9 +198,17 @@ function defaultDashboardRoot(): string {
 function dashboardSnapshot(options: AgentAppOptions): DashboardSnapshot {
   const snapshot: DashboardSnapshot = {
     ...options.store.getDashboardSnapshot(options.now().toISOString()),
-    ...(options.hostCapacity === undefined ? {} : { hostCapacity: options.hostCapacity() }),
+    ...(options.hostCapacity === undefined
+      ? {}
+      : {
+          hostCapacity: options.hostCapacity(),
+        }),
     ...(options.agentSlots === undefined ? {} : { agentSlots: options.agentSlots }),
-    ...(options.desktop === undefined ? {} : { desktop: options.desktop.read() }),
+    ...(options.desktop === undefined
+      ? {}
+      : {
+          desktop: options.desktop.read(),
+        }),
   }
   const activityLog = options.activityLog
   if (options.hostTasks !== undefined) snapshot.hostTasks = options.hostTasks()
@@ -302,7 +313,9 @@ function dashboardHtml(
   const html = readDashboardAsset(assets, root, requestPath).toString('utf8')
   return new Response(
     html.replaceAll('<script', `<script nonce="${nonce}"`).replaceAll('<style', `<style nonce="${nonce}"`),
-    { headers: { 'content-type': 'text/html; charset=utf-8' } },
+    {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    },
   )
 }
 
@@ -333,13 +346,6 @@ function dashboardEvent(options: AgentAppOptions): { observable: string; heartbe
   }
 }
 
-interface ApprovalRequest {
-  repository: string
-  pullRequestNumber: number
-  revisionId: string
-  kind: 'review'
-}
-
 interface IssueApprovalRequest {
   repository: string
   issueNumber: number
@@ -350,55 +356,10 @@ interface CancelTaskRequest {
   taskId: string
 }
 
-interface ReviewRerunRequest {
-  repository: string
-  pullRequestNumber: number
-  revisionId: string
-  resumeStoppedHead?: string
-}
-
 function cancelTaskRequest(value: unknown): CancelTaskRequest | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
   const taskId = (value as Record<string, unknown>).taskId
   return typeof taskId === 'string' && /^(?:logged-finding:)?[a-f\d]{64}$/.test(taskId) ? { taskId } : undefined
-}
-
-function reviewRerunRequest(value: unknown): ReviewRerunRequest | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const body = value as Record<string, unknown>
-  if (typeof body.repository !== 'string' || !/^[^/]+\/[^/]+$/.test(body.repository)) return undefined
-  if (!Number.isSafeInteger(body.pullRequestNumber) || (body.pullRequestNumber as number) < 1) return undefined
-  if (typeof body.revisionId !== 'string' || !/^[a-f\d]{64}$/.test(body.revisionId)) return undefined
-  const resumeStoppedHead = body.resumeStoppedHead
-  if (
-    resumeStoppedHead !== undefined &&
-    (typeof resumeStoppedHead !== 'string' || !/^[a-f\d]{40}$/.test(resumeStoppedHead))
-  )
-    return undefined
-  return {
-    repository: body.repository,
-    pullRequestNumber: body.pullRequestNumber as number,
-    revisionId: body.revisionId,
-    ...(resumeStoppedHead === undefined ? {} : { resumeStoppedHead }),
-  }
-}
-
-function stopReviewRequest(
-  value: unknown,
-): { repository: string; pullRequestNumber: number; headSha: string } | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const body = value as Record<string, unknown>
-  if (
-    typeof body.repository !== 'string' ||
-    !/^[^/]+\/[^/]+$/.test(body.repository) ||
-    !Number.isSafeInteger(body.pullRequestNumber) ||
-    (body.pullRequestNumber as number) < 1 ||
-    typeof body.headSha !== 'string' ||
-    !/^[a-f\d]{40}$/.test(body.headSha)
-  ) {
-    return undefined
-  }
-  return body as { repository: string; pullRequestNumber: number; headSha: string }
 }
 
 function statsRangeMessage(error: StatsRangeError): string {
@@ -416,16 +377,6 @@ function statsRangeMessage(error: StatsRangeError): string {
   }
 }
 
-function approvalRequest(value: unknown): ApprovalRequest | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const body = value as Record<string, unknown>
-  if (typeof body.repository !== 'string' || !/^[^/]+\/[^/]+$/.test(body.repository)) return undefined
-  if (!Number.isSafeInteger(body.pullRequestNumber) || (body.pullRequestNumber as number) < 1) return undefined
-  if (typeof body.revisionId !== 'string' || !/^[a-f\d]{64}$/.test(body.revisionId)) return undefined
-  if (body.kind !== 'review') return undefined
-  return body as unknown as ApprovalRequest
-}
-
 function issueApprovalRequest(value: unknown): IssueApprovalRequest | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
   const body = value as Record<string, unknown>
@@ -433,19 +384,6 @@ function issueApprovalRequest(value: unknown): IssueApprovalRequest | undefined 
   if (!Number.isSafeInteger(body.issueNumber) || (body.issueNumber as number) < 1) return undefined
   if (typeof body.revisionId !== 'string' || !/^[a-f\d]{64}$/.test(body.revisionId)) return undefined
   return body as unknown as IssueApprovalRequest
-}
-
-function approvalRejectionMessage(
-  reason: ReturnType<JournalStore['approvePullRequest']> & { _tag: 'Rejected' },
-): string {
-  switch (reason.reason._tag) {
-    case 'ItemNotFound':
-      return 'The pull request is no longer open.'
-    case 'RevisionMismatch':
-      return 'The pull request changed. Refresh before approving it.'
-    case 'ApprovalNotRequired':
-      return 'This pull request does not require local approval.'
-  }
 }
 
 /**
@@ -468,7 +406,11 @@ async function changeDismissal(options: AgentAppOptions, event: { req: Request }
       message: 'A valid repository and item number are required.',
     })
   }
-  const input = { repository: body.repository, itemNumber: body.itemNumber as number, at: options.now().toISOString() }
+  const input = {
+    repository: body.repository,
+    itemNumber: body.itemNumber as number,
+    at: options.now().toISOString(),
+  }
   const result = action === 'dismiss' ? options.store.dismissItem(input) : options.store.restoreItem(input)
   if (result._tag === 'Rejected')
     throw createError({ status: 404, statusText: 'Not Found', message: 'The item is no longer tracked.' })
@@ -518,14 +460,24 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     return hasDashboardAccess(request, options.dashboardPassword)
   }
   function browserStream(request: Request, revoked: () => void) {
-    if (machineDashboardAccess(request)) return { valid: () => true, close: () => {} }
+    if (machineDashboardAccess(request)) {
+      return {
+        valid: () => true,
+        close: () => {},
+      }
+    }
     const authority =
       request.headers.get('x-wolfstar-agent-ingress') === 'public'
         ? options.browserAuth?.public
         : options.browserAuth?.private
     const session = authority?.session(request.headers)
     const valid = () => Boolean(authority?.session(request.headers))
-    if (!session || !authority) return { valid, close: () => {} }
+    if (!session || !authority) {
+      return {
+        valid,
+        close: () => {},
+      }
+    }
     const unsubscribe = authority.onSessionRevocation((hash) => {
       if (hash === session.hash) revoked()
     })
@@ -571,7 +523,9 @@ export function createAgentApp(options: AgentAppOptions): H3 {
           message: 'Dashboard credentials are required.',
           ...(options.browserAuth
             ? {}
-            : { headers: { 'www-authenticate': 'Basic realm="wolfstar-github-agent", charset="UTF-8"' } }),
+            : {
+                headers: { 'www-authenticate': 'Basic realm="wolfstar-github-agent", charset="UTF-8"' },
+              }),
         })
       }
       // Desktop turns carry private prompts and Worktrees. Browser sessions cannot own them.
@@ -633,11 +587,12 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       const command = parsePostHandoff(input)
       if (command._tag === 'Err') throw createError({ status: 400, message: command.error })
       const result = handoffs.postControl(command.value)
-      if (result._tag === 'Err')
+      if (result._tag === 'Err') {
         throw createError({
           status: result.error._tag === 'RequestConflict' ? 409 : 404,
           message: result.error.message,
         })
+      }
       return result.value
     })
   }
@@ -672,7 +627,9 @@ export function createAgentApp(options: AgentAppOptions): H3 {
         pullRequests: snapshot.items.filter((item) => item.kind === 'pull_request').length,
         tasks: snapshot.tasks.length,
       },
-      { status: snapshot.status === 'ready' ? 200 : 503 },
+      {
+        status: snapshot.status === 'ready' ? 200 : 503,
+      },
     )
   })
 
@@ -685,24 +642,27 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     tasks: options.store.listTasks(),
     completionTasks: options.store.listCompletionTasks(),
   }))
-  app.get('/api/incidents', () => ({ incidents: options.store.listIncidents() }))
+  app.get('/api/incidents', () => ({
+    incidents: options.store.listIncidents(),
+  }))
   app.get('/api/tasks/activity', (event) => {
     const taskId = new URL(event.req.url).searchParams.get('task')
     if (taskId === null || taskId.length === 0 || taskId.length > 128)
       throw createError({ status: 400, message: 'Provide one Task ID.' })
     const task = options.store.getTask(taskId)
-    if (task === null)
+    if (task === null) {
       return {
         _tag: 'Err',
         error: { _tag: 'TaskNotFound', taskId, message: 'The Service has no record of this Task.' },
       }
+    }
     if (
       options.handoffs?.allows(task.repository.toLowerCase()) &&
       (event.req.headers.get('x-wolfstar-agent-ingress') === 'public' || !machineDashboardAccess(event.req))
     ) {
       throw createError({ status: 401, statusText: 'Unauthorized' })
     }
-    if (task.state._tag !== 'Running' && task.state._tag !== 'Publishing')
+    if (task.state._tag !== 'Running' && task.state._tag !== 'Publishing') {
       return {
         _tag: 'Err',
         error: {
@@ -712,7 +672,8 @@ export function createAgentApp(options: AgentAppOptions): H3 {
           message: `This Task is ${task.state._tag}. Live activity is available while a Task runs.`,
         },
       }
-    if (options.activityLog === undefined)
+    }
+    if (options.activityLog === undefined) {
       return {
         _tag: 'Err',
         error: {
@@ -722,7 +683,14 @@ export function createAgentApp(options: AgentAppOptions): H3 {
           message: 'Live activity is unavailable for this Task.',
         },
       }
-    return { _tag: 'Ok', value: { taskId, activity: options.activityLog.read(taskId) } }
+    }
+    return {
+      _tag: 'Ok',
+      value: {
+        taskId,
+        activity: options.activityLog.read(taskId),
+      },
+    }
   })
 
   app.get('/api/items/pull-request-diff', async (event) => {
@@ -816,12 +784,6 @@ export function createAgentApp(options: AgentAppOptions): H3 {
         Number.isSafeInteger(body.sequence) &&
         options.desktop?.events(body.id, desktopInput(parseDesktopEvents, body.events), Number(body.sequence)) === true,
     }
-  })
-  app.post('/api/desktop/proof', async (event) => {
-    const body = await desktopBody(event)
-    if (typeof body.id !== 'string' || options.desktop === undefined)
-      throw createError({ statusCode: 400, message: 'An active desktop turn is required.' })
-    return options.desktop.proof(body.id, body.action, body.input)
   })
   app.post('/api/desktop/complete', async (event) => {
     const body = await desktopBody(event)
@@ -962,7 +924,11 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     const request = options.store.requestRestart({
       id: requestId,
       source: body.source,
-      operation: { _tag: 'Update', targetCommit, preparation: body.preparation === 'Pending' ? 'Pending' : 'Ready' },
+      operation: {
+        _tag: 'Update',
+        targetCommit,
+        preparation: body.preparation === 'Pending' ? 'Pending' : 'Ready',
+      },
       at: options.now().toISOString(),
     })
     if (body.preparation === 'Pending' && request.id !== requestId)
@@ -996,7 +962,12 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     const request = options.store.finishUpdatePreparation(
       body._tag === 'Ready'
         ? { id: body.id, _tag: 'Ready', at }
-        : { id: body.id, _tag: 'Failed', reason: body.reason as string, at },
+        : {
+            id: body.id,
+            _tag: 'Failed',
+            reason: body.reason as string,
+            at,
+          },
     )
     if (request === null)
       throw createError({ status: 409, statusText: 'Conflict', message: 'This Update no longer owns preparation.' })
@@ -1062,7 +1033,9 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     })) as { mode?: unknown } | undefined
     if (body?.mode !== 'auto' && body?.mode !== 'manual')
       throw createError({ status: 400, statusText: 'Bad Request', message: 'Selection mode must be auto or manual.' })
-    return { selectionMode: options.store.setSelectionMode(body.mode) }
+    return {
+      selectionMode: options.store.setSelectionMode(body.mode),
+    }
   })
 
   app.post('/api/agents/select', async (event) => {
@@ -1083,38 +1056,6 @@ export function createAgentApp(options: AgentAppOptions): H3 {
 
   app.post('/api/repositories/resume', (event) => setRepositoryPaused(options, event, false))
 
-  app.get('/api/reviews', (event) => {
-    const query = new URL(event.req.url).searchParams
-    const repository = query.get('repository')
-    const pullRequestNumber = Number(query.get('pull_request'))
-    if (
-      repository === null ||
-      !/^[^/]+\/[^/]+$/.test(repository) ||
-      !Number.isSafeInteger(pullRequestNumber) ||
-      pullRequestNumber < 1
-    )
-      throw createError({
-        status: 400,
-        statusText: 'Bad Request',
-        message: 'Valid repository and pull_request query values are required.',
-      })
-    return { runs: options.store.listReviewRuns(repository, pullRequestNumber) }
-  })
-
-  app.post('/api/reviews/feedback', async (event) => {
-    const input = parseAgentFeedback(
-      await event.req.json().catch(() => {
-        // Parsing below reports malformed JSON as a bad request.
-        return undefined
-      }),
-    )
-    if (input._tag === 'Err') throw createError({ status: 400, statusText: 'Bad Request', message: input.error })
-    const result = options.store.recordAgentFeedback({ ...input.value, at: options.now().toISOString() })
-    if (result._tag === 'Rejected')
-      throw createError({ status: 404, statusText: 'Not Found', message: 'The review was not found.' })
-    return result
-  })
-
   app.get('/api/stats', (event) => {
     const query = new URL(event.req.url).searchParams
     const range = parseStatsRange({
@@ -1122,8 +1063,13 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       to: query.get('to') ?? undefined,
       timeZone: query.get('time_zone') ?? undefined,
     })
-    if (range._tag === 'Err')
-      throw createError({ status: 400, statusText: 'Bad Request', message: statsRangeMessage(range.error) })
+    if (range._tag === 'Err') {
+      throw createError({
+        status: 400,
+        statusText: 'Bad Request',
+        message: statsRangeMessage(range.error),
+      })
+    }
     return options.store.getStats(range.value, options.now().toISOString())
   })
 
@@ -1134,8 +1080,13 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       to: query.get('to') ?? undefined,
       timeZone: query.get('time_zone') ?? undefined,
     })
-    if (range._tag === 'Err')
-      throw createError({ status: 400, statusText: 'Bad Request', message: statsRangeMessage(range.error) })
+    if (range._tag === 'Err') {
+      throw createError({
+        status: 400,
+        statusText: 'Bad Request',
+        message: statsRangeMessage(range.error),
+      })
+    }
     return buildPayback({
       turns: options.store.listAgentTurns(range.value),
       tasks: options.store.listPaybackTasks(range.value),
@@ -1149,8 +1100,13 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     const query = new URL(event.req.url).searchParams
     const now = options.now().getTime()
     const window = parseTimelineWindow({ from: query.get('from') ?? undefined, to: query.get('to') ?? undefined }, now)
-    if (window._tag === 'Err')
-      throw createError({ status: 400, statusText: 'Bad Request', message: timelineWindowMessage(window.error) })
+    if (window._tag === 'Err') {
+      throw createError({
+        status: 400,
+        statusText: 'Bad Request',
+        message: timelineWindowMessage(window.error),
+      })
+    }
     return options.store.getTimelineHistory({ ...window.value, now })
   })
 
@@ -1244,25 +1200,6 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     return { contributors: result.contributors }
   })
 
-  app.post('/api/approvals', async (event) => {
-    const body = approvalRequest(
-      await event.req.json().catch(() => {
-        // Approval validation below reports malformed JSON as a bad request.
-        return undefined
-      }),
-    )
-    if (body === undefined)
-      throw createError({
-        status: 400,
-        statusText: 'Bad Request',
-        message: 'A valid pull request Approval is required.',
-      })
-    const result = options.store.approvePullRequest({ ...body, at: options.now().toISOString() })
-    if (result._tag === 'Rejected')
-      throw createError({ status: 409, statusText: 'Conflict', message: approvalRejectionMessage(result) })
-    return result
-  })
-
   app.post('/api/issues/approve', async (event) => {
     const body = issueApprovalRequest(
       await event.req.json().catch(() => {
@@ -1272,7 +1209,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     )
     if (body === undefined)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'A valid issue Approval is required.' })
-    const result = options.store.approveIssue({ ...body, at: options.now().toISOString() })
+    const result = options.store.approveIssue({
+      ...body,
+      at: options.now().toISOString(),
+    })
     if (result._tag !== 'Rejected') return result
     switch (result.reason._tag) {
       case 'ItemNotFound':
@@ -1317,9 +1257,16 @@ export function createAgentApp(options: AgentAppOptions): H3 {
         statusText: 'Bad Request',
         message: 'Set a valid repository, issue number, and Revision ID.',
       })
-    const result = options.store.requestIssueTriageRerun({ ...body, at: options.now().toISOString() })
-    if (result._tag !== 'Rejected')
-      return new Response(JSON.stringify(result), { status: 202, headers: { 'content-type': 'application/json' } })
+    const result = options.store.requestIssueTriageRerun({
+      ...body,
+      at: options.now().toISOString(),
+    })
+    if (result._tag !== 'Rejected') {
+      return new Response(JSON.stringify(result), {
+        status: 202,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
     switch (result.reason._tag) {
       case 'ItemNotFound':
         throw createError({ status: 404, statusText: 'Not Found', message: 'The issue is no longer open.' })
@@ -1365,27 +1312,14 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     )
     if (body === undefined)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'A valid task ID is required.' })
-    const result = options.store.cancelTask({ ...body, at: options.now().toISOString() })
+    const result = options.store.cancelTask({
+      ...body,
+      at: options.now().toISOString(),
+    })
     if (result._tag !== 'Rejected') return result
     if (result.reason._tag === 'TaskNotFound')
       throw createError({ status: 404, statusText: 'Not Found', message: 'The task was not found.' })
     throw createError({ status: 409, statusText: 'Conflict', message: 'The task already finished.' })
-  })
-
-  app.post('/api/tasks/recover-repair', async (event) => {
-    const parsed = parseRepairRecoveryRequest(
-      await event.req.json().catch(() => {
-        // The parser reports malformed JSON as a bad request.
-        return undefined
-      }),
-    )
-    if (parsed._tag === 'Err') throw createError({ status: 400, message: parsed.error })
-    if (options.repairRecovery === undefined)
-      throw createError({ status: 409, message: 'Repair recovery is unavailable on this Service.' })
-    const result = await options.repairRecovery(parsed.value)
-    if (result._tag === 'Err') throw createError({ status: 409, message: result.error })
-    if (result.value._tag === 'Accepted') setResponseStatus(event, 202)
-    return result.value
   })
 
   app.post('/api/incidents/resolve', async (event) => {
@@ -1396,7 +1330,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       }),
     )
     if (body._tag === 'Err') throw createError({ status: 400, message: body.error })
-    const result = options.store.resolveIncident({ ...body.value, at: options.now().toISOString() })
+    const result = options.store.resolveIncident({
+      ...body.value,
+      at: options.now().toISOString(),
+    })
     if (result._tag === 'Ok') return result.value
     const message =
       result.error._tag === 'NotFound'
@@ -1404,7 +1341,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
         : result.error._tag === 'TaskActive'
           ? 'The owning Task is active. Wait for it to finish.'
           : 'The incident changed. Read it again before resolving it.'
-    throw createError({ status: result.error._tag === 'NotFound' ? 404 : 409, message })
+    throw createError({
+      status: result.error._tag === 'NotFound' ? 404 : 409,
+      message,
+    })
   })
 
   app.post('/api/tasks/register-completion', async (event) => {
@@ -1425,68 +1365,6 @@ export function createAgentApp(options: AgentAppOptions): H3 {
           'Completion needs a writable repository and an observed open pull request targeting the default branch.',
       })
     return result
-  })
-
-  app.post('/api/reviews/stop', async (event) => {
-    const body = stopReviewRequest(
-      await event.req.json().catch(() => {
-        // Validation below reports malformed JSON as a bad request.
-        return undefined
-      }),
-    )
-    if (body === undefined)
-      throw createError({
-        status: 400,
-        statusText: 'Bad Request',
-        message: 'Set a valid repository, pull request number, and head commit.',
-      })
-    const result = options.store.stopReviewForHead({ ...body, at: options.now().toISOString() })
-    if (result._tag !== 'Rejected') return result
-    if (result.reason === 'ItemNotFound')
-      throw createError({ status: 404, statusText: 'Not Found', message: 'The open pull request is not tracked.' })
-    if (result.reason === 'HeadChanged')
-      throw createError({ status: 409, statusText: 'Conflict', message: 'The pull request head commit changed.' })
-    if (result.reason === 'Dismissed')
-      throw createError({ status: 409, statusText: 'Conflict', message: 'The pull request is dismissed.' })
-    throw createError({
-      status: 409,
-      statusText: 'Conflict',
-      message: 'The Service Review has started. Wait for its outcome.',
-    })
-  })
-
-  app.post('/api/reviews/rerun', async (event) => {
-    const body = reviewRerunRequest(
-      await event.req.json().catch(() => {
-        // Rerun validation below reports malformed JSON as a bad request.
-        return undefined
-      }),
-    )
-    if (body === undefined)
-      throw createError({
-        status: 400,
-        statusText: 'Bad Request',
-        message: 'A valid pull request and head commit are required.',
-      })
-    const result = options.store.requestReviewRerun({
-      ...body,
-      requestId: `dashboard:${randomUUID()}`,
-      source: 'dashboard',
-      requestedBy: 'dashboard',
-      at: options.now().toISOString(),
-    })
-    if (result._tag !== 'Rejected') return result
-    if (result.reason._tag === 'ItemNotFound')
-      throw createError({ status: 404, statusText: 'Not Found', message: 'The pull request is no longer open.' })
-    if (result.reason._tag === 'RevisionMismatch')
-      throw createError({
-        status: 409,
-        statusText: 'Conflict',
-        message: 'The pull request head commit changed. Refresh before rerunning.',
-      })
-    if (result.reason._tag === 'ReviewStopped')
-      throw createError({ status: 409, statusText: 'Conflict', message: 'Another Agent took this head commit Review.' })
-    throw createError({ status: 409, statusText: 'Conflict', message: 'The pull request is not ready for review.' })
   })
 
   app.get('/api/items/pull-request-events', async (event) => {
@@ -1574,7 +1452,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
         await stream.push(
           sample.observable === previous
             ? { event: 'heartbeat', data: sample.heartbeat }
-            : { event: 'state', data: sample.serialize() },
+            : {
+                event: 'state',
+                data: sample.serialize(),
+              },
         )
         previous = sample.observable
       },

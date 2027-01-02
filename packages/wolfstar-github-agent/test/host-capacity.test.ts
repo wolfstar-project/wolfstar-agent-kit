@@ -99,12 +99,24 @@ describe('host admission', () => {
   })
   it('keeps the desktop idle while Hogwild has capacity', () => {
     expect(
-      agentHost({ localActive: 1, localMaximum: 2, desktopActive: 0, desktopMaximum: 1, desktopAvailable: true }),
+      agentHost({
+        localActive: 1,
+        localMaximum: 2,
+        desktopActive: 0,
+        desktopMaximum: 1,
+        desktopAvailable: true,
+      }),
     ).toBe('hogwild')
   })
 
   it('uses the desktop only when Hogwild is full and the desktop can answer', () => {
-    const capacity = { localActive: 2, localMaximum: 2, desktopActive: 0, desktopMaximum: 1, desktopAvailable: true }
+    const capacity = {
+      localActive: 2,
+      localMaximum: 2,
+      desktopActive: 0,
+      desktopMaximum: 1,
+      desktopAvailable: true,
+    }
     expect(agentHost(capacity)).toBe('desktop')
     expect(agentHost({ ...capacity, desktopAvailable: false })).toBeNull()
     expect(agentHost({ ...capacity, desktopActive: 1 })).toBeNull()
@@ -206,7 +218,10 @@ describe('a Worktree the desktop cannot carry', () => {
     await holding.next()
     await holding.next()
 
-    expect(await waiting).toEqual({ done: false, value: { _tag: 'Message', text: 'hogwild' } })
+    expect(await waiting).toEqual({
+      done: false,
+      value: { _tag: 'Message', text: 'hogwild' },
+    })
     expect(pool.tasks()).toEqual([{ taskId: 'offloaded', host: 'hogwild' }])
     await offloaded.next()
     expect(pool.tasks()).toEqual([])
@@ -245,14 +260,25 @@ describe('a Worktree the desktop cannot carry', () => {
   })
 
   it('keeps a refused host out of the next selection', () => {
-    const capacity = { localActive: 2, localMaximum: 2, desktopActive: 0, desktopMaximum: 1, desktopAvailable: true }
+    const capacity = {
+      localActive: 2,
+      localMaximum: 2,
+      desktopActive: 0,
+      desktopMaximum: 1,
+      desktopAvailable: true,
+    }
     expect(agentHost(capacity)).toBe('desktop')
     expect(agentHost(capacity, new Set(['desktop']))).toBeNull()
   })
 })
 
 describe('agent slots', () => {
-  const limits = { hogwildCeiling: 4, hogwildMemoryMaximum: 2, desktopCeiling: 2, memoryPerAgentGiB: 8 }
+  const limits = {
+    hogwildCeiling: 4,
+    hogwildMemoryMaximum: 2,
+    desktopCeiling: 2,
+    memoryPerAgentGiB: 8,
+  }
 
   it('admits a turn against the slot count in force, not the one the pool started with', async () => {
     let hogwild = 0

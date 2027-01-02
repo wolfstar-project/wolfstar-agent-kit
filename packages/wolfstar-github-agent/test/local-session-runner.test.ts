@@ -125,14 +125,24 @@ it('defers a turn when restart draining starts during its claim', async () => {
 })
 it('reserves interrupted Sessions after restart until their retired fence confirms Stop', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'local-session-restart-'))
-  const options = { path: join(directory, 'sessions.json'), now: () => new Date('2026-10-08T00:00:00Z') }
+  const options = {
+    path: join(directory, 'sessions.json'),
+    now: () => new Date('2026-10-08T00:00:00Z'),
+  }
   try {
     const controller = createSessionController(options)
     controller.report({
       host: 'hogwild',
       instanceId: 'previous',
       protocol: SESSION_PROTOCOL,
-      projects: [{ id: 'pkg/demo', name: 'demo', path: '/home/wolfstar/pkg/demo', kind: 'pkg' }],
+      projects: [
+        {
+          id: 'pkg/demo',
+          name: 'demo',
+          path: '/home/wolfstar/pkg/demo',
+          kind: 'pkg',
+        },
+      ],
     })
     const session = controller.start({
       host: 'hogwild',
@@ -180,7 +190,14 @@ it('admits a single Session with the real controller and restored-reservation ca
     host: 'hogwild',
     instanceId: 'local',
     protocol: SESSION_PROTOCOL,
-    projects: [{ id: 'pkg/demo', name: 'demo', path: '/home/wolfstar/pkg/demo', kind: 'pkg' }],
+    projects: [
+      {
+        id: 'pkg/demo',
+        name: 'demo',
+        path: '/home/wolfstar/pkg/demo',
+        kind: 'pkg',
+      },
+    ],
   })
   const session = controller.start({
     host: 'hogwild',

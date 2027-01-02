@@ -73,7 +73,11 @@ async function pnpmGlobalInstall(home: string, input: { name: string; manifest: 
   await symlink(installed, join(install, 'node_modules', input.name))
   await symlink(`${input.name}-install`, join(pnpmHome, `global/v11/${input.name}-alias`))
   await writeFile(join(pnpmHome, 'bin', `.pnpm-shim-v1-${input.name}-target`), input.target)
-  return { shims: join(pnpmHome, 'bin'), alias: join(pnpmHome, `global/v11/${input.name}-alias`), installed }
+  return {
+    shims: join(pnpmHome, 'bin'),
+    alias: join(pnpmHome, `global/v11/${input.name}-alias`),
+    installed,
+  }
 }
 
 it('finds the runtime package a pnpm native shim runs, at the path the shim names', async () => {
@@ -81,7 +85,11 @@ it('finds the runtime package a pnpm native shim runs, at the path the shim name
   const alias = join(home, '.local/share/pnpm/global/v11/node-alias')
   const { shims } = await pnpmGlobalInstall(home, {
     name: 'node',
-    manifest: { engines: { runtime: { name: 'node', version: '1.0.0' } } },
+    manifest: {
+      engines: {
+        runtime: { name: 'node', version: '1.0.0' },
+      },
+    },
     target: join(alias, 'node_modules/node/bin/node'),
   })
 
@@ -96,13 +104,19 @@ it('ignores pnpm shim targets that are not an installed pnpm runtime', async () 
   // An ordinary global package, not a runtime install.
   const { shims } = await pnpmGlobalInstall(home, {
     name: 'npm',
-    manifest: { dependencies: { npm: '1.0.0' } },
+    manifest: {
+      dependencies: { npm: '1.0.0' },
+    },
     target: join(pnpmHome, 'global/v11/npm-alias/node_modules/npm/bin/npm-cli.js'),
   })
   // A runtime install that pnpm has since removed.
   const removed = await pnpmGlobalInstall(home, {
     name: 'bun',
-    manifest: { engines: { runtime: { name: 'bun', version: '1.0.0' } } },
+    manifest: {
+      engines: {
+        runtime: { name: 'bun', version: '1.0.0' },
+      },
+    },
     target: join(pnpmHome, 'global/v11/bun-alias/node_modules/bun/bin/bun'),
   })
   await rm(removed.installed, { recursive: true })

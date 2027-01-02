@@ -82,11 +82,41 @@ interface RoutineSpec {
 }
 
 const routineSpecs: RoutineSpec[] = [
-  { id: 'nuxtseo-daily', repository: 'harlan-zw/nuxtseo.com', name: 'daily-checkin', hour: 6, minute: 0 },
-  { id: 'gscdump-daily', repository: 'harlan-zw/gscdump.com', name: 'daily-checkin', hour: 6, minute: 30 },
-  { id: 'nuxtseo-vitals', repository: 'harlan-zw/nuxtseo.com', name: 'vitals-review', hour: 9, minute: 30 },
-  { id: 'gscdump-d1', repository: 'harlan-zw/gscdump.com', name: 'd1-query-review', hour: 14, minute: 5 },
-  { id: 'robots-seo', repository: 'nuxt-modules/robots', name: 'seo-review', hour: 0, minute: 0 },
+  {
+    id: 'nuxtseo-daily',
+    repository: 'harlan-zw/nuxtseo.com',
+    name: 'daily-checkin',
+    hour: 6,
+    minute: 0,
+  },
+  {
+    id: 'gscdump-daily',
+    repository: 'harlan-zw/gscdump.com',
+    name: 'daily-checkin',
+    hour: 6,
+    minute: 30,
+  },
+  {
+    id: 'nuxtseo-vitals',
+    repository: 'harlan-zw/nuxtseo.com',
+    name: 'vitals-review',
+    hour: 9,
+    minute: 30,
+  },
+  {
+    id: 'gscdump-d1',
+    repository: 'harlan-zw/gscdump.com',
+    name: 'd1-query-review',
+    hour: 14,
+    minute: 5,
+  },
+  {
+    id: 'robots-seo',
+    repository: 'nuxt-modules/robots',
+    name: 'seo-review',
+    hour: 0,
+    minute: 0,
+  },
   {
     id: 'kit-deps',
     repository: 'wolfstar-project/wolfstar-agent-kit',
@@ -103,8 +133,21 @@ const routineSpecs: RoutineSpec[] = [
     minute: 0,
     weekday: 1,
   },
-  { id: 'skilld-deps', repository: 'harlan-zw/skilld', name: 'dependency-updates', hour: 10, minute: 30, weekday: 3 },
-  { id: 'nuxt-seo-triage', repository: 'harlan-zw/nuxt-seo', name: 'pr-triage', hour: 9, minute: 0 },
+  {
+    id: 'skilld-deps',
+    repository: 'harlan-zw/skilld',
+    name: 'dependency-updates',
+    hour: 10,
+    minute: 30,
+    weekday: 3,
+  },
+  {
+    id: 'nuxt-seo-triage',
+    repository: 'harlan-zw/nuxt-seo',
+    name: 'pr-triage',
+    hour: 9,
+    minute: 0,
+  },
   // A daily Routine for most hours, as 111 Routines across 61 repositories give in practice.
   ...['sentry-checkin', 'seo-review', 'vitals-review', 'daily-checkin', 'perf-review', 'd1-query-review'].flatMap(
     (name, index) =>
@@ -131,8 +174,12 @@ function instants(spec: RoutineSpec, from: number, to: number): number[] {
   return result
 }
 
-const reviewOutcome = (roll: number): TimelineOutcome => (roll < 0.72 ? 'READY' : roll < 0.88 ? 'PENDING' : 'BLOCKED')
-const workOutcome = (roll: number): TimelineOutcome => (roll < 0.9 ? 'Completed' : 'Failed')
+function reviewOutcome(roll: number): TimelineOutcome {
+  return roll < 0.72 ? 'READY' : roll < 0.88 ? 'PENDING' : 'BLOCKED'
+}
+function workOutcome(roll: number): TimelineOutcome {
+  return roll < 0.9 ? 'Completed' : 'Failed'
+}
 
 export function mockTimelineHistory(now = Date.now()): TimelineHistory {
   const anchor = Math.floor(now / hour) * hour
@@ -286,10 +333,30 @@ export function mockTimelineHistory(now = Date.now()): TimelineHistory {
           : 'pull_request · synchronize',
   }))
   itemEvents.push(
-    { repository: 'harlan-zw/nuxt-seo', number: 418, at: ago(8), event: 'pull_request · synchronize' },
-    { repository: 'harlan-zw/nuxt-seo', number: 420, at: ago(31), event: 'pull_request · opened' },
-    { repository: 'harlan-zw/nuxt-seo', number: 421, at: ago(11), event: 'pull_request · converted_to_draft' },
-    { repository: 'harlan-zw/nuxt-seo', number: 412, at: ago(5), event: 'pull_request · synchronize' },
+    {
+      repository: 'harlan-zw/nuxt-seo',
+      number: 418,
+      at: ago(8),
+      event: 'pull_request · synchronize',
+    },
+    {
+      repository: 'harlan-zw/nuxt-seo',
+      number: 420,
+      at: ago(31),
+      event: 'pull_request · opened',
+    },
+    {
+      repository: 'harlan-zw/nuxt-seo',
+      number: 421,
+      at: ago(11),
+      event: 'pull_request · converted_to_draft',
+    },
+    {
+      repository: 'harlan-zw/nuxt-seo',
+      number: 412,
+      at: ago(5),
+      event: 'pull_request · synchronize',
+    },
   )
 
   // Routine runs on their schedule. A run that spent no Agent turn is Unchanged.
@@ -318,13 +385,14 @@ export function mockTimelineHistory(now = Date.now()): TimelineHistory {
         result,
       })
     }
-    for (const at of instants(spec, now, now + 2 * day))
+    for (const at of instants(spec, now, now + 2 * day)) {
       upcoming.push({
         routineId: spec.id,
         repository: spec.repository,
         name: spec.name,
         at: new Date(at).toISOString(),
       })
+    }
   }
 
   // Deliveries per minute: a day and night rhythm, the day's load, and check bursts after each Task starts.
@@ -348,7 +416,11 @@ export function mockTimelineHistory(now = Date.now()): TimelineHistory {
 
   return {
     generatedAt: new Date(now).toISOString(),
-    deliveries: { start: new Date(start).toISOString(), bucketSeconds: 60, counts },
+    deliveries: {
+      start: new Date(start).toISOString(),
+      bucketSeconds: 60,
+      counts,
+    },
     tasks,
     itemEvents,
     routineRuns,

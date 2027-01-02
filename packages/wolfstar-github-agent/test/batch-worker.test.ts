@@ -11,8 +11,16 @@ describe('parseBatchPlan', () => {
         JSON.stringify({
           summary: 'Two units.\nOne stacks.',
           units: [
-            { issueNumbers: [101, 102], dependsOn: null, rationale: 'Same helper.' },
-            { issueNumbers: [103], dependsOn: 0, rationale: 'Needs the helper.' },
+            {
+              issueNumbers: [101, 102],
+              dependsOn: null,
+              rationale: 'Same helper.',
+            },
+            {
+              issueNumbers: [103],
+              dependsOn: 0,
+              rationale: 'Needs the helper.',
+            },
           ],
         }),
       ),
@@ -21,8 +29,16 @@ describe('parseBatchPlan', () => {
       value: {
         summary: 'Two units. One stacks.',
         units: [
-          { issueNumbers: [101, 102], dependsOn: null, rationale: 'Same helper.' },
-          { issueNumbers: [103], dependsOn: 0, rationale: 'Needs the helper.' },
+          {
+            issueNumbers: [101, 102],
+            dependsOn: null,
+            rationale: 'Same helper.',
+          },
+          {
+            issueNumbers: [103],
+            dependsOn: 0,
+            rationale: 'Needs the helper.',
+          },
         ],
       },
     })
@@ -32,11 +48,31 @@ describe('parseBatchPlan', () => {
     expect(parseBatchPlan('not json')).toEqual({ _tag: 'Err', error: 'The agent returned malformed Batch plan JSON.' })
     expect(
       parseBatchPlan(
-        JSON.stringify({ summary: 'x', units: [{ issueNumbers: ['101'], dependsOn: null, rationale: '' }] }),
+        JSON.stringify({
+          summary: 'x',
+          units: [
+            {
+              issueNumbers: ['101'],
+              dependsOn: null,
+              rationale: '',
+            },
+          ],
+        }),
       ),
     ).toEqual({ _tag: 'Err', error: 'The agent returned a Batch plan unit without valid issue numbers.' })
     expect(
-      parseBatchPlan(JSON.stringify({ summary: 'x', units: [{ issueNumbers: [101], dependsOn: -1, rationale: '' }] })),
+      parseBatchPlan(
+        JSON.stringify({
+          summary: 'x',
+          units: [
+            {
+              issueNumbers: [101],
+              dependsOn: -1,
+              rationale: '',
+            },
+          ],
+        }),
+      ),
     ).toEqual({ _tag: 'Err', error: 'The agent returned a Batch plan unit with an invalid dependsOn.' })
   })
 })
@@ -93,10 +129,17 @@ describe('batch worker unit failures', () => {
     }
     const worker = createBatchWorker({
       canClaimIssueWork: () => true,
-      github: { getIssueTriageSnapshot: () => Promise.reject(new Error('The Batch reads no snapshot here.')) },
-      issueWork: { run: () => Promise.reject(new Error('No unit Task is ever claimed.')) },
+      github: {
+        getIssueTriageSnapshot: () => Promise.reject(new Error('The Batch reads no snapshot here.')),
+      },
+      issueWork: {
+        run: () => Promise.reject(new Error('No unit Task is ever claimed.')),
+      },
       leaseMilliseconds: 60_000,
-      logger: { info: () => undefined, error: (error) => errors.push(error) },
+      logger: {
+        info: () => undefined,
+        error: (error) => errors.push(error),
+      },
       now: () => new Date('2026-09-04T06:03:11.000Z'),
       runtime: {} as never,
       store: {
@@ -109,7 +152,9 @@ describe('batch worker unit failures', () => {
       } as never,
       validateMapping: () => Promise.resolve(ok(repository)),
       workerId: 'worker-1',
-      workspaces: { prepareBatch: () => Promise.reject(new Error('The Batch prepares no workspace here.')) },
+      workspaces: {
+        prepareBatch: () => Promise.reject(new Error('The Batch prepares no workspace here.')),
+      },
     })
 
     const result = await worker.run(
@@ -129,7 +174,12 @@ describe('batch worker unit failures', () => {
           },
         ],
         units: [unit],
-        state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-09-04T10:03:11.000Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker-1',
+          fence: 1,
+          leaseExpiresAt: '2026-09-04T10:03:11.000Z',
+        },
         createdAt: '2026-09-04T05:14:15.000Z',
         updatedAt: '2026-09-04T05:14:15.000Z',
       } as never,

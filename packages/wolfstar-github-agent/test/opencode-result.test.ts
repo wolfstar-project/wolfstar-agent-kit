@@ -14,7 +14,15 @@ it('waits for Review MCP discovery before admitting a prompt', async () => {
     fetch: async () => {
       reads++
       return Response.json({
-        data: reads === 1 ? [] : [{ name: 'controller_review', status: { status: 'connected' } }],
+        data:
+          reads === 1
+            ? []
+            : [
+                {
+                  name: 'controller_review',
+                  status: { status: 'connected' },
+                },
+              ],
       })
     },
   })
@@ -26,7 +34,14 @@ it('refuses a failed Review MCP server', async () => {
   const result = await waitOpencodeReviewTools({
     ...input,
     fetch: async () =>
-      Response.json({ data: [{ name: 'controller_review', status: { status: 'failed', error: 'private details' } }] }),
+      Response.json({
+        data: [
+          {
+            name: 'controller_review',
+            status: { status: 'failed', error: 'private details' },
+          },
+        ],
+      }),
   })
   expect(result).toEqual({ _tag: 'Err', error: 'The OpenCode Review tools failed to start.' })
 })
@@ -38,8 +53,18 @@ const input = {
   sessionId: 'ses_one',
   signal: new AbortController().signal,
 }
-const user = { id: 'msg_user', type: 'user', text: 'Check', time: { created: 0 } }
-const idle = { id: 'msg_idle', type: 'idle', outcome: 'succeeded', time: { created: 10 } }
+const user = {
+  id: 'msg_user',
+  type: 'user',
+  text: 'Check',
+  time: { created: 0 },
+}
+const idle = {
+  id: 'msg_idle',
+  type: 'idle',
+  outcome: 'succeeded',
+  time: { created: 10 },
+}
 function assistant(id = 'msg_final', finish = 'stop') {
   return {
     id,
@@ -47,11 +72,19 @@ function assistant(id = 'msg_final', finish = 'stop') {
     time: { created: 1, completed: 2 },
     finish,
     content: [{ type: 'text', text: '{"answer":"done"}' }],
-    tokens: { input: 3, output: 2, reasoning: 0, cache: { read: 4, write: 1 } },
+    tokens: {
+      input: 3,
+      output: 2,
+      reasoning: 0,
+      cache: { read: 4, write: 1 },
+    },
   }
 }
 function page(data: unknown[], next: string | null = null) {
-  return { data, cursor: { next } }
+  return {
+    data,
+    cursor: { next },
+  }
 }
 
 it('recovers every assistant step and skips streamed text and token usage', () => {
@@ -65,8 +98,15 @@ it('recovers every assistant step and skips streamed text and token usage', () =
   expect(result).toMatchObject({
     _tag: 'Ok',
     value: [
-      { type: 'text', sessionID: 'ses_one', part: { messageID: final.id, text: '{"answer":"done"}' } },
-      { type: 'step_finish', part: { tokens: final.tokens, reason: 'stop' } },
+      {
+        type: 'text',
+        sessionID: 'ses_one',
+        part: { messageID: final.id, text: '{"answer":"done"}' },
+      },
+      {
+        type: 'step_finish',
+        part: { tokens: final.tokens, reason: 'stop' },
+      },
     ],
   })
 })
@@ -77,10 +117,34 @@ it.each([
   page([assistant(), idle]),
   page([user, assistant()]),
   page([user, assistant(), { ...idle, outcome: 'failed' }]),
-  page([user, { ...assistant(), time: { created: 1 } }, idle]),
+  page([
+    user,
+    {
+      ...assistant(),
+      time: { created: 1 },
+    },
+    idle,
+  ]),
   page([user, assistant(), { ...user, id: 'msg_other' }, idle]),
-  page([user, { ...assistant(), tokens: { ...assistant().tokens, input: -1 } }, idle]),
-  page([user, { ...assistant(), content: [{ type: 'text', text: '' }] }, idle]),
+  page([
+    user,
+    {
+      ...assistant(),
+      tokens: {
+        ...assistant().tokens,
+        input: -1,
+      },
+    },
+    idle,
+  ]),
+  page([
+    user,
+    {
+      ...assistant(),
+      content: [{ type: 'text', text: '' }],
+    },
+    idle,
+  ]),
 ])('refuses incomplete, ambiguous, or malformed persisted results %#', (value) => {
   expect(recoverOpencodeResult(value, 'ses_one', undefined, new Set())).toMatchObject({ _tag: 'Err' })
 })
@@ -96,15 +160,26 @@ it.each(['completed', 'error'])('recovers %s tool activity once', (status) => {
       input: { command: 'pnpm test' },
       content: [{ type: 'text', text: 'test output' }],
       error: status === 'error' ? { message: 'test failed' } : undefined,
-      metadata: { exit: status === 'error' ? 1 : 0 },
+      metadata: {
+        exit: status === 'error' ? 1 : 0,
+      },
     },
   }
-  const message = { ...assistant(), content: [tool, ...assistant().content] }
+  const message = {
+    ...assistant(),
+    content: [tool, ...assistant().content],
+  }
   const result = recoverOpencodeResult(page([user, message, idle]), 'ses_one', message.id, new Set())
   expect(result).toMatchObject({
     _tag: 'Ok',
     value: [
-      { type: 'tool_use', part: { tool: 'shell', state: { status, output: 'test output' } } },
+      {
+        type: 'tool_use',
+        part: {
+          tool: 'shell',
+          state: { status, output: 'test output' },
+        },
+      },
       { type: 'text' },
       { type: 'step_finish' },
     ],
@@ -119,7 +194,15 @@ it.each(['completed', 'error'])('recovers %s tool activity once', (status) => {
 it.each(['running', 'streaming'])('rejects unfinished %s tool activity', (status) => {
   const message = {
     ...assistant(),
-    content: [{ type: 'tool', id: 'call_one', name: 'shell', state: { status, input: {} } }, ...assistant().content],
+    content: [
+      {
+        type: 'tool',
+        id: 'call_one',
+        name: 'shell',
+        state: { status, input: {} },
+      },
+      ...assistant().content,
+    ],
   }
   expect(recoverOpencodeResult(page([user, message, idle]), 'ses_one', undefined, new Set())).toMatchObject({
     _tag: 'Err',
@@ -142,7 +225,9 @@ it('creates a restricted session in the exact Worktree through the V2 API', asyn
           { action: 'controller_review_read', resource: '*', effect: 'allow' },
         ],
       })
-      return Response.json({ data: { id: 'ses_fresh' } })
+      return Response.json({
+        data: { id: 'ses_fresh' },
+      })
     },
   })
   expect(result).toEqual({ _tag: 'Ok', value: 'ses_fresh' })
@@ -156,21 +241,40 @@ it('allows the controller assigned state directory without enabling interactive 
       const { permissions } = JSON.parse(init!.body as string)
       expect(permissions).toContainEqual({ action: 'external_directory', resource: '/state/*', effect: 'allow' })
       expect(permissions).toContainEqual({ action: 'question', resource: '*', effect: 'deny' })
-      return Response.json({ data: { id: 'ses_fresh' } })
+      return Response.json({
+        data: { id: 'ses_fresh' },
+      })
     },
   })
   expect(result).toMatchObject({ _tag: 'Ok' })
 })
 
 it.each([
-  { name: 'HTTP error', response: () => new Response('private payload', { status: 500 }) },
-  { name: 'invalid JSON', response: () => new Response('broken', { headers: { 'content-type': 'application/json' } }) },
+  {
+    name: 'HTTP error',
+    response: () => new Response('private payload', { status: 500 }),
+  },
+  {
+    name: 'invalid JSON',
+    response: () =>
+      new Response('broken', {
+        headers: { 'content-type': 'application/json' },
+      }),
+  },
   {
     name: 'oversized body',
-    response: () => new Response(' '.repeat(32 * 1024 * 1024), { headers: { 'content-type': 'application/json' } }),
+    response: () =>
+      new Response(' '.repeat(32 * 1024 * 1024), {
+        headers: { 'content-type': 'application/json' },
+      }),
   },
 ])('rejects $name at the result read boundary', async ({ response }) => {
-  expect(await readOpencodeMessages({ ...input, fetch: async () => response() })).toMatchObject({ _tag: 'Err' })
+  expect(
+    await readOpencodeMessages({
+      ...input,
+      fetch: async () => response(),
+    }),
+  ).toMatchObject({ _tag: 'Err' })
 })
 
 it('reads the owned session with oldest messages first and detects a truncated page', async () => {
@@ -196,7 +300,11 @@ it('keeps transport failures and cancellation explicit without exposing credenti
   const controller = new AbortController()
   controller.abort()
   expect(
-    await readOpencodeMessages({ ...input, signal: controller.signal, fetch: async () => Response.json([]) }),
+    await readOpencodeMessages({
+      ...input,
+      signal: controller.signal,
+      fetch: async () => Response.json([]),
+    }),
   ).toEqual({ _tag: 'Err', error: 'The OpenCode result read was cancelled.' })
 })
 
@@ -212,6 +320,9 @@ it('follows bounded V2 pages and rejects repeated cursors', async () => {
   expect(calls[1]).toContain('cursor=next%2Fpage')
   expect(read._tag === 'Ok' && recoverOpencodeResult(read.value, 'ses_one', undefined, new Set())._tag).toBe('Ok')
   expect(
-    await readOpencodeMessages({ ...input, fetch: async () => Response.json(page([user], 'repeat')) }),
+    await readOpencodeMessages({
+      ...input,
+      fetch: async () => Response.json(page([user], 'repeat')),
+    }),
   ).toMatchObject({ _tag: 'Err' })
 })

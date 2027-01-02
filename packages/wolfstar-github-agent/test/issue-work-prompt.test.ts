@@ -14,7 +14,12 @@ function task(): ClaimedIssueWorkTask {
     repository: mapping.github,
     issueNumber: issue.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'worker-1',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     issue,

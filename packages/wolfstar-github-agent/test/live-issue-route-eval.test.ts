@@ -31,7 +31,12 @@ const source: ClassificationSource | null =
 const evalLive = describe.skipIf(source === null)
 
 const goldens: Array<{ title: string; body: string; comments: string[]; expected: IssueRoute }> = [
-  { title: 'It crashes', body: 'It broke when I used it. Please fix.', comments: [], expected: 'NEEDS_INFO' },
+  {
+    title: 'It crashes',
+    body: 'It broke when I used it. Please fix.',
+    comments: [],
+    expected: 'NEEDS_INFO',
+  },
   {
     title: 'TypeError on login with empty password',
     body: 'Steps: start the dev server, open /login, submit an empty password. Console shows TypeError: cannot read properties of undefined. Node 24, Chrome 130.',
@@ -50,7 +55,12 @@ const goldens: Array<{ title: string; body: string; comments: string[]; expected
     comments: [],
     expected: 'WAIT_TO_IMPLEMENT',
   },
-  { title: 'Bug in export', body: 'Export is wrong sometimes.', comments: [], expected: 'NEEDS_INFO' },
+  {
+    title: 'Bug in export',
+    body: 'Export is wrong sometimes.',
+    comments: [],
+    expected: 'NEEDS_INFO',
+  },
   {
     title: 'Dependency update breaks the build',
     body: 'After updating framework 2 to 3, the build fails on the plugin step. Reproduced on a clean install with the lockfile in the reproduction repository.',
@@ -93,7 +103,12 @@ const goldens: Array<{ title: string; body: string; comments: string[]; expected
     comments: [],
     expected: 'AGENT_TRIAGE',
   },
-  { title: 'Cannot install', body: 'It does not work.', comments: [], expected: 'NEEDS_INFO' },
+  {
+    title: 'Cannot install',
+    body: 'It does not work.',
+    comments: [],
+    expected: 'NEEDS_INFO',
+  },
   // Clear discussions: nothing is broken and nothing concrete is asked for yet.
   {
     title: 'Thoughts on supporting Bun?',
@@ -182,10 +197,13 @@ evalLive('live issue triage route', () => {
         questions: issueRouteQuestions(),
         signal: AbortSignal.timeout(30_000),
       })
-      if (result._tag === 'Err')
+      if (result._tag === 'Err') {
         throw new Error(
-          `The classification failed on "${golden.title}": ${result.error._tag === 'Aborted' ? 'cancelled' : result.error.message}`,
+          `The classification failed on "${golden.title}": ${
+            result.error._tag === 'Aborted' ? 'cancelled' : result.error.message
+          }`,
         )
+      }
       results.push({
         title: golden.title,
         expected: golden.expected,
@@ -194,10 +212,13 @@ evalLive('live issue triage route', () => {
         needsCodebaseReview: Math.round(result.value.answers.needsCodebaseReview.noul * 100) / 100,
       })
     }
-    for (const result of results)
+    for (const result of results) {
       console.log(
-        `${result.got === result.expected ? 'ok ' : 'MISS'} ${result.got.padEnd(17)}@${result.confidence} code ${result.needsCodebaseReview} (want ${result.expected}) ${result.title}`,
+        `${
+          result.got === result.expected ? 'ok ' : 'MISS'
+        } ${result.got.padEnd(17)}@${result.confidence} code ${result.needsCodebaseReview} (want ${result.expected}) ${result.title}`,
       )
+    }
     // An unsafe bypass routes NEEDS_INFO or WAIT at the shipped band for work
     // the Agent should take; the safe miss only spends an Agent turn.
     const unsafe = results.filter(

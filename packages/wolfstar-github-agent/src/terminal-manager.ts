@@ -189,16 +189,30 @@ export async function createTerminalManager(options: {
     if (existing) {
       if (existing.fingerprint !== identity.fingerprint) return { _tag: 'Err', reason: 'LaunchConflict' }
       if (existing.decision._tag === 'Queued') {
-        return manual ? forceIntent(existing, `manual:${request.requestId}`) : { _tag: 'Ok', value: session(existing) }
+        return manual
+          ? forceIntent(existing, `manual:${request.requestId}`)
+          : {
+              _tag: 'Ok',
+              value: session(existing),
+            }
       }
-      if (existing.decision._tag === 'Cancelled') return { _tag: 'Ok', value: session(existing) }
+      if (existing.decision._tag === 'Cancelled') {
+        return {
+          _tag: 'Ok',
+          value: session(existing),
+        }
+      }
       if (existing.decision._tag === 'Rejected') return { _tag: 'Err', reason: existing.decision.reason }
-      if (existing.decision._tag === 'Pending')
+      if (existing.decision._tag === 'Pending') {
         return manual && existing.admission._tag === 'ManualOverride'
           ? forceIntent(existing, existing.admission.requestId)
           : { _tag: 'Err', reason: 'OwnershipUnknown' }
+      }
       await reconcile(existing)
-      return { _tag: 'Ok', value: session(existing) }
+      return {
+        _tag: 'Ok',
+        value: session(existing),
+      }
     }
     const project = options.projects.find((project) => project.id === request.projectId)
     // Every request remains replayable. Refuse further records rather than evicting uncertain ownership.
@@ -246,8 +260,12 @@ export async function createTerminalManager(options: {
           other.admission._tag === 'Regular' &&
           other.queueOrder < intent.queueOrder,
       )
-    )
-      return { _tag: 'Ok', value: session(intent) }
+    ) {
+      return {
+        _tag: 'Ok',
+        value: session(intent),
+      }
+    }
     return admit(intent)
   }
   async function admit(intent: TerminalIntent): Promise<TerminalResult<TerminalSession>> {
@@ -257,7 +275,10 @@ export async function createTerminalManager(options: {
     const project = options.projects.find((project) => project.id === request.projectId)
     const provider = options.providers[request.provider]
     if (!project || !provider.available) {
-      intent.decision = { _tag: 'Rejected', reason: !project ? 'ProjectUnavailable' : 'ProviderUnavailable' }
+      intent.decision = {
+        _tag: 'Rejected',
+        reason: !project ? 'ProjectUnavailable' : 'ProviderUnavailable',
+      }
       intent.session.state = 'Interrupted'
       await persist(intent)
       return { _tag: 'Err', reason: intent.decision.reason }
@@ -289,7 +310,10 @@ export async function createTerminalManager(options: {
         intent.decision = { _tag: 'Queued', reason: admission.reason }
         intent.session.state = 'Queued'
         await persist(intent)
-        return { _tag: 'Ok', value: session(intent) }
+        return {
+          _tag: 'Ok',
+          value: session(intent),
+        }
       }
       intent.session.state = admission._tag === 'Completed' ? 'Exited' : 'Unknown'
       if (admission._tag === 'Completed' || admission._tag === 'Conflict') {
@@ -312,7 +336,10 @@ export async function createTerminalManager(options: {
     await persist(intent)
     if (admission.disposition === 'Existing') {
       await reconcile(intent)
-      return { _tag: 'Ok', value: session(intent) }
+      return {
+        _tag: 'Ok',
+        value: session(intent),
+      }
     }
     // Only a newly admitted request may create its stable helper. A retry never repeats this effect.
     const helper: TerminalHelperConfig = {
@@ -350,16 +377,23 @@ export async function createTerminalManager(options: {
       await setTimeout(100)
     }
     await reconcile(intent)
-    return { _tag: 'Ok', value: session(intent) }
+    return {
+      _tag: 'Ok',
+      value: session(intent),
+    }
   }
   async function forceIntent(intent: TerminalIntent, requestId: string): Promise<TerminalResult<TerminalSession>> {
     // An explicit retry resolves the exact root request. It never replaces an uncertain charge.
     if (intent.decision._tag === 'Pending' && intent.admission._tag === 'ManualOverride') return admit(intent)
     const previous = Object.hasOwn(intent.manualAttempts, requestId) ? intent.manualAttempts[requestId] : undefined
-    if (previous)
+    if (previous) {
       return previous._tag === 'Pending'
         ? { _tag: 'Err', reason: 'DeliveryUnknown' }
-        : { _tag: 'Ok', value: session(intent) }
+        : {
+            _tag: 'Ok',
+            value: session(intent),
+          }
+    }
     if (intent.decision._tag !== 'Queued') return { _tag: 'Err', reason: 'LaunchConflict' }
     if (Object.keys(intent.manualAttempts).length >= 128) return { _tag: 'Err', reason: 'SizeLimit' }
     intent.manualAttempts[requestId] = { _tag: 'Pending' }
@@ -479,7 +513,9 @@ export async function createTerminalManager(options: {
     },
     projects: () => options.projects.map((project) => ({ ...project })),
     async sessions() {
-      if (closed) return [...intents.values()].map(session)
+      if (closed) {
+        return [...intents.values()].map(session)
+      }
       await Promise.all(
         [...intents.values()].map((intent) =>
           owned(intent.session.id, async () => {
@@ -518,11 +554,17 @@ export async function createTerminalManager(options: {
           intent.decision = { _tag: 'Cancelled' }
           intent.session.state = 'Cancelled'
           await persist(intent)
-          return { _tag: 'Ok', value: session(intent) }
+          return {
+            _tag: 'Ok',
+            value: session(intent),
+          }
         }
         await reconcile(intent)
         if (intent.session.state === 'Exited' || intent.session.state === 'Interrupted') {
-          return { _tag: 'Ok', value: session(intent) }
+          return {
+            _tag: 'Ok',
+            value: session(intent),
+          }
         }
         if (
           intent.decision._tag === 'Pending' &&
@@ -540,7 +582,10 @@ export async function createTerminalManager(options: {
             if (intent.session.worktree) await options.releaseWorktree(id, intent.session.worktree)
             intent.session.state = 'Interrupted'
             await persist(intent)
-            return { _tag: 'Ok', value: session(intent) }
+            return {
+              _tag: 'Ok',
+              value: session(intent),
+            }
           }
           if (cancelled._tag === 'Conflict') await reconcile(intent)
         }
@@ -549,7 +594,10 @@ export async function createTerminalManager(options: {
         await persist(intent)
         await options.processHost.stop(intent.unit, intent.invocationId)
         await reconcile(intent)
-        return { _tag: 'Ok', value: session(intent) }
+        return {
+          _tag: 'Ok',
+          value: session(intent),
+        }
       })
     },
   }

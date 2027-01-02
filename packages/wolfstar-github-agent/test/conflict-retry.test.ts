@@ -24,7 +24,12 @@ function setup(path = ':memory:', mutationsEnabled = true) {
   store.syncRepositories([mapping], at(0))
   store.setRepositoryWritesEnabled(mapping.github, true)
   const subject = pullRequestItem()
-  const observed = store.recordObservation({ externalId: 'initial', observedAt: at(0), source: 'poll', subject })
+  const observed = store.recordObservation({
+    externalId: 'initial',
+    observedAt: at(0),
+    source: 'poll',
+    subject,
+  })
   if (observed._tag !== 'Inserted') throw new Error('Expected a new pull request.')
   const task = store.claimNextConflictTask('first-agent', at(1), 60_000)
   if (task === null) throw new Error('Expected the first conflict Task.')
@@ -45,7 +50,13 @@ function setup(path = ':memory:', mutationsEnabled = true) {
     requestedBy: 'dashboard',
     at: at(seconds),
   })
-  return { store, mapping, subject, task, request }
+  return {
+    store,
+    mapping,
+    subject,
+    task,
+    request,
+  }
 }
 
 describe('explicit conflict verification retry', () => {
@@ -152,13 +163,37 @@ describe('explicit conflict verification retry', () => {
   })
 
   it.each([
-    { name: 'disabled conflicts', change: { conflictResolution: false } },
-    { name: 'external repository', change: { ownership: 'external' } },
-    { name: 'disallowed branch', change: { writablePullRequestHeadPrefixes: ['docs/'] } },
-    { name: 'disallowed author', change: { writablePullRequestAuthors: ['another-owner'] } },
+    {
+      name: 'disabled conflicts',
+      change: { conflictResolution: false },
+    },
+    {
+      name: 'external repository',
+      change: { ownership: 'external' },
+    },
+    {
+      name: 'disallowed branch',
+      change: {
+        writablePullRequestHeadPrefixes: ['docs/'],
+      },
+    },
+    {
+      name: 'disallowed author',
+      change: {
+        writablePullRequestAuthors: ['another-owner'],
+      },
+    },
   ] satisfies Array<{ name: string; change: Partial<RepositoryMapping> }>)('rejects $name', ({ change }) => {
     const { store, mapping, request } = setup()
-    store.syncRepositories([{ ...mapping, ...change }], at(3))
+    store.syncRepositories(
+      [
+        {
+          ...mapping,
+          ...change,
+        },
+      ],
+      at(3),
+    )
     expect(store.requestReviewRerun(request('authority-revoked', 4))).toEqual({
       _tag: 'Rejected',
       reason: { _tag: 'ReviewNotReady' },
@@ -172,10 +207,20 @@ describe('explicit conflict verification retry', () => {
       const { store, mapping, subject, task, request } = setup()
       if (control === 'writes') store.setRepositoryWritesEnabled(mapping.github, false)
       if (control === 'pause') store.setRepositoryPaused(mapping.github, true)
-      if (control === 'dismiss')
-        store.dismissItem({ repository: mapping.github, itemNumber: subject.number, at: at(3) })
-      if (control === 'cancel') store.cancelTask({ taskId: task.id, at: at(3) })
-      if (control === 'review cancellation')
+      if (control === 'dismiss') {
+        store.dismissItem({
+          repository: mapping.github,
+          itemNumber: subject.number,
+          at: at(3),
+        })
+      }
+      if (control === 'cancel') {
+        store.cancelTask({
+          taskId: task.id,
+          at: at(3),
+        })
+      }
+      if (control === 'review cancellation') {
         store.cancelReviewForHead({
           repository: mapping.github,
           pullRequestNumber: subject.number,
@@ -184,17 +229,21 @@ describe('explicit conflict verification retry', () => {
           requestedBy: 'wolfstar-project',
           at: at(3),
         })
-      if (control === 'stop')
+      }
+      if (control === 'stop') {
         store.stopReviewForHead({
           repository: mapping.github,
           pullRequestNumber: subject.number,
           headSha: subject.headSha,
           at: at(3),
         })
+      }
       if (control === 'approval') store.setSelectionMode('manual')
       expect(store.requestReviewRerun(request('must-stay-blocked', 4))).toEqual({
         _tag: 'Rejected',
-        reason: { _tag: control === 'stop' ? 'ReviewStopped' : 'ReviewNotReady' },
+        reason: {
+          _tag: control === 'stop' ? 'ReviewStopped' : 'ReviewNotReady',
+        },
       })
     },
   )
@@ -209,7 +258,13 @@ describe('explicit conflict verification retry', () => {
 
   it.each(['github_comment', 'repair_dispute'] as const)('does not let %s retry conflict work', (source) => {
     const { store, request } = setup()
-    expect(store.requestReviewRerun({ ...request('wrong-source'), source, requestedBy: 'wolfstar-project' })).toEqual({
+    expect(
+      store.requestReviewRerun({
+        ...request('wrong-source'),
+        source,
+        requestedBy: 'wolfstar-project',
+      }),
+    ).toEqual({
       _tag: 'Rejected',
       reason: { _tag: 'ReviewNotReady' },
     })
@@ -227,7 +282,10 @@ describe('explicit conflict verification retry', () => {
       externalId: 'changed',
       observedAt: at(3),
       source: 'poll',
-      subject: { ...subject, ...change },
+      subject: {
+        ...subject,
+        ...change,
+      },
     })
     expect(store.requestReviewRerun(request('stale-selection', 4))._tag).toBe('Rejected')
   })
@@ -242,20 +300,33 @@ describe('explicit conflict verification retry', () => {
     })
     if (observed._tag !== 'Inserted') throw new Error('Expected the advanced base Revision.')
 
-    expect(store.requestReviewRerun({ ...request('fresh-selection', 4), revisionId: observed.revisionId })).toEqual({
-      _tag: 'Queued',
-      taskId: task.id,
-    })
+    expect(
+      store.requestReviewRerun({
+        ...request('fresh-selection', 4),
+        revisionId: observed.revisionId,
+      }),
+    ).toEqual({ _tag: 'Queued', taskId: task.id })
     expect(store.claimNextConflictTask('fresh-agent', at(124), 60_000)?.pullRequest.baseSha).toBe('advanced-base')
   })
 
   it('requires Approval and maintainer access before retrying a fork', () => {
     const { store, mapping, subject, task, request } = setup()
     const fork = { ...subject, author: 'contributor', headRepository: 'contributor/example' }
-    const observed = store.recordObservation({ externalId: 'fork', observedAt: at(3), source: 'poll', subject: fork })
+    const observed = store.recordObservation({
+      externalId: 'fork',
+      observedAt: at(3),
+      source: 'poll',
+      subject: fork,
+    })
     if (observed._tag !== 'Inserted') throw new Error('Expected the fork Revision.')
-    const input = { ...request('fork-retry', 4), revisionId: observed.revisionId }
-    expect(store.requestReviewRerun(input)).toEqual({ _tag: 'Rejected', reason: { _tag: 'ReviewNotReady' } })
+    const input = {
+      ...request('fork-retry', 4),
+      revisionId: observed.revisionId,
+    }
+    expect(store.requestReviewRerun(input)).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'ReviewNotReady' },
+    })
     expect(
       store.approvePullRequest({
         repository: mapping.github,
@@ -265,7 +336,12 @@ describe('explicit conflict verification retry', () => {
         at: at(5),
       })._tag,
     ).toBe('Approved')
-    expect(store.requestReviewRerun({ ...input, at: at(6) })).toEqual({ _tag: 'Queued', taskId: task.id })
+    expect(
+      store.requestReviewRerun({
+        ...input,
+        at: at(6),
+      }),
+    ).toEqual({ _tag: 'Queued', taskId: task.id })
     const denied = store.recordObservation({
       externalId: 'fork-access-revoked',
       observedAt: at(7),
@@ -275,8 +351,16 @@ describe('explicit conflict verification retry', () => {
     if (denied._tag !== 'Inserted' && denied._tag !== 'Duplicate')
       throw new Error('Expected the revoked maintainer access Revision.')
     expect(
-      store.requestReviewRerun({ ...input, requestId: 'revoked-fork', revisionId: denied.revisionId, at: at(8) }),
-    ).toEqual({ _tag: 'Rejected', reason: { _tag: 'ReviewNotReady' } })
+      store.requestReviewRerun({
+        ...input,
+        requestId: 'revoked-fork',
+        revisionId: denied.revisionId,
+        at: at(8),
+      }),
+    ).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'ReviewNotReady' },
+    })
   })
 
   it('leaves an active conflict Agent on its existing lease', () => {
@@ -292,55 +376,6 @@ describe('explicit conflict verification retry', () => {
         workerId: running.state.workerId,
         fence: running.state.fence,
         at: at(6),
-        leaseMilliseconds: 60_000,
-      }),
-    ).toBe(true)
-  })
-
-  it('does not take an Item from an active owner-requested Repair', () => {
-    const { store, subject, request } = setup()
-    const clean = store.recordObservation({
-      externalId: 'clean',
-      observedAt: at(3),
-      source: 'poll',
-      subject: { ...subject, mergeState: 'clean' },
-    })
-    if (clean._tag !== 'Inserted') throw new Error('Expected the clean Revision.')
-    const review = store.claimNextAdversarialReviewTask('reviewer', at(4), 60_000)!
-    store.completeWorkerTask({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: at(5),
-      evidence: 'Review completed.',
-    })
-    const change = store.requestPullRequestChange({
-      ...request('owner-change', 6),
-      revisionId: clean.revisionId,
-      requestedBy: 'wolfstar-project',
-      instruction: 'Preserve the new parser ordering.',
-    })
-    expect(change._tag).toBe('Queued')
-    const repair = store.claimNextReviewFixTask('repair-agent', at(7), 60_000)!
-    const conflicting = store.recordObservation({
-      externalId: 'conflicting-again',
-      observedAt: at(8),
-      source: 'poll',
-      subject,
-    })
-    if (conflicting._tag !== 'Inserted' && conflicting._tag !== 'Duplicate')
-      throw new Error('Expected the conflicting Revision.')
-
-    expect(store.requestReviewRerun({ ...request('competing-retry', 9), revisionId: conflicting.revisionId })).toEqual({
-      _tag: 'Rejected',
-      reason: { _tag: 'ReviewNotReady' },
-    })
-    expect(
-      store.heartbeatTask({
-        taskId: repair.id,
-        workerId: repair.state.workerId,
-        fence: repair.state.fence,
-        at: at(10),
         leaseMilliseconds: 60_000,
       }),
     ).toBe(true)

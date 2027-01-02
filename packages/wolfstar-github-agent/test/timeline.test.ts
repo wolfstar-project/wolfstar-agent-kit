@@ -55,7 +55,11 @@ function task(overrides: Partial<TimelineTaskRecord> = {}): TimelineTaskRecord {
 function history(overrides: Partial<TimelineHistory> = {}): TimelineHistory {
   return {
     generatedAt: new Date(now).toISOString(),
-    deliveries: { start: new Date(now - 2 * hour).toISOString(), bucketSeconds: 60, counts: [] },
+    deliveries: {
+      start: new Date(now - 2 * hour).toISOString(),
+      bucketSeconds: 60,
+      counts: [],
+    },
     tasks: [],
     itemEvents: [],
     routineRuns: [],
@@ -93,7 +97,11 @@ describe('timeline view', () => {
 
 describe('delivery bins', () => {
   it('sums minute buckets into wider bins inside the range', () => {
-    const series = { start: '2026-11-20T00:00:00.000Z', bucketSeconds: 60, counts: [1, 2, 3, 4, 5, 6] }
+    const series = {
+      start: '2026-11-20T00:00:00.000Z',
+      bucketSeconds: 60,
+      counts: [1, 2, 3, 4, 5, 6],
+    }
     const start = Date.parse(series.start)
     expect(deliveryBins(series, start, start + 6 * minute, 2 * minute).map((bin) => bin.count)).toEqual([3, 7, 11])
     expect(deliveryBins(series, start + 2 * minute, start + 4 * minute, 2 * minute).map((bin) => bin.count)).toEqual([
@@ -106,16 +114,24 @@ describe('timeline sections', () => {
   const window = { from: now - 6 * hour, to: now + 2 * hour }
 
   it('puts a decision in Needs you with a wait mark from its last update', () => {
-    const entry = queueEntry({ state: { _tag: 'AwaitingApproval', kind: 'review' } })
+    const entry = queueEntry({
+      state: { _tag: 'AwaitingApproval', kind: 'review' },
+    })
     const sections = timelineSections({
-      snapshot: dashboardSnapshot({ queue: [entry] }),
+      snapshot: dashboardSnapshot({
+        queue: [entry],
+      }),
       history: history(),
       now,
       ...window,
     })
     const needsYou = sections.find((section) => section._tag === 'NeedsYou')!
     expect(needsYou.rows).toHaveLength(1)
-    expect(needsYou.rows[0]!.marks).toContainEqual({ _tag: 'Wait', since: Date.parse(entry.updatedAt), owner: 'You' })
+    expect(needsYou.rows[0]!.marks).toContainEqual({
+      _tag: 'Wait',
+      since: Date.parse(entry.updatedAt),
+      owner: 'You',
+    })
   })
 
   it('never repeats an item with a live row in Earlier', () => {
@@ -125,8 +141,12 @@ describe('timeline sections', () => {
       state: { _tag: 'Queued', work: 'adversarial_review' },
     })
     const sections = timelineSections({
-      snapshot: dashboardSnapshot({ queue: [entry] }),
-      history: history({ tasks: [task()] }),
+      snapshot: dashboardSnapshot({
+        queue: [entry],
+      }),
+      history: history({
+        tasks: [task()],
+      }),
       now,
       ...window,
     })
@@ -186,7 +206,9 @@ describe('timeline sections', () => {
     })
     const sections = timelineSections({
       snapshot: dashboardSnapshot(),
-      history: history({ tasks: [older, newer, outside] }),
+      history: history({
+        tasks: [older, newer, outside],
+      }),
       now,
       ...window,
     })
@@ -200,7 +222,10 @@ describe('timeline history parsing', () => {
     expect(parseTimelineHistory(history())).toEqual(history())
     expect(parseTimelineHistory('<!doctype html><html></html>')).toBeUndefined()
     expect(
-      parseTimelineHistory({ ...history(), deliveries: { start: 'x', bucketSeconds: 0, counts: [] } }),
+      parseTimelineHistory({
+        ...history(),
+        deliveries: { start: 'x', bucketSeconds: 0, counts: [] },
+      }),
     ).toBeUndefined()
     expect(parseTimelineHistory({ generatedAt: 'now' })).toBeUndefined()
   })

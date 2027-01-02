@@ -17,8 +17,24 @@ describe('renamed GitHub App repositories', () => {
     .toString()
 
   it.each([
-    ['read', { contents: 'read', issues: 'read', metadata: 'read', pull_requests: 'read' }],
-    ['item_write', { contents: 'read', issues: 'write', metadata: 'read', pull_requests: 'write' }],
+    [
+      'read',
+      {
+        contents: 'read',
+        issues: 'read',
+        metadata: 'read',
+        pull_requests: 'read',
+      },
+    ],
+    [
+      'item_write',
+      {
+        contents: 'read',
+        issues: 'write',
+        metadata: 'read',
+        pull_requests: 'write',
+      },
+    ],
   ] as const)(
     'scopes %s to the renamed repository after the old installation name returns 404',
     async (access, permissions) => {
@@ -54,7 +70,12 @@ describe('renamed GitHub App repositories', () => {
       expect(await provider.getToken('wolfstar-project/ripast', access)).toEqual(
         ok({ token: 'scoped-token', expiresAt: '2126-01-01T00:00:00Z' }),
       )
-      expect(minted).toEqual([{ repositories: ['ripide'], permissions }])
+      expect(minted).toEqual([
+        {
+          repositories: ['ripide'],
+          permissions,
+        },
+      ])
     },
   )
 
@@ -105,12 +126,36 @@ describe('renamed GitHub App repositories', () => {
 
 describe('gitHub App authentication', () => {
   it.each([
-    ['read', { contents: 'read', issues: 'read', metadata: 'read', pull_requests: 'read' }],
+    [
+      'read',
+      {
+        contents: 'read',
+        issues: 'read',
+        metadata: 'read',
+        pull_requests: 'read',
+      },
+    ],
     ['deployments_read', { deployments: 'read', metadata: 'read' }],
-    ['checks_read', { actions: 'read', checks: 'read', metadata: 'read', statuses: 'read' }],
+    [
+      'checks_read',
+      {
+        actions: 'read',
+        checks: 'read',
+        metadata: 'read',
+        statuses: 'read',
+      },
+    ],
     ['check_write', { checks: 'write', metadata: 'read' }],
     ['contents_write', { contents: 'write', metadata: 'read' }],
-    ['item_write', { contents: 'read', issues: 'write', metadata: 'read', pull_requests: 'write' }],
+    [
+      'item_write',
+      {
+        contents: 'read',
+        issues: 'write',
+        metadata: 'read',
+        pull_requests: 'write',
+      },
+    ],
     ['pull_request_merge', { contents: 'write', metadata: 'read', pull_requests: 'write' }],
     ['review_thread_write', { contents: 'write', metadata: 'read', pull_requests: 'write' }],
     ['workflows_write', { contents: 'write', metadata: 'read', workflows: 'write' }],
@@ -192,7 +237,11 @@ describe('gitHub App authentication', () => {
         issued += 1
         return Promise.resolve(
           issued === 1
-            ? { token: 'short-token', expiresAt: '2126-01-01T00:00:00.000Z', permissions: { metadata: 'read' } }
+            ? {
+                token: 'short-token',
+                expiresAt: '2126-01-01T00:00:00.000Z',
+                permissions: { metadata: 'read' },
+              }
             : { token: 'full-token', expiresAt: '2126-01-01T00:00:00.000Z', permissions: input.permissions },
         )
       },
@@ -215,7 +264,13 @@ describe('gitHub App authentication', () => {
         Promise.resolve({
           token: 'wide-token',
           expiresAt: '2126-01-01T00:00:00.000Z',
-          permissions: { checks: 'read', contents: 'write', issues: 'write', metadata: 'read', pull_requests: 'write' },
+          permissions: {
+            checks: 'read',
+            contents: 'write',
+            issues: 'write',
+            metadata: 'read',
+            pull_requests: 'write',
+          },
         }),
     })
 
@@ -299,7 +354,10 @@ describe('rejected credential recovery', () => {
     const refreshed = await provider.getToken('wolfstar-project/example', 'read')
 
     expect(minted).toEqual([{ refresh: false }, { refresh: true }])
-    expect(refreshed).toEqual({ _tag: 'Ok', value: { token: 'token-2', expiresAt: '2126-01-01T00:00:00.000Z' } })
+    expect(refreshed).toEqual({
+      _tag: 'Ok',
+      value: { token: 'token-2', expiresAt: '2126-01-01T00:00:00.000Z' },
+    })
   })
 
   it('leaves other access levels of the same repository alone', async () => {
@@ -409,7 +467,10 @@ describe('createAuthenticatedClient', () => {
               return Promise.resolve(
                 new Response(
                   JSON.stringify(allowed ? [{ number: 1 }] : { message: 'Resource not accessible by integration' }),
-                  { status: allowed ? 200 : 403, headers: { 'content-type': 'application/json' } },
+                  {
+                    status: allowed ? 200 : 403,
+                    headers: { 'content-type': 'application/json' },
+                  },
                 ),
               )
             },
@@ -442,8 +503,18 @@ describe('createAuthenticatedClient', () => {
   })
 
   it.each([
-    { name: 'primary quota', status: 403, message: 'Forbidden', headers: { 'x-ratelimit-remaining': '0' } },
-    { name: 'secondary retry delay', status: 403, message: 'Forbidden', headers: { 'retry-after': '60' } },
+    {
+      name: 'primary quota',
+      status: 403,
+      message: 'Forbidden',
+      headers: { 'x-ratelimit-remaining': '0' },
+    },
+    {
+      name: 'secondary retry delay',
+      status: 403,
+      message: 'Forbidden',
+      headers: { 'retry-after': '60' },
+    },
     {
       name: 'secondary response message',
       status: 403,
@@ -456,7 +527,12 @@ describe('createAuthenticatedClient', () => {
       message: 'You have triggered an abuse detection mechanism.',
       headers: {},
     },
-    { name: 'explicit rate limit status', status: 429, message: 'Too many requests', headers: {} },
+    {
+      name: 'explicit rate limit status',
+      status: 429,
+      message: 'Too many requests',
+      headers: {},
+    },
   ])('preserves the credential when GitHub reports $name', async ({ status, message, headers }) => {
     const tokens = tokenProvider(['replacement-token'])
     let requests = 0

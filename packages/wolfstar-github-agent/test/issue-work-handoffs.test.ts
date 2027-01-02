@@ -22,7 +22,12 @@ function readyIssues(numbers = [12], path = ':memory:') {
   store.syncRepositories([repositoryMapping()], at(0))
   const issues = numbers.map((number) => issueItem({ number, author: 'wolfstar-project' }))
   for (const issue of issues) {
-    store.recordObservation({ externalId: `issue-${issue.number}`, observedAt: at(1), source: 'poll', subject: issue })
+    store.recordObservation({
+      externalId: `issue-${issue.number}`,
+      observedAt: at(1),
+      source: 'poll',
+      subject: issue,
+    })
     const triage = store.claimNextIssueTriageTask('triage', at(2), 600_000)!
     store.completeWorkerTask({
       taskId: triage.id,
@@ -99,7 +104,11 @@ describe('issue work handoffs', () => {
     expect(store.listIncidents()).toMatchObject([
       {
         kind: 'resource_limit',
-        recovery: { _tag: 'Retrying', attempt: 1, nextAttemptAt: at(66) },
+        recovery: {
+          _tag: 'Retrying',
+          attempt: 1,
+          nextAttemptAt: at(66),
+        },
       },
     ])
     store = reopen(store, path)
@@ -113,7 +122,10 @@ describe('issue work handoffs', () => {
     expect(store.claimNextIssueWorkTask('retry', at(65), 600_000)).toBeNull()
     expect(store.retryRecoverableWorkerFailures(at(66))).toBe(1)
     const retry = store.claimNextIssueWorkTask('retry', at(67), 600_000)!
-    expect(retry).toMatchObject({ id: task.id, state: { fence: task.state.fence + 1 } })
+    expect(retry).toMatchObject({
+      id: task.id,
+      state: { fence: task.state.fence + 1 },
+    })
     expect(
       store.failTask({
         taskId: retry.id,
@@ -131,7 +143,12 @@ describe('issue work handoffs', () => {
     })
     expect(store.retryRecoverableWorkerFailures(at(1000))).toBe(0)
     expect(store.claimNextIssueWorkTask('third', at(1001), 600_000)).toBeNull()
-    expect(store.listIncidents()).toMatchObject([{ kind: 'resource_limit', recovery: { _tag: 'Exhausted' } }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        kind: 'resource_limit',
+        recovery: { _tag: 'Exhausted' },
+      },
+    ])
     expect(store.getDashboardSnapshot(at(1001)).queue[0]?.state).toMatchObject({
       _tag: 'ActionRequired',
       reason: MEMORY_BUDGET_EXHAUSTED,
@@ -152,14 +169,19 @@ describe('issue work handoffs', () => {
         at: at(6),
         reason: MEMORY_BUDGET_EXHAUSTED,
       })
-      if (action === 'cancel') store.cancelTask({ taskId: task.id, at: at(7) })
-      else
+      if (action === 'cancel') {
+        store.cancelTask({
+          taskId: task.id,
+          at: at(7),
+        })
+      } else {
         store.recordObservation({
           externalId: 'closed-memory-issue',
           observedAt: at(7),
           source: 'poll',
           subject: { ...issue!, state: 'closed' },
         })
+      }
       expect(store.retryRecoverableWorkerFailures(at(1000))).toBe(0)
       expect(store.claimNextIssueWorkTask('retry', at(1001), 600_000)).toBeNull()
     }
@@ -179,7 +201,12 @@ describe('issue work handoffs', () => {
       reason: 'The base branch changed before publication.',
     })
 
-    store.recordObservation({ externalId: 'issue-12', observedAt: at(9), source: 'poll', subject: issue! })
+    store.recordObservation({
+      externalId: 'issue-12',
+      observedAt: at(9),
+      source: 'poll',
+      subject: issue!,
+    })
 
     expect(store.claimNextIssueWorkTask('retry', at(10), 600_000)).toMatchObject({
       id: task.id,
@@ -203,7 +230,12 @@ describe('issue work handoffs', () => {
         at: at(second + 3),
         reason: 'The base branch changed before publication.',
       })
-      store.recordObservation({ externalId: 'issue-12', observedAt: at(second + 4), source: 'poll', subject: issue! })
+      store.recordObservation({
+        externalId: 'issue-12',
+        observedAt: at(second + 4),
+        source: 'poll',
+        subject: issue!,
+      })
     }
 
     expect(store.claimNextIssueWorkTask('retry', at(100), 600_000)).toBeNull()
@@ -219,8 +251,16 @@ describe('issue work handoffs', () => {
       issues: [issue],
     } = readyIssues()
     const task = store.getDashboardSnapshot(at(4)).tasks.find((t) => t.kind === 'issue_work')!
-    store.cancelTask({ taskId: task.id, at: at(5) })
-    store.recordObservation({ externalId: 'issue-12', observedAt: at(6), source: 'poll', subject: issue! })
+    store.cancelTask({
+      taskId: task.id,
+      at: at(5),
+    })
+    store.recordObservation({
+      externalId: 'issue-12',
+      observedAt: at(6),
+      source: 'poll',
+      subject: issue!,
+    })
 
     expect(store.claimNextIssueWorkTask('retry', at(7), 600_000)).toBeNull()
     expect(store.getDashboardSnapshot(at(7)).queue[0]?.state).toEqual({
@@ -280,7 +320,11 @@ describe('issue work handoffs', () => {
 
     expect(single).toMatchObject({ _tag: 'OpenPullRequest', issueNumber: 12 })
     expect(single).not.toHaveProperty('combinedIssueNumbers')
-    expect(combined).toMatchObject({ _tag: 'OpenPullRequest', issueNumber: 12, combinedIssueNumbers: [13, 14] })
+    expect(combined).toMatchObject({
+      _tag: 'OpenPullRequest',
+      issueNumber: 12,
+      combinedIssueNumbers: [13, 14],
+    })
   })
 
   it('retains the combined publication across a restart and prevents a second Batch claiming it', () => {
@@ -314,10 +358,18 @@ describe('issue work handoffs', () => {
     const companion = store
       .getDashboardSnapshot(at(8))
       .tasks.find((t) => t.kind === 'issue_work' && t.issueNumber === 13)!
-    store.cancelTask({ taskId: companion.id, at: at(8) })
+    store.cancelTask({
+      taskId: companion.id,
+      at: at(8),
+    })
 
     expect(
-      store.authorizePublication({ commandId: command.id, workerId: 'publisher', fence: command.fence, at: at(9) }),
+      store.authorizePublication({
+        commandId: command.id,
+        workerId: 'publisher',
+        fence: command.fence,
+        at: at(9),
+      }),
     ).toBe(false)
     expect(store.claimNextPublication('retry', at(700), 600_000)).toBeNull()
     expect(store.getDashboardSnapshot(at(701)).tasks.find((t) => t.id === companion.id)?.state).toEqual({
@@ -336,7 +388,13 @@ describe('issue work handoffs', () => {
       workerId: 'batch',
       fence: batch.state.fence,
       at: at(6),
-      units: [{ issueNumbers: [12, 13], dependsOn: null, rationale: 'One repair.' }],
+      units: [
+        {
+          issueNumbers: [12, 13],
+          dependsOn: null,
+          rationale: 'One repair.',
+        },
+      ],
     })
     if (units._tag === 'Err') throw new Error(units.error)
     const primary = store.claimBatchUnitTask({
@@ -375,7 +433,12 @@ describe('issue work handoffs', () => {
       at: at(10),
       reason: 'The base branch changed before publication.',
     })
-    store.completeBatch({ batchId: batch.id, workerId: 'batch', fence: batch.state.fence, at: at(11) })
+    store.completeBatch({
+      batchId: batch.id,
+      workerId: 'batch',
+      fence: batch.state.fence,
+      at: at(11),
+    })
     stores.splice(stores.indexOf(store), 1)
     store.close()
     // Reconstruct the old on-disk state as the migration's input.
@@ -388,13 +451,14 @@ describe('issue work handoffs', () => {
 
     const migrated = openJournalStore(path)
     stores.push(migrated)
-    for (const issue of issues)
+    for (const issue of issues) {
       migrated.recordObservation({
         externalId: `issue-${issue.number}`,
         observedAt: at(12),
         source: 'poll',
         subject: issue,
       })
+    }
     expect(
       migrated
         .getDashboardSnapshot(at(13))

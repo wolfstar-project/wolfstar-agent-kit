@@ -122,7 +122,12 @@ const handoffFieldSchema = {
     { type: 'null' },
     {
       type: 'object',
-      properties: { message: { type: 'string' }, replyTo: { type: ['integer', 'null'] } },
+      properties: {
+        message: { type: 'string' },
+        replyTo: {
+          type: ['integer', 'null'],
+        },
+      },
       required: ['message', 'replyTo'],
       additionalProperties: false,
     },
@@ -200,7 +205,10 @@ export function withRepositoryHandoffs(
             if (handoff._tag === 'Ok') draft = handoff.value
             else options.log(`Task ${task.id} returned an invalid Handoff. ${handoff.error}`)
           }
-          yield { ...event, text: JSON.stringify(result) }
+          yield {
+            ...event,
+            text: JSON.stringify(result),
+          }
         } else {
           yield event
         }
@@ -224,12 +232,18 @@ export function withRepositoryHandoffs(
           try {
             const posted = options.handoffs.postTask(task, fence, {
               message: acceptedDraft.message,
-              ...(acceptedDraft.replyTo === undefined ? { item: taskItem(task) } : { replyTo: acceptedDraft.replyTo }),
+              ...(acceptedDraft.replyTo === undefined
+                ? {
+                    item: taskItem(task),
+                  }
+                : { replyTo: acceptedDraft.replyTo }),
             })
             if (posted._tag === 'Err') options.log(`Task ${task.id} could not post a Handoff. ${posted.error.message}`)
           } catch (error) {
             options.log(
-              `Task ${task.id} could not post a Handoff. ${redactSecrets(error instanceof Error ? error.message : 'The Journal write failed.')}`,
+              `Task ${task.id} could not post a Handoff. ${redactSecrets(
+                error instanceof Error ? error.message : 'The Journal write failed.',
+              )}`,
             )
           }
         },

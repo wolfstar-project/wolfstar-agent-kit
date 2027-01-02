@@ -27,11 +27,18 @@ export function createTimelineHistoryLoader(
     if (!Number.isFinite(window.from) || !Number.isFinite(window.to) || window.to <= window.from) return
     if (!force && (covers(loaded, window) || covers(requested, window))) return
     const current = ++revision
-    const bounds = { from: Math.floor(window.from - margin), to: Math.ceil(window.to + margin) }
+    const bounds = {
+      from: Math.floor(window.from - margin),
+      to: Math.ceil(window.to + margin),
+    }
     requested = bounds
     const chunks: TimelineWindow[] = []
-    for (let from = bounds.from; from < bounds.to; from += maximumWindow)
-      chunks.push({ from, to: Math.min(from + maximumWindow, bounds.to) })
+    for (let from = bounds.from; from < bounds.to; from += maximumWindow) {
+      chunks.push({
+        from,
+        to: Math.min(from + maximumWindow, bounds.to),
+      })
+    }
 
     await Promise.all(
       chunks.map((chunk) =>

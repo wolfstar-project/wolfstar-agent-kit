@@ -40,8 +40,13 @@ function codexParser(includeParts: boolean) {
   const seen = new Set<string>()
   const calls = new Map<string, Part>()
   const append = (data: unknown, time: number, role = 'assistant') => {
-    if (session !== undefined && includeParts)
-      session.parts.push({ data: JSON.stringify(data), mdata: JSON.stringify({ role }), time_created: time })
+    if (session !== undefined && includeParts) {
+      session.parts.push({
+        data: JSON.stringify(data),
+        mdata: JSON.stringify({ role }),
+        time_created: time,
+      })
+    }
   }
   function accept(raw: string) {
     if (!raw.trim()) return
@@ -145,7 +150,10 @@ function codexParser(includeParts: boolean) {
         data: JSON.stringify({
           type: 'tool',
           tool: typeof command === 'string' ? 'bash' : payload.name,
-          state: { input: typeof command === 'string' ? { command } : input, status: 'running' },
+          state: {
+            input: typeof command === 'string' ? { command } : input,
+            status: 'running',
+          },
         }),
         mdata: '{"role":"assistant"}',
         time_created: time,
@@ -169,8 +177,9 @@ function codexParser(includeParts: boolean) {
   return {
     accept,
     finish() {
-      if (session !== undefined && includeParts)
+      if (session !== undefined && includeParts) {
         session.parts.push(...[...calls.entries()].filter(([id]) => !seen.has(id)).map(([, part]) => part))
+      }
       session?.parts.sort((a, b) => a.time_created - b.time_created)
       return { session, malformed }
     },
@@ -185,7 +194,11 @@ export function parseCodexSession(text: string) {
 
 async function readSession(path: string, includeParts: boolean) {
   const parser = codexParser(includeParts)
-  for await (const line of createInterface({ input: createReadStream(path), crlfDelay: Infinity })) parser.accept(line)
+  for await (const line of createInterface({
+    input: createReadStream(path),
+    crlfDelay: Infinity,
+  }))
+    parser.accept(line)
   return parser.finish()
 }
 
@@ -204,7 +217,7 @@ async function main(args: string[]) {
     return
   }
   const since = Number(args[0])
-  if (!Number.isFinite(since)) throw new Error('Set the earliest session timestamp in milliseconds.')
+  if (!Number.isFinite(since)) throw new TypeError('Set the earliest session timestamp in milliseconds.')
   const roots = args.slice(1)
   if (roots.length === 0)
     roots.push(
@@ -225,7 +238,12 @@ async function main(args: string[]) {
         sessions.set(session.id, { ...session, file })
     }
   }
-  console.log(JSON.stringify({ sessions: [...sessions.values()], malformed }))
+  console.log(
+    JSON.stringify({
+      sessions: [...sessions.values()],
+      malformed,
+    }),
+  )
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

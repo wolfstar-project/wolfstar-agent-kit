@@ -1,4 +1,4 @@
-import type { RepositoryMapping, StoredReviewForHead } from '../src/types.ts'
+import type { RepositoryMapping } from '../src/types.ts'
 import { Buffer } from 'node:buffer'
 import { DatabaseSync } from 'node:sqlite'
 import { Octokit } from 'octokit'
@@ -56,13 +56,18 @@ it('stops a release comment retry when Pause arrives during authentication refre
   const tokens = {
     getToken: async () => {
       if (++tokenCalls === 2) allowed = false
-      return { _tag: 'Ok' as const, value: { token: 'test', expiresAt: '2099-01-01' } }
+      return {
+        _tag: 'Ok' as const,
+        value: { token: 'test', expiresAt: '2099-01-01' },
+      }
     },
     invalidate: () => {},
   }
   const run = () =>
     reconcilePackageReleases({
-      logger: { error: () => undefined },
+      logger: {
+        error: () => undefined,
+      },
       repository: mapping,
       webhookReady: true,
       store,
@@ -73,12 +78,14 @@ it('stops a release comment retry when Pause arrives during authentication refre
         ...createPackageReleaseSource({
           publicText: testPublicText,
           repository: mapping,
-          actors: { repository: { login: 'wolfstar-github-agent[bot]', tokens }, user: { login: 'unused', tokens } },
+          actors: {
+            repository: { login: 'wolfstar-github-agent[bot]', tokens },
+            user: { login: 'unused', tokens },
+          },
           assertLease,
           signal,
           now: () => new Date(),
           template: async () => '',
-          review: () => ({ _tag: 'None' }),
           createClient: (clientOptions) =>
             new Octokit({
               ...clientOptions,
@@ -128,13 +135,18 @@ it('stops the Octokit request when Pause arrives during credential acquisition',
   const tokens = {
     getToken: async () => {
       allowed = false
-      return { _tag: 'Ok' as const, value: { token: 'test', expiresAt: '2099-01-01' } }
+      return {
+        _tag: 'Ok' as const,
+        value: { token: 'test', expiresAt: '2099-01-01' },
+      }
     },
     invalidate: () => {},
   }
   try {
     const result = await reconcilePackageReleases({
-      logger: { error: () => undefined },
+      logger: {
+        error: () => undefined,
+      },
       repository: mapping,
       webhookReady: true,
       store,
@@ -145,12 +157,14 @@ it('stops the Octokit request when Pause arrives during credential acquisition',
         createPackageReleaseSource({
           publicText: testPublicText,
           repository: mapping,
-          actors: { repository: { login: 'wolfstar-github-agent[bot]', tokens }, user: { login: 'unused', tokens } },
+          actors: {
+            repository: { login: 'wolfstar-github-agent[bot]', tokens },
+            user: { login: 'unused', tokens },
+          },
           assertLease,
           signal,
           now: () => new Date(),
           template: async () => '',
-          review: () => ({ _tag: 'None' }),
           createClient: (clientOptions) =>
             new Octokit({
               ...clientOptions,
@@ -173,25 +187,36 @@ it('revalidates release candidates across passes and observes changed pull reque
   const cache = createGitHubResponseCache()
   const seen: Array<string | null> = []
   const responses = [
-    Response.json([{ number: 24, title: 'fix: handle input', draft: false }], { headers: { etag: '"open-1"' } }),
-    Response.json([], { headers: { etag: '"closed-1"' } }),
+    Response.json([{ number: 24, title: 'fix: handle input', draft: false }], {
+      headers: { etag: '"open-1"' },
+    }),
+    Response.json([], {
+      headers: { etag: '"closed-1"' },
+    }),
     new Response(null, { status: 304 }),
     new Response(null, { status: 304 }),
-    Response.json([{ number: 25, title: 'feat: add input', draft: false }], { headers: { etag: '"open-2"' } }),
+    Response.json([{ number: 25, title: 'feat: add input', draft: false }], {
+      headers: { etag: '"open-2"' },
+    }),
     new Response(null, { status: 304 }),
   ]
   const tokens = {
-    getToken: async () => ({ _tag: 'Ok' as const, value: { token: 'test', expiresAt: '2099-01-01' } }),
+    getToken: async () => ({
+      _tag: 'Ok' as const,
+      value: { token: 'test', expiresAt: '2099-01-01' },
+    }),
     invalidate: () => {},
   }
   const source = () =>
     createPackageReleaseSource({
       publicText: testPublicText,
       repository: mapping,
-      actors: { repository: { login: 'wolfstar-github-agent[bot]', tokens }, user: { login: 'unused', tokens } },
+      actors: {
+        repository: { login: 'wolfstar-github-agent[bot]', tokens },
+        user: { login: 'unused', tokens },
+      },
       template: async () => '',
       assertLease: () => {},
-      review: () => ({ _tag: 'None' }),
       signal: new AbortController().signal,
       now: () => new Date(),
       responseCache: cache,
@@ -221,7 +246,10 @@ it('reports release rate limits for the selected account and holds later request
   const gate = createGitHubRateLimitGate({ now })
   const tokens = gate.guard(
     {
-      getToken: async () => ({ _tag: 'Ok', value: { token: 'user-token', expiresAt: '2099-01-01' } }),
+      getToken: async () => ({
+        _tag: 'Ok',
+        value: { token: 'user-token', expiresAt: '2099-01-01' },
+      }),
       invalidate: () => {},
     },
     () => ({ _tag: 'User', login: 'wolfstar-project' }),
@@ -229,11 +257,19 @@ it('reports release rate limits for the selected account and holds later request
   let requests = 0
   const source = createPackageReleaseSource({
     publicText: testPublicText,
-    repository: { ...mapping, release: { ...mapping.release, credential: { _tag: 'User' } } },
-    actors: { repository: { login: 'unused', tokens }, user: { login: 'wolfstar-project', tokens } },
+    repository: {
+      ...mapping,
+      release: {
+        ...mapping.release,
+        credential: { _tag: 'User' },
+      },
+    },
+    actors: {
+      repository: { login: 'unused', tokens },
+      user: { login: 'wolfstar-project', tokens },
+    },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now,
     createClient: (clientOptions) =>
@@ -260,7 +296,11 @@ it('reports release rate limits for the selected account and holds later request
   })
   await expect(source.comment(24, 'status')).rejects.toThrow('API rate limit exceeded.')
   expect(gate.read()).toEqual([
-    { quota: { _tag: 'User', login: 'wolfstar-project' }, kind: 'Primary', retryAt: '2026-10-10T16:06:45.000Z' },
+    {
+      quota: { _tag: 'User', login: 'wolfstar-project' },
+      kind: 'Primary',
+      retryAt: '2026-10-10T16:06:45.000Z',
+    },
   ])
   await expect(source.comment(24, 'status')).rejects.toThrow('Requests pause until 2026-10-10T16:06:45.000Z.')
   expect(requests).toBe(1)
@@ -276,7 +316,7 @@ function fixture(
     ['tags/v1.0.0', mergeSha],
   ])
   const sources = new Map<string, string>()
-  let ready = false
+  let releaseMergeableState = 'clean'
   let merged = false
   let changedTree = false
   let published = false
@@ -300,7 +340,9 @@ function fixture(
     if (path.startsWith('/git/ref/')) {
       const value = refs.get(path.slice('/git/ref/'.length))
       if (value === undefined) return Response.json({ message: 'Not Found' }, { status: 404 })
-      data = { object: { sha: value } }
+      data = {
+        object: { sha: value },
+      }
     } else if (path === '/pulls/25' && req.method === 'GET') {
       data = {
         number: 25,
@@ -308,16 +350,28 @@ function fixture(
         merge_commit_sha: merged ? 'd'.repeat(40) : null,
         state: merged ? 'closed' : 'open',
         base: { ref: 'main' },
-        head: { sha: 'c'.repeat(40) },
-        mergeable_state: 'clean',
+        head: {
+          sha: 'c'.repeat(40),
+        },
+        mergeable_state: releaseMergeableState,
       }
     } else if (path === '/pulls/25/merge') {
       merged = true
-      data = { merged: true, sha: 'd'.repeat(40) }
+      data = {
+        merged: true,
+        sha: 'd'.repeat(40),
+      }
     } else if (path === `/git/commits/${'c'.repeat(40)}`) {
-      data = { tree: { sha: 'release-tree' }, parents: [{ sha }] }
+      data = {
+        tree: { sha: 'release-tree' },
+        parents: [{ sha }],
+      }
     } else if (path === `/git/commits/${'d'.repeat(40)}`) {
-      data = { tree: { sha: changedTree ? 'unexpected-tree' : 'release-tree' } }
+      data = {
+        tree: {
+          sha: changedTree ? 'unexpected-tree' : 'release-tree',
+        },
+      }
     } else if (path === '/pulls/24') {
       data = {
         merged: !sourceOpen,
@@ -332,7 +386,12 @@ function fixture(
         head: { sha: sourceHead },
       }
     } else if (path === '/pulls/24/commits') {
-      data = [{ sha: sourceHead, commit: { message: sourceTitle } }]
+      data = [
+        {
+          sha: sourceHead,
+          commit: { message: sourceTitle },
+        },
+      ]
     } else if (path === '/pulls/24/files') {
       data = files
     } else if (path === '/actions/runs') {
@@ -354,7 +413,10 @@ function fixture(
       if (path === '/contents/src/index.ts') {
         const source = sources.get(url.searchParams.get('ref') ?? '')
         if (source === undefined) return Response.json({ message: 'Not Found' }, { status: 404 })
-        data = { type: 'file', content: Buffer.from(source).toString('base64') }
+        data = {
+          type: 'file',
+          content: Buffer.from(source).toString('base64'),
+        }
       } else {
         data = {
           type: 'file',
@@ -372,7 +434,12 @@ function fixture(
       data = {
         status: 'ahead',
         total_commits: 1,
-        commits: [{ sha: rangeSha, commit: { message: 'fix: handle input' } }],
+        commits: [
+          {
+            sha: rangeSha,
+            commit: { message: 'fix: handle input' },
+          },
+        ],
         files,
       }
     } else if (path.endsWith('/check-runs')) {
@@ -384,8 +451,17 @@ function fixture(
         status: 'completed',
         conclusion: 'success',
       }
-      const tag = { ...main, id: 20, check_suite: { id: 20 } }
-      const extra = { ...main, id: 11, name: 'lint', conclusion: extraCheckConclusion }
+      const tag = {
+        ...main,
+        id: 20,
+        check_suite: { id: 20 },
+      }
+      const extra = {
+        ...main,
+        id: 11,
+        name: 'lint',
+        conclusion: extraCheckConclusion,
+      }
       const checkRuns = refs.has('tags/v1.0.1')
         ? url.searchParams.get('filter') === 'all'
           ? [tag, main, extra]
@@ -393,11 +469,15 @@ function fixture(
         : [main, extra]
       data = { total_count: checkRuns.length, check_runs: checkRuns }
     } else if (path === `/git/commits/${sha}`) {
-      data = { tree: { sha: 'base-tree' } }
+      data = {
+        tree: { sha: 'base-tree' },
+      }
     } else if (path === '/git/trees') {
       data = { sha: 'release-tree' }
     } else if (path === '/git/commits' && req.method === 'POST') {
-      data = { sha: 'c'.repeat(40) }
+      data = {
+        sha: 'c'.repeat(40),
+      }
     } else if (path === '/git/refs') {
       const body = writes.at(-1)!.body
       refs.set(String(body.ref).slice(5), String(body.sha))
@@ -463,7 +543,10 @@ function fixture(
       repository: {
         login: 'wolfstar-github-agent[bot]',
         tokens: {
-          getToken: async () => ({ _tag: 'Ok', value: { token: 'test', expiresAt: '2099-01-01' } }),
+          getToken: async () => ({
+            _tag: 'Ok',
+            value: { token: 'test', expiresAt: '2099-01-01' },
+          }),
           invalidate: () => {},
         },
       },
@@ -480,17 +563,6 @@ function fixture(
     },
     template: async () => '### 📚 Description',
     assertLease: () => {},
-    review: (): StoredReviewForHead =>
-      ready
-        ? ({
-            _tag: 'Current',
-            run: {
-              outcome: { _tag: 'Ready', confidence: 95 },
-              baseRef: 'main',
-              gates: { review: { _tag: 'Passed' }, merge: { _tag: 'Passed' }, ci: { _tag: 'Passed' } },
-            },
-          } as StoredReviewForHead)
-        : { _tag: 'None' },
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: (clientOptions) =>
@@ -502,7 +574,14 @@ function fixture(
       }),
     fetch: async () =>
       Response.json({
-        versions: { '1.0.0': { version: '1.0.0' }, ...(published ? { '1.0.1': { version: '1.0.1' } } : {}) },
+        versions: {
+          '1.0.0': { version: '1.0.0' },
+          ...(published
+            ? {
+                '1.0.1': { version: '1.0.1' },
+              }
+            : {}),
+        },
         'dist-tags': { latest: latestVersion ?? (published ? '1.0.1' : '1.0.0') },
       }),
   })
@@ -529,11 +608,14 @@ function fixture(
     setExtraCheck: (conclusion: string) => {
       extraCheckConclusion = conclusion
     },
-    allowReview: () => {
-      ready = true
+    setReleaseMergeableState: (state: string) => {
+      releaseMergeableState = state
     },
     changeMergeTree: () => {
       changedTree = true
+    },
+    markMerged: () => {
+      merged = true
     },
     publish: () => {
       published = true
@@ -580,7 +662,9 @@ it('keeps one manual release comment across restarts and replaces it when a patc
   const database = new DatabaseSync(':memory:')
   const run = () =>
     reconcilePackageReleases({
-      logger: { error: () => undefined },
+      logger: {
+        error: () => undefined,
+      },
       repository: mapping,
       webhookReady: true,
       mayPublish: () => true,
@@ -595,14 +679,18 @@ it('keeps one manual release comment across restarts and replaces it when a patc
   expect(task.writes).toEqual([
     {
       path: '/issues/24/comments',
-      body: expect.objectContaining({ body: expect.stringContaining('Run a manual major release.') }),
+      body: expect.objectContaining({
+        body: expect.stringContaining('Run a manual major release.'),
+      }),
     },
   ])
   task.openSource('fix: handle input')
   await run()
   expect(task.writes.at(-1)).toMatchObject({
     path: '/issues/comments/100',
-    body: { body: expect.stringContaining('- [ ] Release patch after merge') },
+    body: {
+      body: expect.stringContaining('- [ ] Release patch after merge'),
+    },
   })
   expect(task.writes.filter((write) => write.path === '/issues/24/comments')).toHaveLength(1)
   database.close()
@@ -617,7 +705,14 @@ it('does not offer a release for a merge already outside the unreleased range', 
 
 it('waits for both the tag workflow and npm, and never creates the tag twice', async () => {
   const task = fixture()
-  const input = { ...record, state: { _tag: 'Publishing' as const, tag: 'v1.0.1', sha: 'c'.repeat(40) } }
+  const input = {
+    ...record,
+    state: {
+      _tag: 'Publishing' as const,
+      tag: 'v1.0.1',
+      sha: 'c'.repeat(40),
+    },
+  }
   expect(await task.source.publish(input)).toBeNull()
   task.workflowDone()
   expect(await task.source.publish(input)).toBeNull()
@@ -633,9 +728,12 @@ it.each(['1.0.2', '1.1.0', '2.0.0'])('completes a published release after latest
   task.publish()
   task.setLatestVersion(latest)
 
-  expect(await task.source.publish({ ...record, state: { _tag: 'Publishing', tag: 'v1.0.1', sha } })).toBe(
-    'https://github.com/release/v1.0.1',
-  )
+  expect(
+    await task.source.publish({
+      ...record,
+      state: { _tag: 'Publishing', tag: 'v1.0.1', sha },
+    }),
+  ).toBe('https://github.com/release/v1.0.1')
   expect(task.writes).toEqual([])
 })
 
@@ -648,7 +746,12 @@ it.each(['1.0.0', '2.0.0-beta.1', 'invalid'])(
     task.publish()
     task.setLatestVersion(latest)
 
-    expect(await task.source.publish({ ...record, state: { _tag: 'Publishing', tag: 'v1.0.1', sha } })).toBeNull()
+    expect(
+      await task.source.publish({
+        ...record,
+        state: { _tag: 'Publishing', tag: 'v1.0.1', sha },
+      }),
+    ).toBeNull()
     expect(task.writes).toEqual([])
   },
 )
@@ -659,17 +762,24 @@ it('waits for the pinned npm version even when latest advances', async () => {
   task.workflowDone()
   task.setLatestVersion('2.0.0')
 
-  expect(await task.source.publish({ ...record, state: { _tag: 'Publishing', tag: 'v1.0.1', sha } })).toBeNull()
+  expect(
+    await task.source.publish({
+      ...record,
+      state: { _tag: 'Publishing', tag: 'v1.0.1', sha },
+    }),
+  ).toBeNull()
   expect(task.writes).toEqual([])
 })
 
 it('refuses a tag collision without writing or republishing', async () => {
   const task = fixture()
   task.refs.set('tags/v1.0.1', 'f'.repeat(40))
-  expect(await task.source.publish({ ...record, state: { _tag: 'Publishing', tag: 'v1.0.1', sha } })).toEqual({
-    _tag: 'Blocked',
-    reason: 'The release tag already points to a different commit.',
-  })
+  expect(
+    await task.source.publish({
+      ...record,
+      state: { _tag: 'Publishing', tag: 'v1.0.1', sha },
+    }),
+  ).toEqual({ _tag: 'Blocked', reason: 'The release tag already points to a different commit.' })
   expect(task.writes).toEqual([])
 })
 
@@ -700,11 +810,17 @@ it.each(['failure', 'cancelled', 'timed_out'])(
     })
     const source = {
       ...task.source,
-      prepare: async () => ({ _tag: 'Publishing' as const, tag: 'v1.0.1', sha: 'c'.repeat(40) }),
+      prepare: async () => ({
+        _tag: 'Publishing' as const,
+        tag: 'v1.0.1',
+        sha: 'c'.repeat(40),
+      }),
     }
     const run = () =>
       reconcilePackageReleases({
-        logger: { error: () => undefined },
+        logger: {
+          error: () => undefined,
+        },
         webhookReady: true,
         repository: mapping,
         mayPublish: () => true,
@@ -729,18 +845,53 @@ it.each(['failure', 'cancelled', 'timed_out'])(
   },
 )
 
-it('waits for Review, then verifies the actual merge before allowing a tag', async () => {
+it('waits for a maintainer or Pulld merge without a local Review, then verifies the merged tree before allowing a tag', async () => {
   const task = fixture()
   const input = {
     ...record,
-    state: { _tag: 'Prepared' as const, pullRequestNumber: 25, headSha: 'c'.repeat(40), branch: 'release/24-1.0.1' },
+    state: {
+      _tag: 'Prepared' as const,
+      pullRequestNumber: 25,
+      headSha: 'c'.repeat(40),
+      branch: 'release/24-1.0.1',
+    },
+  }
+  task.setReleaseMergeableState('clean')
+  expect(await task.source.merge(input)).toBeNull()
+  expect(task.writes).toEqual([])
+  task.markMerged()
+  expect(await task.source.merge(input)).toEqual({
+    _tag: 'Publishing',
+    tag: 'v1.0.1',
+    sha: 'd'.repeat(40),
+  })
+  task.changeMergeTree()
+  expect(await task.source.merge(input)).toEqual({
+    _tag: 'Blocked',
+    reason: 'The release merge includes unverified changes.',
+  })
+})
+
+it('offers and prepares releases when pr_review is disabled, waits for a maintainer merge, and verifies the merged tree', async () => {
+  const task = fixture({ ...mapping, pullRequestReview: false })
+  expect(await task.source.inspect(24)).toMatchObject({ _tag: 'Available', version: '1.0.1', bump: 'patch' })
+  const input = {
+    ...record,
+    state: {
+      _tag: 'Prepared' as const,
+      pullRequestNumber: 25,
+      headSha: 'c'.repeat(40),
+      branch: 'release/24-1.0.1',
+    },
   }
   expect(await task.source.merge(input)).toBeNull()
   expect(task.writes).toEqual([])
-  task.allowReview()
-  expect(await task.source.merge(input)).toBeNull()
-  expect(await task.source.merge(input)).toEqual({ _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) })
-  expect(task.writes.filter((write) => write.path === '/pulls/25/merge')).toHaveLength(1)
+  task.markMerged()
+  expect(await task.source.merge(input)).toEqual({
+    _tag: 'Publishing',
+    tag: 'v1.0.1',
+    sha: 'd'.repeat(40),
+  })
   task.changeMergeTree()
   expect(await task.source.merge(input)).toEqual({
     _tag: 'Blocked',
@@ -750,12 +901,16 @@ it('waits for Review, then verifies the actual merge before allowing a tag', asy
 
 it('does not merge when the default branch advances after preparation', async () => {
   const task = fixture()
-  task.allowReview()
   task.refs.set('heads/main', 'e'.repeat(40))
   expect(
     await task.source.merge({
       ...record,
-      state: { _tag: 'Prepared', pullRequestNumber: 25, headSha: 'c'.repeat(40), branch: 'release/24-1.0.1' },
+      state: {
+        _tag: 'Prepared',
+        pullRequestNumber: 25,
+        headSha: 'c'.repeat(40),
+        branch: 'release/24-1.0.1',
+      },
     }),
   ).toMatchObject({ _tag: 'Blocked' })
   expect(task.writes).toEqual([])
@@ -785,7 +940,9 @@ it('recreates a deleted release comment so one pass still advances the record', 
     }),
   ).toBe(true)
   await reconcilePackageReleases({
-    logger: { error: () => undefined },
+    logger: {
+      error: () => undefined,
+    },
     webhookReady: true,
     repository: mapping,
     mayPublish: () => true,
@@ -825,7 +982,10 @@ it.each([false, true])('reads pinned source files before offering optional param
   task.sources.set(sha, after)
   task.sources.set('f'.repeat(40), after)
   if (open) task.openSource()
-  expect(await task.source.inspect(24)).toMatchObject({ _tag: open ? 'BeforeMerge' : 'Available', version: '1.0.1' })
+  expect(await task.source.inspect(24)).toMatchObject({
+    _tag: open ? 'BeforeMerge' : 'Available',
+    version: '1.0.1',
+  })
   task.sources.delete('v1.0.0')
   expect(await task.source.inspect(24)).toMatchObject({
     _tag: 'Unavailable',
@@ -882,7 +1042,10 @@ it.each(['pending', 'pull_request', 'other-branch'])(
 )
 
 it('waits for every GitHub Actions check run under an inherited policy', async () => {
-  const task = fixture({ ...mapping, release: { ...mapping.release, checks: 'all' } })
+  const task = fixture({
+    ...mapping,
+    release: { ...mapping.release, checks: 'all' },
+  })
   task.setExtraCheck('failure')
   expect(await task.source.prepare(record)).toBeNull()
   task.setExtraCheck('success')
@@ -892,14 +1055,19 @@ it('waits for every GitHub Actions check run under an inherited policy', async (
 // nuxt-modules/robots reports `ci / test-redis` as skipped on every commit, and
 // a docs-only commit skips every job behind its `changes` job. GitHub reads a
 // skipped required check as passed, so a release must too.
-it.each<{ checks: 'all' | string[] }>([{ checks: 'all' }, { checks: ['test', 'lint'] }])(
-  'passes a skipped check run under checks $checks',
-  async ({ checks }) => {
-    const task = fixture({ ...mapping, release: { ...mapping.release, checks } })
-    task.setExtraCheck('skipped')
-    expect(await task.source.prepare(record)).toMatchObject({ _tag: 'Prepared' })
+it.each<{ checks: 'all' | string[] }>([
+  { checks: 'all' },
+  {
+    checks: ['test', 'lint'],
   },
-)
+])('passes a skipped check run under checks $checks', async ({ checks }) => {
+  const task = fixture({
+    ...mapping,
+    release: { ...mapping.release, checks },
+  })
+  task.setExtraCheck('skipped')
+  expect(await task.source.prepare(record)).toMatchObject({ _tag: 'Prepared' })
+})
 
 it('releases a preselected pull request only after merge and passing default branch checks', async () => {
   const task = fixture()
@@ -908,7 +1076,9 @@ it('releases a preselected pull request only after merge and passing default bra
   const store = createPackageReleaseStore(db)
   const run = () =>
     reconcilePackageReleases({
-      logger: { error: () => undefined },
+      logger: {
+        error: () => undefined,
+      },
       webhookReady: true,
       repository: mapping,
       mayPublish: () => true,
@@ -943,12 +1113,18 @@ it('releases a preselected pull request only after merge and passing default bra
 it('writes a maintained repository release with the user credential even when the App can reach it', async () => {
   const requests: Array<{ method: string; path: string; authorization: string | null }> = []
   const appTokens = {
-    getToken: vi.fn(async () => ({ _tag: 'Ok' as const, value: { token: 'app-token', expiresAt: '2099-01-01' } })),
+    getToken: vi.fn(async () => ({
+      _tag: 'Ok' as const,
+      value: { token: 'app-token', expiresAt: '2099-01-01' },
+    })),
     invalidate: () => {},
   }
   const repository = {
     ...repositoryMapping({ github: 'nuxt-modules/example', ownership: 'maintained', authentication: 'app' }),
-    release: { ...mapping.release, credential: { _tag: 'User' as const } },
+    release: {
+      ...mapping.release,
+      credential: { _tag: 'User' as const },
+    },
   }
   const source = createPackageReleaseSource({
     publicText: testPublicText,
@@ -958,14 +1134,16 @@ it('writes a maintained repository release with the user credential even when th
       user: {
         login: 'wolfstar-project',
         tokens: {
-          getToken: async () => ({ _tag: 'Ok', value: { token: 'user-token', expiresAt: '2099-01-01' } }),
+          getToken: async () => ({
+            _tag: 'Ok',
+            value: { token: 'user-token', expiresAt: '2099-01-01' },
+          }),
           invalidate: () => {},
         },
       },
     },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: (clientOptions) =>
@@ -998,11 +1176,17 @@ it('writes a maintained repository release with the user credential even when th
 
 it('reads merged pull requests named in the published range for the release note draft', async () => {
   const tokens = {
-    getToken: async () => ({ _tag: 'Ok' as const, value: { token: 'test', expiresAt: '2099-01-01' } }),
+    getToken: async () => ({
+      _tag: 'Ok' as const,
+      value: { token: 'test', expiresAt: '2099-01-01' },
+    }),
     invalidate: () => {},
   }
   const paths: string[] = []
-  const commit = (message: string) => ({ sha: 'c'.repeat(40), commit: { message } })
+  const commit = (message: string) => ({
+    sha: 'c'.repeat(40),
+    commit: { message },
+  })
   const pulls: Record<string, unknown> = {
     20: {
       number: 20,
@@ -1010,16 +1194,28 @@ it('reads merged pull requests named in the published range for the release note
       body: `Handles empty input.${'x'.repeat(5000)}`,
       merged_at: '2026-11-17T00:00:00Z',
     },
-    21: { number: 21, title: 'perf: cache reads', body: null, merged_at: '2026-11-17T00:00:00Z' },
-    23: { number: 23, title: 'chore(release): prepare v1.0.1', body: 'Release.', merged_at: '2026-11-17T00:00:00Z' },
+    21: {
+      number: 21,
+      title: 'perf: cache reads',
+      body: null,
+      merged_at: '2026-11-17T00:00:00Z',
+    },
+    23: {
+      number: 23,
+      title: 'chore(release): prepare v1.0.1',
+      body: 'Release.',
+      merged_at: '2026-11-17T00:00:00Z',
+    },
   }
   const source = createPackageReleaseSource({
     publicText: testPublicText,
     repository: mapping,
-    actors: { repository: { login: 'wolfstar-github-agent[bot]', tokens }, user: { login: 'unused', tokens } },
+    actors: {
+      repository: { login: 'wolfstar-github-agent[bot]', tokens },
+      user: { login: 'unused', tokens },
+    },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: (clientOptions) =>
@@ -1031,7 +1227,7 @@ it('reads merged pull requests named in the published range for the release note
           fetch: async (input: string | URL | Request, init?: RequestInit) => {
             const path = new URL(new Request(input, init).url).pathname
             paths.push(path)
-            if (path.endsWith(`/compare/v1.0.0...${'d'.repeat(40)}`))
+            if (path.endsWith(`/compare/v1.0.0...${'d'.repeat(40)}`)) {
               return Response.json({
                 commits: [
                   commit('fix: handle input (#20)\n\nBody'),
@@ -1041,11 +1237,13 @@ it('reads merged pull requests named in the published range for the release note
                   commit('chore(release): prepare v1.0.1 (#23)'),
                 ],
               })
+            }
             const number = /\/pulls\/(\d+)$/.exec(path)?.[1]
-            if (number !== undefined)
+            if (number !== undefined) {
               return number in pulls
                 ? Response.json(pulls[number])
                 : Response.json({ message: 'Not Found' }, { status: 404 })
+            }
             throw new Error(`Unexpected request ${path}`)
           },
         },
@@ -1053,7 +1251,11 @@ it('reads merged pull requests named in the published range for the release note
   })
   const pullRequests = await source.releaseNoteContext({
     ...record,
-    state: { _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) },
+    state: {
+      _tag: 'Publishing',
+      tag: 'v1.0.1',
+      sha: 'd'.repeat(40),
+    },
   })
   expect(pullRequests.map((pull) => pull.number)).toEqual([20, 21])
   expect(pullRequests[0]?.body).toHaveLength(4000)
@@ -1064,7 +1266,10 @@ const removedLine = '_One line removed: it named a private path or host._'
 
 it('refuses an approved draft when guarding the update would change existing release notes', async () => {
   const tokens = {
-    getToken: async () => ({ _tag: 'Ok' as const, value: { token: 'test', expiresAt: '2099-01-01' } }),
+    getToken: async () => ({
+      _tag: 'Ok' as const,
+      value: { token: 'test', expiresAt: '2099-01-01' },
+    }),
     invalidate: () => {},
   }
   const original = '### Bug Fixes\n\n- document ~/notes/example.md\n'
@@ -1072,12 +1277,20 @@ it('refuses an approved draft when guarding the update would change existing rel
   const report = vi.fn()
   const writes: string[] = []
   const source = createPackageReleaseSource({
-    publicText: { details: { paths: ['~/notes'], hosts: [] }, report },
+    publicText: {
+      details: {
+        paths: ['~/notes'],
+        hosts: [],
+      },
+      report,
+    },
     repository: mapping,
-    actors: { repository: { login: 'wolfstar-github-agent[bot]', tokens }, user: { login: 'unused', tokens } },
+    actors: {
+      repository: { login: 'wolfstar-github-agent[bot]', tokens },
+      user: { login: 'unused', tokens },
+    },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: (clientOptions) =>
@@ -1130,19 +1343,30 @@ it.each([
   ['See https://notes.localhost/acquisition(final)internal for details.', removedLine],
 ])('adds a guarded draft above the generated release notes once: %s', async (text, expected) => {
   const tokens = {
-    getToken: async () => ({ _tag: 'Ok' as const, value: { token: 'test', expiresAt: '2099-01-01' } }),
+    getToken: async () => ({
+      _tag: 'Ok' as const,
+      value: { token: 'test', expiresAt: '2099-01-01' },
+    }),
     invalidate: () => {},
   }
   const original = '### Bug Fixes\n\n- handle input\n\n'
   let body = original
   const writes: Array<{ path: string; body: unknown }> = []
   const source = createPackageReleaseSource({
-    publicText: { details: { paths: ['~/notes'], hosts: ['notes.localhost'] }, report: () => {} },
+    publicText: {
+      details: {
+        paths: ['~/notes'],
+        hosts: ['notes.localhost'],
+      },
+      report: () => {},
+    },
     repository: mapping,
-    actors: { repository: { login: 'wolfstar-github-agent[bot]', tokens }, user: { login: 'unused', tokens } },
+    actors: {
+      repository: { login: 'wolfstar-github-agent[bot]', tokens },
+      user: { login: 'unused', tokens },
+    },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: (clientOptions) =>
@@ -1154,7 +1378,7 @@ it.each([
           fetch: async (input: string | URL | Request, init?: RequestInit) => {
             const request = new Request(input, init)
             const path = new URL(request.url).pathname
-            if (request.method === 'GET' && path.endsWith('/releases/tags/v1.0.1'))
+            if (request.method === 'GET' && path.endsWith('/releases/tags/v1.0.1')) {
               return Response.json({
                 id: 7,
                 body,
@@ -1162,6 +1386,7 @@ it.each([
                 draft: false,
                 prerelease: false,
               })
+            }
             if (request.method === 'PATCH' && path.endsWith('/releases/7')) {
               const update = (await request.json()) as { body: string }
               writes.push({ path, body: update.body })

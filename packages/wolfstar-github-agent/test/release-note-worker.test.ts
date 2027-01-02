@@ -33,7 +33,10 @@ function answering(answer: unknown, requests: AgentTurnRequest[]) {
       requests.push(request)
       return (async function* (): AsyncIterable<AgentEvent> {
         yield { _tag: 'SessionStarted', sessionId: 'session-1' }
-        yield { _tag: 'Message', text: JSON.stringify(answer) }
+        yield {
+          _tag: 'Message',
+          text: JSON.stringify(answer),
+        }
         yield { _tag: 'TurnCompleted' }
       })()
     },
@@ -56,7 +59,9 @@ function setup(
     now,
     runtime: () => ({ profile: CODEX_AGENT_PROFILE, provider }),
     store,
-    workspaces: { prepareReleaseNote: async () => prepared },
+    workspaces: {
+      prepareReleaseNote: async () => prepared,
+    },
   })
   const scheduler = createWorkerTaskScheduler({
     claim: store.claimNextReleaseNote,
@@ -96,7 +101,12 @@ it('drafts a release note from the exact range and stores it', async () => {
 
 it.each([
   ['an empty draft', { notes: '  ' }],
-  ['an oversized draft', { notes: 'x'.repeat(4001) }],
+  [
+    'an oversized draft',
+    {
+      notes: 'x'.repeat(4001),
+    },
+  ],
   ['a missing field', { text: 'Empty input no longer throws.' }],
   ['an HTML comment that could hide the disclosure', { notes: 'Empty input no longer throws.\n<!--' }],
   ['a details block that could fold the changelog', { notes: '<details>\nEmpty input no longer throws.' }],

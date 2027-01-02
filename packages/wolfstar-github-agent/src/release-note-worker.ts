@@ -16,7 +16,9 @@ const MAXIMUM_RELEASE_NOTE_LENGTH = 4000
 export const RELEASE_NOTE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  properties: { notes: { type: 'string' } },
+  properties: {
+    notes: { type: 'string' },
+  },
   required: ['notes'],
 }
 

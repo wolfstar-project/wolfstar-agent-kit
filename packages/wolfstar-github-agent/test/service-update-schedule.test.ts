@@ -19,8 +19,18 @@ function scheduledRequest(requestedAt: string, tag: 'Completed' | 'ActionRequire
     requestedAt,
   }
   return tag === 'Completed'
-    ? { ...base, _tag: 'Completed', restartingAt: requestedAt, completedAt: requestedAt }
-    : { ...base, _tag: 'ActionRequired', actionRequiredAt: requestedAt, reason: 'The update could not be prepared.' }
+    ? {
+        ...base,
+        _tag: 'Completed',
+        restartingAt: requestedAt,
+        completedAt: requestedAt,
+      }
+    : {
+        ...base,
+        _tag: 'ActionRequired',
+        actionRequiredAt: requestedAt,
+        reason: 'The update could not be prepared.',
+      }
 }
 
 describe('scheduled service update', () => {
@@ -28,7 +38,14 @@ describe('scheduled service update', () => {
   const morning = new Date('2026-10-20T16:05:00.000Z')
 
   it('installs an available update in the hour after the scheduled time', () => {
-    expect(scheduledUpdateTarget({ now: morning, schedule, status: available, latestRequest: null })).toBe(latestCommit)
+    expect(
+      scheduledUpdateTarget({
+        now: morning,
+        schedule,
+        status: available,
+        latestRequest: null,
+      }),
+    ).toBe(latestCommit)
   })
 
   it.each([
@@ -36,13 +53,25 @@ describe('scheduled service update', () => {
     ['after the window closes', '2026-10-20T17:00:00.000Z'],
     ['at noon', '2026-10-21T01:00:00.000Z'],
   ])('waits %s', (_label, at) => {
-    expect(scheduledUpdateTarget({ now: new Date(at), schedule, status: available, latestRequest: null })).toBeNull()
+    expect(
+      scheduledUpdateTarget({
+        now: new Date(at),
+        schedule,
+        status: available,
+        latestRequest: null,
+      }),
+    ).toBeNull()
   })
 
   it.each(['Current', 'Checking', 'Unavailable'] as const)('waits while the update status is %s', (tag) => {
     const status: ServiceUpdateStatus =
       tag === 'Current'
-        ? { _tag: 'Current', deployedCommit: latestCommit, latestCommit, checkedAt: available.checkedAt }
+        ? {
+            _tag: 'Current',
+            deployedCommit: latestCommit,
+            latestCommit,
+            checkedAt: available.checkedAt,
+          }
         : tag === 'Checking'
           ? { _tag: 'Checking', deployedCommit: latestCommit }
           : {
@@ -51,12 +80,26 @@ describe('scheduled service update', () => {
               checkedAt: available.checkedAt,
               reason: 'Retry later.',
             }
-    expect(scheduledUpdateTarget({ now: morning, schedule, status, latestRequest: null })).toBeNull()
+    expect(
+      scheduledUpdateTarget({
+        now: morning,
+        schedule,
+        status,
+        latestRequest: null,
+      }),
+    ).toBeNull()
   })
 
   it('tries once a day after a scheduled update fails', () => {
     const failed = scheduledRequest('2026-10-20T16:01:00.000Z')
-    expect(scheduledUpdateTarget({ now: morning, schedule, status: available, latestRequest: failed })).toBeNull()
+    expect(
+      scheduledUpdateTarget({
+        now: morning,
+        schedule,
+        status: available,
+        latestRequest: failed,
+      }),
+    ).toBeNull()
     expect(
       scheduledUpdateTarget({
         now: new Date('2026-10-21T16:05:00.000Z'),
@@ -75,14 +118,29 @@ describe('scheduled service update', () => {
       requestedAt: '2026-10-20T16:01:00.000Z',
       _tag: 'Requested',
     }
-    expect(scheduledUpdateTarget({ now: morning, schedule, status: available, latestRequest: active })).toBeNull()
+    expect(
+      scheduledUpdateTarget({
+        now: morning,
+        schedule,
+        status: available,
+        latestRequest: active,
+      }),
+    ).toBeNull()
   })
 
   it('installs after an earlier manual request on the same day', () => {
-    const manual: RestartRequest = { ...scheduledRequest('2026-10-20T16:01:00.000Z', 'Completed'), source: 'dashboard' }
-    expect(scheduledUpdateTarget({ now: morning, schedule, status: available, latestRequest: manual })).toBe(
-      latestCommit,
-    )
+    const manual: RestartRequest = {
+      ...scheduledRequest('2026-10-20T16:01:00.000Z', 'Completed'),
+      source: 'dashboard',
+    }
+    expect(
+      scheduledUpdateTarget({
+        now: morning,
+        schedule,
+        status: available,
+        latestRequest: manual,
+      }),
+    ).toBe(latestCommit)
   })
 
   it('reads the day on the schedule clock, not in UTC', () => {

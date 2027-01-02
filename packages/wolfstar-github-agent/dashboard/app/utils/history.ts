@@ -160,7 +160,11 @@ export function historyRowBadge(row: HistoryRow): CardBadge {
         uppercase: true,
       }
     case 'Task':
-      return { label: row.task.state._tag, tone: taskStateTone(row.task), uppercase: false }
+      return {
+        label: row.task.state._tag,
+        tone: taskStateTone(row.task),
+        uppercase: false,
+      }
     // The confidence is the decision. A rule skip has none, and the badge says
     // so by carrying the word alone.
     case 'TriageSkip':
@@ -208,10 +212,26 @@ const feedbackTones: Record<FeedbackVerdict, 'success' | 'warning' | 'error'> = 
   Useful: 'success',
   Noisy: 'warning',
   Wrong: 'error',
+  WrongDirection: 'error',
 }
 
 export function feedbackTone(verdict: FeedbackVerdict): 'success' | 'warning' | 'error' {
   return feedbackTones[verdict]
+}
+
+export function feedbackLabel(verdict: FeedbackVerdict): string {
+  return verdict === 'WrongDirection' ? 'Wrong direction' : verdict
+}
+
+export function directionTone(status: 'Aligned' | 'Reconsider' | 'Misaligned'): 'success' | 'warning' | 'error' {
+  switch (status) {
+    case 'Aligned':
+      return 'success'
+    case 'Reconsider':
+      return 'warning'
+    case 'Misaligned':
+      return 'error'
+  }
 }
 
 /**

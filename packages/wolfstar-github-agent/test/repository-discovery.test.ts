@@ -1,5 +1,5 @@
 import type { InstalledRepository } from '../src/repository-discovery.ts'
-import { agentActorLogin } from '../src/review-comment.ts'
+import { agentActorLogin } from '../src/github-comment-format.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

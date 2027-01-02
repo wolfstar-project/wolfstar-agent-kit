@@ -15,7 +15,13 @@ const cell = {
   hyperlink_id: 0,
   grapheme_len: 0,
 }
-const modes = { alternate: false, paste: false, focus: false, mouse: false, keyboard: 0 }
+const modes = {
+  alternate: false,
+  paste: false,
+  focus: false,
+  mouse: false,
+  keyboard: 0,
+}
 const screen = {
   revision: 1,
   scrollbackLength: 0,
@@ -37,7 +43,14 @@ const rows = {
   generation: 'g',
   baseRevision: 1,
   revision: 2,
-  rows: [{ index: 1, cells: [cell, cell], graphemes: ['👩‍💻', ' '], wrapped: true }],
+  rows: [
+    {
+      index: 1,
+      cells: [cell, cell],
+      graphemes: ['👩‍💻', ' '],
+      wrapped: true,
+    },
+  ],
   cursor: { x: 1, y: 1, visible: false },
   modes: { ...modes, keyboard: 11 },
   scrollbackLength: 4,
@@ -65,14 +78,40 @@ it('projects rows and applies Unicode without mutating the previous screen', () 
   expect(screen.graphemes[1]).toEqual([' ', ' '])
 })
 it.each([
-  { rows: [rows.rows[0], rows.rows[0]] },
-  { rows: [{ ...rows.rows[0], index: -1 }] },
-  { rows: [{ ...rows.rows[0], cells: [cell], graphemes: [' '] }] },
+  {
+    rows: [rows.rows[0], rows.rows[0]],
+  },
+  {
+    rows: [{ ...rows.rows[0], index: -1 }],
+  },
+  {
+    rows: [
+      {
+        ...rows.rows[0],
+        cells: [cell],
+        graphemes: [' '],
+      },
+    ],
+  },
   { revision: 1 },
-  { rows: [{ ...rows.rows[0], graphemes: ['\uD800', ' '] }] },
-  { cursor: { x: 500, y: 0, visible: true } },
+  {
+    rows: [
+      {
+        ...rows.rows[0],
+        graphemes: ['\uD800', ' '],
+      },
+    ],
+  },
+  {
+    cursor: { x: 500, y: 0, visible: true },
+  },
 ])('rejects malformed rows: %o', (change) => {
-  expect(parseTerminalServerMessage({ ...rows, ...change })).toEqual({ _tag: 'Err', reason: 'InvalidRequest' })
+  expect(
+    parseTerminalServerMessage({
+      ...rows,
+      ...change,
+    }),
+  ).toEqual({ _tag: 'Err', reason: 'InvalidRequest' })
 })
 it('refuses absent, skipped, or stale snapshots and never applies partial changes', () => {
   const parsed = parseTerminalServerMessage(rows)
@@ -83,15 +122,40 @@ it('refuses absent, skipped, or stale snapshots and never applies partial change
     reason: 'DeliveryUnknown',
   })
   expect(applyTerminalScreen(screen, parsed.value, 'other')).toEqual({ _tag: 'Err', reason: 'StaleGeneration' })
-  expect(applyTerminalScreen(screen, { ...parsed.value, rows: [{ ...parsed.value.rows[0]!, index: 2 }] }, 'g')).toEqual(
-    { _tag: 'Err', reason: 'InvalidRequest' },
-  )
-  expect(applyTerminalScreen(screen, { ...parsed.value, cursor: { x: 2, y: 0, visible: true } }, 'g')).toEqual({
-    _tag: 'Err',
-    reason: 'InvalidRequest',
-  })
   expect(
-    applyTerminalScreen(screen, { ...parsed.value, rows: [{ ...parsed.value.rows[0]!, cells: [cell] }] }, 'g'),
+    applyTerminalScreen(
+      screen,
+      {
+        ...parsed.value,
+        rows: [{ ...parsed.value.rows[0]!, index: 2 }],
+      },
+      'g',
+    ),
+  ).toEqual({ _tag: 'Err', reason: 'InvalidRequest' })
+  expect(
+    applyTerminalScreen(
+      screen,
+      {
+        ...parsed.value,
+        cursor: { x: 2, y: 0, visible: true },
+      },
+      'g',
+    ),
+  ).toEqual({ _tag: 'Err', reason: 'InvalidRequest' })
+  expect(
+    applyTerminalScreen(
+      screen,
+      {
+        ...parsed.value,
+        rows: [
+          {
+            ...parsed.value.rows[0]!,
+            cells: [cell],
+          },
+        ],
+      },
+      'g',
+    ),
   ).toEqual({ _tag: 'Err', reason: 'InvalidRequest' })
   const applied = applyTerminalScreen(screen, parsed.value, 'g')
   if (applied._tag !== 'Ok') throw new Error('Initial delta failed')

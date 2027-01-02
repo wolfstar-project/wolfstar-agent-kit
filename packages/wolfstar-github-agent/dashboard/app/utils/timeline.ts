@@ -248,7 +248,11 @@ function historyMarks(
   events: TimelineItemEvent[] | undefined,
 ): TimelineMark[] {
   return [
-    ...(events ?? []).map((event): TimelineMark => ({ _tag: 'Event', at: Date.parse(event.at), event: event.event })),
+    ...(events ?? []).map((event): TimelineMark => ({
+      _tag: 'Event',
+      at: Date.parse(event.at),
+      event: event.event,
+    })),
     ...(tasks ?? []).map((task): TimelineMark => ({
       _tag: 'Span',
       start: Date.parse(task.startedAt),
@@ -297,20 +301,42 @@ export function timelineSections(input: SectionInput): TimelineSection[] {
   const needsYou = columns.needsYou.map((card) =>
     cardRow(
       card,
-      card._tag === 'NeedsYou' ? [{ _tag: 'Wait', since: Date.parse(card.entry.updatedAt), owner: 'You' }] : [],
+      card._tag === 'NeedsYou'
+        ? [
+            {
+              _tag: 'Wait',
+              since: Date.parse(card.entry.updatedAt),
+              owner: 'You',
+            },
+          ]
+        : [],
     ),
   )
   const agentTasks = columns.agentTasks.map((card) =>
     cardRow(
       card,
-      card._tag === 'AgentTask' ? [{ _tag: 'Wait', since: Date.parse(card.entry.updatedAt), owner: 'Agent' }] : [],
+      card._tag === 'AgentTask'
+        ? [
+            {
+              _tag: 'Wait',
+              since: Date.parse(card.entry.updatedAt),
+              owner: 'Agent',
+            },
+          ]
+        : [],
     ),
   )
   const running = columns.running.map((card) =>
     cardRow(
       card,
       card._tag === 'Running'
-        ? [{ _tag: 'Live', start: Date.parse(card.agent.startedAt), work: card.agent.role }]
+        ? [
+            {
+              _tag: 'Live',
+              start: Date.parse(card.agent.startedAt),
+              work: card.agent.role,
+            },
+          ]
         : card._tag === 'Starting'
           ? [{ _tag: 'Queued', position: null }]
           : [],
@@ -346,7 +372,12 @@ export function timelineSections(input: SectionInput): TimelineSection[] {
     const end = run.endedAt === null ? null : Date.parse(run.endedAt)
     if ((end ?? at) < from || at > to) continue
     const row = routineRow(run.routineId, run.name, run.repository)
-    row.marks.push({ _tag: 'RoutineRun', at, end, result: run.result })
+    row.marks.push({
+      _tag: 'RoutineRun',
+      at,
+      end,
+      result: run.result,
+    })
     row.last = Math.max(row.last, at)
   }
   for (const instant of history?.upcoming ?? []) {
@@ -399,17 +430,42 @@ export function timelineSections(input: SectionInput): TimelineSection[] {
   const otherRoutines = routines.filter((row) => !row.due)
   const routineLimit = Math.max(Math.ceil(limit / 2) - dueRoutines.length, 2)
   const sections: TimelineSection[] = [
-    { _tag: 'NeedsYou', label: 'Needs you', rows: needsYou, folded: [] },
-    { _tag: 'AgentTasks', label: 'Agent tasks', rows: agentTasks, folded: [] },
-    { _tag: 'Running', label: 'Running', rows: running, folded: [] },
-    { _tag: 'UpNext', label: 'Up next', rows: upNext.slice(0, limit), folded: upNext.slice(limit) },
+    {
+      _tag: 'NeedsYou',
+      label: 'Needs you',
+      rows: needsYou,
+      folded: [],
+    },
+    {
+      _tag: 'AgentTasks',
+      label: 'Agent tasks',
+      rows: agentTasks,
+      folded: [],
+    },
+    {
+      _tag: 'Running',
+      label: 'Running',
+      rows: running,
+      folded: [],
+    },
+    {
+      _tag: 'UpNext',
+      label: 'Up next',
+      rows: upNext.slice(0, limit),
+      folded: upNext.slice(limit),
+    },
     {
       _tag: 'Routines',
       label: 'Routines',
       rows: [...dueRoutines, ...otherRoutines.slice(0, routineLimit)],
       folded: otherRoutines.slice(routineLimit),
     },
-    { _tag: 'Earlier', label: 'Earlier', rows: earlier.slice(0, limit), folded: earlier.slice(limit) },
+    {
+      _tag: 'Earlier',
+      label: 'Earlier',
+      rows: earlier.slice(0, limit),
+      folded: earlier.slice(limit),
+    },
   ]
   return sections.filter((section) => section.rows.length > 0 || section._tag === 'NeedsYou')
 }

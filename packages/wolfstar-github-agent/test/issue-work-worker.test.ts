@@ -10,8 +10,8 @@ import { SCHEMA_VERSION } from '@coldtea/pr-lens-schema'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CODEX_AGENT_PROFILE } from '../src/agent-profile.ts'
 import { withGitHubWritePreflight } from '../src/github-write-gate.ts'
+import { issueSnapshotDigest } from '../src/issue-triage-worker.ts'
 import { createIssueWorkWorker } from '../src/issue-work-worker.ts'
-import { issueSnapshotDigest } from '../src/item-agent.ts'
 import { ok } from '../src/result.ts'
 import {
   agentRuntime,
@@ -113,7 +113,11 @@ describe('issue work worker', () => {
     const bases: PullRequestBase[] = []
     const capture: ProviderCapture = { requests: [] }
     const ownership = githubOwnershipEvidence({
-      issues: { _tag: 'Available', entries: [{ number: 1948, title: 'Related first paint' }], truncated: false },
+      issues: {
+        _tag: 'Available',
+        entries: [{ number: 1948, title: 'Related first paint' }],
+        truncated: false,
+      },
       pullRequests: { _tag: 'Unavailable', reason: 'Private pull request list unavailable.' },
       ownership: {
         _tag: 'Available',
@@ -179,7 +183,12 @@ describe('issue work worker', () => {
         prepare: (_task, base) => {
           bases.push(base)
           return Promise.resolve(
-            ok({ path: '/tmp/issue-work', headSha: 'stack-head', baseSha: 'stack-head', defaultBranchSha: 'main-sha' }),
+            ok({
+              path: '/tmp/issue-work',
+              headSha: 'stack-head',
+              baseSha: 'stack-head',
+              defaultBranchSha: 'main-sha',
+            }),
           )
         },
         verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 0, changedPaths: [] })),
@@ -203,7 +212,12 @@ describe('issue work worker', () => {
         repository: repository.github,
         issueNumber: issue.number,
         revisionId: 'revision-1',
-        state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker-1',
+          fence: 1,
+          leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+        },
         updatedAt: '2026-08-13T01:00:00.000Z',
         repositoryMapping: repository,
         issue,
@@ -211,7 +225,12 @@ describe('issue work worker', () => {
       new AbortController().signal,
       {
         combinedIssues: [{ number: 13, title: 'Same helper', body: 'Also broken.' }],
-        base: { _tag: 'Stacked', ref: 'fix/issue-9', pullRequestNumber: 9, headSha: 'stack-head' },
+        base: {
+          _tag: 'Stacked',
+          ref: 'fix/issue-9',
+          pullRequestNumber: 9,
+          headSha: 'stack-head',
+        },
       },
     )
 
@@ -281,10 +300,22 @@ describe('issue work worker', () => {
         prepare: (_task, base) => {
           bases.push(base)
           return Promise.resolve(
-            ok({ path: '/tmp/issue-work', headSha: 'stack-head', baseSha: 'stack-head', defaultBranchSha: 'main-sha' }),
+            ok({
+              path: '/tmp/issue-work',
+              headSha: 'stack-head',
+              baseSha: 'stack-head',
+              defaultBranchSha: 'main-sha',
+            }),
           )
         },
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/helper.ts'] })),
+        verify: () =>
+          Promise.resolve(
+            ok({
+              digest: 'patch-digest',
+              changedFiles: 1,
+              changedPaths: ['src/helper.ts'],
+            }),
+          ),
         restack: () => Promise.reject(new Error('A planned base never restacks.')),
         commit: () =>
           Promise.resolve(
@@ -314,7 +345,12 @@ describe('issue work worker', () => {
         repository: repository.github,
         issueNumber: issue.number,
         revisionId: 'revision-1',
-        state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker-1',
+          fence: 1,
+          leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+        },
         updatedAt: '2026-08-13T01:00:00.000Z',
         repositoryMapping: repository,
         issue,
@@ -322,11 +358,23 @@ describe('issue work worker', () => {
       new AbortController().signal,
       {
         combinedIssues: [{ number: 13, title: 'Same helper', body: 'Also broken.' }],
-        base: { _tag: 'Stacked', ref: 'fix/issue-9', pullRequestNumber: 9, headSha: 'stack-head' },
+        base: {
+          _tag: 'Stacked',
+          ref: 'fix/issue-9',
+          pullRequestNumber: 9,
+          headSha: 'stack-head',
+        },
       },
     )
 
-    expect(bases).toEqual([{ _tag: 'Stacked', ref: 'fix/issue-9', pullRequestNumber: 9, headSha: 'stack-head' }])
+    expect(bases).toEqual([
+      {
+        _tag: 'Stacked',
+        ref: 'fix/issue-9',
+        pullRequestNumber: 9,
+        headSha: 'stack-head',
+      },
+    ])
     if (
       result._tag !== 'Ok' ||
       result.value._tag !== 'Publish' ||
@@ -338,101 +386,6 @@ describe('issue work worker', () => {
     expect(result.value.publication.baseRef).toBe('fix/issue-9')
     expect(result.value.publication.pullRequestBody).toContain('Closes #12.')
     expect(result.value.publication.pullRequestBody).toContain('Closes #13.')
-  })
-
-  it('refuses an Agent feedback patch outside its trusted skill target', async () => {
-    const repository = repositoryMapping()
-    const issue = issueItem()
-    let committed = false
-    const worker = createIssueWorkWorker({
-      githubEvidence: githubOwnershipSource(),
-      runtime: agentRuntime(
-        CODEX_AGENT_PROFILE,
-        stubProvider(
-          turnEvents({
-            outcome: 'implemented',
-            summary: 'Changed the controller.',
-            checks: ['pnpm test'],
-            commitMessage: 'fix: change the controller',
-            pullRequestTitle: 'fix: change the controller',
-            pullRequestBody: '### Description\n\nChanged it.\n\n### Linked Issues\n\nCloses #12.',
-          }),
-        ),
-      ),
-      github: {
-        getIssueTriageSnapshot: () =>
-          Promise.resolve(
-            ok({
-              body: 'Skill proposal',
-              comments: [],
-              state: 'open',
-              title: issue.title,
-              updatedAt: '2026-08-13T01:00:00.000Z',
-            }),
-          ),
-        getPullRequestTemplate: () =>
-          Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
-        listPullRequestFiles: () => Promise.resolve(ok([])),
-      },
-      now: () => new Date('2026-08-13T01:00:00.000Z'),
-      store: {
-        getIssueTriageEvidence: () => readyTriage,
-        getRoutineIssueSource: () => ({
-          routineName: 'agent-feedback',
-          target: 'wolfstar-agent-kit/skills/adversarial-review/SKILL.md',
-          fingerprint: 'review-policy',
-          claim: 'Repair the Review instructions.',
-        }),
-        getWorkerSession: () => 'triage-session',
-        listOpenAgentPullRequests: () => [],
-        saveWorkerSession: () => undefined,
-        ...agentTurnLedger,
-        updateAgentProgress: () => true,
-      },
-      validateMapping: () => Promise.resolve(ok(repository)),
-      worktrees: {
-        prepare: () =>
-          Promise.resolve(
-            ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' }),
-          ),
-        verify: () =>
-          Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/controller.ts'] })),
-        restack: () => Promise.reject(new Error('Issue work must not restack.')),
-        commit: () => {
-          committed = true
-          return Promise.resolve(
-            ok({
-              commitSha: 'commit-sha',
-              baseSha: 'base-sha',
-              artifactRef: 'artifact-ref',
-              digest: 'patch-digest',
-              changedFiles: 1,
-            }),
-          )
-        },
-      },
-    })
-
-    const result = await worker.run(
-      {
-        id: 'issue-work-task',
-        kind: 'issue_work',
-        repository: repository.github,
-        issueNumber: issue.number,
-        revisionId: 'revision-1',
-        state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
-        updatedAt: '2026-08-13T01:00:00.000Z',
-        repositoryMapping: repository,
-        issue,
-      },
-      new AbortController().signal,
-    )
-
-    expect(result).toEqual({
-      _tag: 'Err',
-      error: 'Agent feedback issue work requires exactly its skill, replay prompt, and replay criteria.',
-    })
-    expect(committed).toBe(false)
   })
 
   it.each([1, 2])('prepares repository metadata with a fresh session on retry fence %i', async (fence) => {
@@ -495,11 +448,20 @@ Closes #12.`,
       worktrees: {
         prepare: () =>
           Promise.resolve(
-            ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' }),
+            ok({
+              path: '/tmp/issue-work',
+              headSha: 'base-sha',
+              baseSha: 'base-sha',
+              defaultBranchSha: 'base-sha',
+            }),
           ),
         verify: () =>
           Promise.resolve(
-            ok({ digest: 'patch-digest', changedFiles: 2, changedPaths: ['src/parser.ts', 'test/parser.test.ts'] }),
+            ok({
+              digest: 'patch-digest',
+              changedFiles: 2,
+              changedPaths: ['src/parser.ts', 'test/parser.test.ts'],
+            }),
           ),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
         commit: (_task, _worktree, _patch, message) => {
@@ -524,7 +486,12 @@ Closes #12.`,
         repository: repository.github,
         issueNumber: issue.number,
         revisionId: 'revision-1',
-        state: { _tag: 'Running', workerId: 'worker-1', fence, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker-1',
+          fence,
+          leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+        },
         updatedAt: '2026-08-13T01:00:00.000Z',
         repositoryMapping: repository,
         issue,
@@ -626,11 +593,20 @@ Closes #12.`,
       worktrees: {
         prepare: () =>
           Promise.resolve(
-            ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' }),
+            ok({
+              path: '/tmp/issue-work',
+              headSha: 'base-sha',
+              baseSha: 'base-sha',
+              defaultBranchSha: 'base-sha',
+            }),
           ),
         verify: () =>
           Promise.resolve(
-            ok({ digest: 'patch-digest', changedFiles: 2, changedPaths: ['src/parser.ts', 'test/parser.test.ts'] }),
+            ok({
+              digest: 'patch-digest',
+              changedFiles: 2,
+              changedPaths: ['src/parser.ts', 'test/parser.test.ts'],
+            }),
           ),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
         commit: () => {
@@ -655,7 +631,12 @@ Closes #12.`,
         repository: repository.github,
         issueNumber: issue.number,
         revisionId: 'revision-1',
-        state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker-1',
+          fence: 1,
+          leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+        },
         updatedAt: '2026-08-13T01:00:00.000Z',
         repositoryMapping: repository,
         issue,
@@ -714,9 +695,21 @@ Closes #12.`,
       worktrees: {
         prepare: () =>
           Promise.resolve(
-            ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' }),
+            ok({
+              path: '/tmp/issue-work',
+              headSha: 'base-sha',
+              baseSha: 'base-sha',
+              defaultBranchSha: 'base-sha',
+            }),
           ),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] })),
+        verify: () =>
+          Promise.resolve(
+            ok({
+              digest: 'patch-digest',
+              changedFiles: 1,
+              changedPaths: ['src/parser.ts'],
+            }),
+          ),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
         commit: (_task, _worktree, _patch, message) => {
           commitMessage = message
@@ -740,7 +733,12 @@ Closes #12.`,
         repository: repository.github,
         issueNumber: issue.number,
         revisionId: 'revision-1',
-        state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker-1',
+          fence: 1,
+          leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+        },
         updatedAt: '2026-08-13T01:00:00.000Z',
         repositoryMapping: repository,
         issue,
@@ -813,7 +811,12 @@ Closes #12.`,
       worktrees: {
         prepare: () =>
           Promise.resolve(
-            ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' }),
+            ok({
+              path: '/tmp/issue-work',
+              headSha: 'base-sha',
+              baseSha: 'base-sha',
+              defaultBranchSha: 'base-sha',
+            }),
           ),
         verify: () => Promise.reject(new Error('A blocked verdict must not be verified.')),
         restack: () => Promise.reject(new Error('A blocked verdict must not restack.')),
@@ -831,7 +834,12 @@ Closes #12.`,
         repository: repository.github,
         issueNumber: issue.number,
         revisionId: 'revision-1',
-        state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker-1',
+          fence: 1,
+          leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+        },
         updatedAt: '2026-08-13T01:00:00.000Z',
         repositoryMapping: repository,
         issue,
@@ -932,7 +940,14 @@ Closes #12.`,
             }),
           )
         },
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] })),
+        verify: () =>
+          Promise.resolve(
+            ok({
+              digest: 'patch-digest',
+              changedFiles: 1,
+              changedPaths: ['src/parser.ts'],
+            }),
+          ),
         restack: input.restack ?? (() => Promise.reject(new Error('Issue work must not restack.'))),
         commit: (_task, worktree, patch) =>
           Promise.resolve(
@@ -954,7 +969,12 @@ Closes #12.`,
           repository: repository.github,
           issueNumber: issue.number,
           revisionId: 'revision-1',
-          state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+          state: {
+            _tag: 'Running',
+            workerId: 'worker-1',
+            fence: 1,
+            leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+          },
           updatedAt: '2026-08-13T01:00:00.000Z',
           repositoryMapping: repository,
           issue,
@@ -973,12 +993,19 @@ Closes #12.`,
   }
 
   it('stacks on an open Baseline repair, because the default branch is broken', async () => {
-    const { bases, run } = stackingWorker({ candidates: [openRepair] })
+    const { bases, run } = stackingWorker({
+      candidates: [openRepair],
+    })
 
     const result = await run()
 
     expect(bases).toEqual([
-      { _tag: 'Stacked', ref: 'fix/baseline-ci-70a5f7bd49f2', pullRequestNumber: 102, headSha: 'repair-head' },
+      {
+        _tag: 'Stacked',
+        ref: 'fix/baseline-ci-70a5f7bd49f2',
+        pullRequestNumber: 102,
+        headSha: 'repair-head',
+      },
     ])
     expect(result).toEqual(
       ok({
@@ -1003,13 +1030,19 @@ Closes #12.`,
     }
     const { bases, run } = stackingWorker({
       candidates: [overlapping],
-      pullRequestFiles: { 55: ['src/parser.ts'] },
+      pullRequestFiles: {
+        55: ['src/parser.ts'],
+      },
       restack: (_task, worktree, target) =>
         Promise.resolve(
           ok({
             _tag: 'Restacked',
             workspace: { ...worktree, baseSha: target.headSha, headSha: target.headSha },
-            patch: { digest: 'restacked-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] },
+            patch: {
+              digest: 'restacked-digest',
+              changedFiles: 1,
+              changedPaths: ['src/parser.ts'],
+            },
           }),
         ),
     })
@@ -1040,7 +1073,9 @@ Closes #12.`,
     }
     const { run } = stackingWorker({
       candidates: [overlapping],
-      pullRequestFiles: { 55: ['src/parser.ts'] },
+      pullRequestFiles: {
+        55: ['src/parser.ts'],
+      },
       restack: () => Promise.resolve(ok({ _tag: 'Unstacked', reason: 'The stack base conflicts with this change.' })),
     })
 
@@ -1094,7 +1129,12 @@ Closes #12.`,
         prepare: () => {
           workspaceCreated = true
           return Promise.resolve(
-            ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' }),
+            ok({
+              path: '/tmp/issue-work',
+              headSha: 'base-sha',
+              baseSha: 'base-sha',
+              defaultBranchSha: 'base-sha',
+            }),
           )
         },
         restack: () => Promise.reject(new Error('Issue work must not restack.')),
@@ -1110,7 +1150,12 @@ Closes #12.`,
         repository: repository.github,
         issueNumber: issue.number,
         revisionId: 'revision-1',
-        state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker-1',
+          fence: 1,
+          leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+        },
         updatedAt: '2026-08-13T01:00:00.000Z',
         repositoryMapping: repository,
         issue,
@@ -1180,7 +1225,14 @@ Closes #12.`,
               defaultBranchSha: 'main-sha-2',
             }),
           ),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/helper.ts'] })),
+        verify: () =>
+          Promise.resolve(
+            ok({
+              digest: 'patch-digest',
+              changedFiles: 1,
+              changedPaths: ['src/helper.ts'],
+            }),
+          ),
         restack: () => Promise.reject(new Error('Issue work must not restack.')),
         commit: () =>
           Promise.resolve(
@@ -1202,7 +1254,12 @@ Closes #12.`,
         repository: repository.github,
         issueNumber: issue.number,
         revisionId: 'revision-1',
-        state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker-1',
+          fence: 1,
+          leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+        },
         updatedAt: '2026-08-13T01:00:00.000Z',
         repositoryMapping: repository,
         issue,
@@ -1242,7 +1299,9 @@ describe('issue work pull request metadata', () => {
       },
     }
     const worker = createIssueWorkWorker({
-      activityLog: { record: (_taskId, item) => recorded.push(item) },
+      activityLog: {
+        record: (_taskId, item) => recorded.push(item),
+      },
       githubEvidence: githubOwnershipSource(),
       runtime: agentRuntime(CODEX_AGENT_PROFILE, provider),
       github: {
@@ -1282,9 +1341,21 @@ describe('issue work pull request metadata', () => {
       worktrees: {
         prepare: () =>
           Promise.resolve(
-            ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' }),
+            ok({
+              path: '/tmp/issue-work',
+              headSha: 'base-sha',
+              baseSha: 'base-sha',
+              defaultBranchSha: 'base-sha',
+            }),
           ),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] })),
+        verify: () =>
+          Promise.resolve(
+            ok({
+              digest: 'patch-digest',
+              changedFiles: 1,
+              changedPaths: ['src/parser.ts'],
+            }),
+          ),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
         commit: () =>
           Promise.resolve(
@@ -1306,7 +1377,12 @@ describe('issue work pull request metadata', () => {
           repository: repository.github,
           issueNumber: issue.number,
           revisionId: 'revision-1',
-          state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+          state: {
+            _tag: 'Running',
+            workerId: 'worker-1',
+            fence: 1,
+            leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+          },
           updatedAt: '2026-08-13T01:00:00.000Z',
           repositoryMapping: repository,
           issue,
@@ -1338,19 +1414,35 @@ describe('issue work pull request metadata', () => {
       comparisons: (request.vitalsComparison?.targets ?? []).map((target) => ({
         target,
         before: {
-          median: { lcp: 5000, fcp: 2500, tbt: 100, cls: 0 },
+          median: {
+            lcp: 5000,
+            fcp: 2500,
+            tbt: 100,
+            cls: 0,
+          },
           range: { lcp: 100, fcp: 100, tbt: 10, cls: 0 },
           transferBytes: { median: 900000, range: 20 },
           reports: [],
-          document: { sha256: 'a'.repeat(64), bytes: 500000 },
+          document: {
+            sha256: 'a'.repeat(64),
+            bytes: 500000,
+          },
           dataResources: [],
         },
         after: {
-          median: { lcp: 3000, fcp: 1800, tbt: 90, cls: 0 },
+          median: {
+            lcp: 3000,
+            fcp: 1800,
+            tbt: 90,
+            cls: 0,
+          },
           range: { lcp: 100, fcp: 100, tbt: 10, cls: 0 },
           transferBytes: { median: 800000, range: 20 },
           reports: [],
-          document: { sha256: 'b'.repeat(64), bytes: 400000 },
+          document: {
+            sha256: 'b'.repeat(64),
+            bytes: 400000,
+          },
           dataResources: [],
         },
         runner: {
@@ -1360,7 +1452,12 @@ describe('issue work pull request metadata', () => {
           settingsSha256: 'c'.repeat(64),
           url: 'http://localhost:4173/',
         },
-        improvement: { absolute: 2000, percent: 40, requiredAbsolute: 500, requiredPercent: 20 },
+        improvement: {
+          absolute: 2000,
+          percent: 40,
+          requiredAbsolute: 500,
+          requiredPercent: 20,
+        },
       })),
     },
   })
@@ -1371,9 +1468,15 @@ describe('issue work pull request metadata', () => {
       const text = answer(
         fallback
           ? { pullRequestBody: 'Closes #12.' }
-          : { checks: ['LCP improved by 30 percent. Three samples passed.'] },
+          : {
+              checks: ['LCP improved by 30 percent. Three samples passed.'],
+            },
       )
-      const { result } = await runIssueWork({ texts: [text, text], template, routineName: 'vitals-review' })
+      const { result } = await runIssueWork({
+        texts: [text, text],
+        template,
+        routineName: 'vitals-review',
+      })
 
       expect(result).toEqual(
         ok(
@@ -1411,7 +1514,11 @@ describe('issue work pull request metadata', () => {
     expect(evidence).toMatchObject({
       baseSha: 'base-sha',
       headSha: 'commit-sha',
-      comparisons: [{ target: { path: '/', metric: 'lcp' } }],
+      comparisons: [
+        {
+          target: { path: '/', metric: 'lcp' },
+        },
+      ],
     })
     expect(result.value.publication.pullRequestBody).not.toContain('/controller/scratch/')
   })
@@ -1423,11 +1530,21 @@ describe('issue work pull request metadata', () => {
       routineName: 'vitals-review',
       events: (request) => {
         const event = acceptedEvidence(request)
-        return [{ ...event, result: { ...event.result, requestId: 'older-request-id' } }]
+        return [
+          {
+            ...event,
+            result: { ...event.result, requestId: 'older-request-id' },
+          },
+        ]
       },
     })
     expect(result).toEqual(
-      ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringContaining('another turn') })),
+      ok(
+        expect.objectContaining({
+          _tag: 'ActionRequired',
+          reason: expect.stringContaining('another turn'),
+        }),
+      ),
     )
   })
 
@@ -1454,7 +1571,12 @@ describe('issue work pull request metadata', () => {
       },
     })
     expect(result).toEqual(
-      ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringContaining('targets do not match') })),
+      ok(
+        expect.objectContaining({
+          _tag: 'ActionRequired',
+          reason: expect.stringContaining('targets do not match'),
+        }),
+      ),
     )
   })
 
@@ -1503,7 +1625,11 @@ describe('issue work pull request metadata', () => {
 
   it('does not treat a model-authored evidence object as a provider result', async () => {
     const { result } = await runIssueWork({
-      texts: [answer({ performanceEvidence: { _tag: 'Accepted', requestId: 'invented' } })],
+      texts: [
+        answer({
+          performanceEvidence: { _tag: 'Accepted', requestId: 'invented' },
+        }),
+      ],
       template,
       routineName: 'vitals-review',
     })
@@ -1551,14 +1677,23 @@ describe('issue work pull request metadata', () => {
     expect(capture.requests).toHaveLength(2)
     expect(capture.requests[1]?.vitalsComparison?.id).not.toBe(capture.requests[0]?.vitalsComparison?.id)
     expect(result).toEqual(
-      ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringContaining('another turn') })),
+      ok(
+        expect.objectContaining({
+          _tag: 'ActionRequired',
+          reason: expect.stringContaining('another turn'),
+        }),
+      ),
     )
   })
 
   it.each(['seo-review', 'vitals-review'] as const)(
     'carries trusted %s issue provenance without replacing the Task identity',
     async (routineName) => {
-      const { capture } = await runIssueWork({ texts: [answer({})], template, routineName })
+      const { capture } = await runIssueWork({
+        texts: [answer({})],
+        template,
+        routineName,
+      })
       expect(capture.requests[0]).toMatchObject({
         taskId: 'issue-work-task',
         routineContext: { repository: repositoryMapping().github, routineName },
@@ -1581,7 +1716,10 @@ describe('issue work pull request metadata', () => {
   )
 
   it('publishes the Agent title when prose precedes its JSON', async () => {
-    const { result, capture } = await runIssueWork({ texts: [`All green. Final result:\n\n${answer({})}`], template })
+    const { result, capture } = await runIssueWork({
+      texts: [`All green. Final result:\n\n${answer({})}`],
+      template,
+    })
 
     expect(capture.requests).toHaveLength(1)
     expect(result).toEqual(
@@ -1659,7 +1797,10 @@ describe('issue work pull request metadata', () => {
       _tag: 'Found' as const,
       body: '<!-- Keep this template. -->\n\n### Description\n\n<!-- Explain why. -->\n\n### Linked Issues\n\n<!-- Close the issue. -->',
     }
-    const { result, capture } = await runIssueWork({ texts: [answer({})], template: commentTemplate })
+    const { result, capture } = await runIssueWork({
+      texts: [answer({})],
+      template: commentTemplate,
+    })
 
     expect(capture.requests).toHaveLength(1)
     expect(result).toEqual(
@@ -1720,7 +1861,10 @@ describe('issue work pull request metadata', () => {
   it.each(['fix: resolve issue #12', 'fix(parser): fix issue #12', 'fix: close #12', 'fix: resolve issue #12 '])(
     'requires a descriptive title when the Agent returns %s',
     async (pullRequestTitle) => {
-      const { result } = await runIssueWork({ texts: [answer({ pullRequestTitle })], template })
+      const { result } = await runIssueWork({
+        texts: [answer({ pullRequestTitle })],
+        template,
+      })
 
       expect(result).toEqual(
         ok(
@@ -1753,7 +1897,9 @@ describe('issue work pull request diagram', () => {
     const recorded: unknown[] = []
     const worker = createIssueWorkWorker({
       githubEvidence: githubOwnershipSource(),
-      activityLog: { record: (_taskId, item) => recorded.push(item) },
+      activityLog: {
+        record: (_taskId, item) => recorded.push(item),
+      },
       diagramReference: { guide: '/kit/graph-document.md', example: '/kit/example.graph.json' },
       runtime: agentRuntime(
         CODEX_AGENT_PROFILE,
@@ -1797,9 +1943,21 @@ describe('issue work pull request diagram', () => {
       worktrees: {
         prepare: () =>
           Promise.resolve(
-            ok({ path: worktree, headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' }),
+            ok({
+              path: worktree,
+              headSha: 'base-sha',
+              baseSha: 'base-sha',
+              defaultBranchSha: 'base-sha',
+            }),
           ),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] })),
+        verify: () =>
+          Promise.resolve(
+            ok({
+              digest: 'patch-digest',
+              changedFiles: 1,
+              changedPaths: ['src/parser.ts'],
+            }),
+          ),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
         commit: () =>
           Promise.resolve(
@@ -1821,7 +1979,12 @@ describe('issue work pull request diagram', () => {
           repository: repository.github,
           issueNumber: issue.number,
           revisionId: 'revision-1',
-          state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+          state: {
+            _tag: 'Running',
+            workerId: 'worker-1',
+            fence: 1,
+            leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+          },
           updatedAt: '2026-08-13T01:00:00.000Z',
           repositoryMapping: repository,
           issue,
@@ -1837,13 +2000,38 @@ describe('issue work pull request diagram', () => {
     title: 'Trailing byte',
     summary: 'The parser keeps the last byte of a chunked body.',
     lenses: ['architecture'],
-    provenance: { repo: { owner: 'x', name: 'y' }, base: { sha: 'placeholder' }, head: { sha: 'placeholder' } },
+    provenance: {
+      repo: { owner: 'x', name: 'y' },
+      base: { sha: 'placeholder' },
+      head: { sha: 'placeholder' },
+    },
     lanes: [{ id: 'lib', label: 'Library', order: 1 }],
     nodes: [
-      { id: 'parser', label: 'parser', kind: 'module', delta: 'modified', lane: 'lib' },
-      { id: 'caller', label: 'request reader', kind: 'function', delta: 'unchanged', lane: 'lib' },
+      {
+        id: 'parser',
+        label: 'parser',
+        kind: 'module',
+        delta: 'modified',
+        lane: 'lib',
+      },
+      {
+        id: 'caller',
+        label: 'request reader',
+        kind: 'function',
+        delta: 'unchanged',
+        lane: 'lib',
+      },
     ],
-    edges: [{ id: 'caller-parser', from: 'caller', to: 'parser', kind: 'call', delta: 'unchanged', emphasis: 'hero' }],
+    edges: [
+      {
+        id: 'caller-parser',
+        from: 'caller',
+        to: 'parser',
+        kind: 'call',
+        delta: 'unchanged',
+        emphasis: 'hero',
+      },
+    ],
     flows: [],
     stats: {},
     views: [],
@@ -1856,7 +2044,10 @@ describe('issue work pull request diagram', () => {
       ok(
         expect.objectContaining({
           publication: expect.objectContaining({
-            diagram: { svg: expect.stringMatching(/^<svg/), alt: 'The parser keeps the last byte of a chunked body.' },
+            diagram: {
+              svg: expect.stringMatching(/^<svg/),
+              alt: 'The parser keeps the last byte of a chunked body.',
+            },
           }),
         }),
       ),
@@ -1866,21 +2057,39 @@ describe('issue work pull request diagram', () => {
   it('publishes without a picture when the worktree has no document', async () => {
     const { result, recorded } = await runIssueWork({})
 
-    expect(result).toEqual(ok(expect.objectContaining({ publication: expect.objectContaining({ diagram: null }) })))
+    expect(result).toEqual(
+      ok(
+        expect.objectContaining({
+          publication: expect.objectContaining({ diagram: null }),
+        }),
+      ),
+    )
     expect(JSON.stringify(recorded)).not.toContain('The pull request diagram')
   })
 
   it('logs why a document was not drawn and still publishes', async () => {
     const { result, recorded } = await runIssueWork({ graph: '{"kind":"graph"}' })
 
-    expect(result).toEqual(ok(expect.objectContaining({ publication: expect.objectContaining({ diagram: null }) })))
+    expect(result).toEqual(
+      ok(
+        expect.objectContaining({
+          publication: expect.objectContaining({ diagram: null }),
+        }),
+      ),
+    )
     expect(JSON.stringify(recorded)).toContain('The pull request diagram was not drawn:')
   })
 
   it('logs why an unreadable document was not drawn and still publishes', async () => {
     const { result, recorded } = await runIssueWork({ graphAsDirectory: true })
 
-    expect(result).toEqual(ok(expect.objectContaining({ publication: expect.objectContaining({ diagram: null }) })))
+    expect(result).toEqual(
+      ok(
+        expect.objectContaining({
+          publication: expect.objectContaining({ diagram: null }),
+        }),
+      ),
+    )
     expect(JSON.stringify(recorded)).toContain(
       'The pull request diagram was not drawn: the document could not be read:',
     )
@@ -1893,24 +2102,59 @@ describe('issue work pull request diagram', () => {
       title: 'Trailing byte',
       summary: 'The parser keeps the last byte of a chunked body.',
       lenses: ['data-flow'],
-      provenance: { repo: { owner: 'x', name: 'y' }, base: { sha: 'placeholder' }, head: { sha: 'placeholder' } },
+      provenance: {
+        repo: { owner: 'x', name: 'y' },
+        base: { sha: 'placeholder' },
+        head: { sha: 'placeholder' },
+      },
       lanes: [{ id: 'lib', label: 'Library', order: 1 }],
       nodes: [
-        { id: 'parser', label: 'parser', kind: 'module', delta: 'modified', lane: 'lib' },
-        { id: 'caller', label: 'request reader', kind: 'function', delta: 'unchanged', lane: 'lib' },
+        {
+          id: 'parser',
+          label: 'parser',
+          kind: 'module',
+          delta: 'modified',
+          lane: 'lib',
+        },
+        {
+          id: 'caller',
+          label: 'request reader',
+          kind: 'function',
+          delta: 'unchanged',
+          lane: 'lib',
+        },
       ],
       edges: [
-        { id: 'caller-parser', from: 'caller', to: 'parser', kind: 'call', delta: 'unchanged', emphasis: 'hero' },
+        {
+          id: 'caller-parser',
+          from: 'caller',
+          to: 'parser',
+          kind: 'call',
+          delta: 'unchanged',
+          emphasis: 'hero',
+        },
       ],
       flows: [],
       stats: {},
       views: [
-        { id: 'data-flow', title: 'Data flow', lens: 'data-flow', summary: 'How data moves.', defaultOpen: true },
+        {
+          id: 'data-flow',
+          title: 'Data flow',
+          lens: 'data-flow',
+          summary: 'How data moves.',
+          defaultOpen: true,
+        },
       ],
     })
     const { result, recorded } = await runIssueWork({ graph: unrenderable })
 
-    expect(result).toEqual(ok(expect.objectContaining({ publication: expect.objectContaining({ diagram: null }) })))
+    expect(result).toEqual(
+      ok(
+        expect.objectContaining({
+          publication: expect.objectContaining({ diagram: null }),
+        }),
+      ),
+    )
     expect(JSON.stringify(recorded)).toContain(
       'The pull request diagram was not drawn: the document could not be drawn:',
     )

@@ -14,7 +14,16 @@ function fixture() {
   ])
   const id = Buffer.from('test-key').toString('base64url')
   const userId = Buffer.from('test-user').toString('base64url')
-  const pins = { userId, credentials: [{ id, publicKey: cose.toString('base64url'), counter: 0 }] }
+  const pins = {
+    userId,
+    credentials: [
+      {
+        id,
+        publicKey: cose.toString('base64url'),
+        counter: 0,
+      },
+    ],
+  }
   let now = 1000
   const dependencies = {
     pins,
@@ -301,7 +310,10 @@ describe('root-owned emergency Passkey authority', () => {
     await f.prepare()
     expect(() => parseEmergencyPins({ userId: 'user', credentials: [] })).toThrow()
     expect(() =>
-      parseEmergencyPins({ ...f.pins, credentials: [...f.pins.credentials, ...f.pins.credentials] }),
+      parseEmergencyPins({
+        ...f.pins,
+        credentials: [...f.pins.credentials, ...f.pins.credentials],
+      }),
     ).toThrow()
   })
 })

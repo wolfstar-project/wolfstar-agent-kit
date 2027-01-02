@@ -25,8 +25,11 @@ export function migrateOpencodeConfiguration(value: unknown): Record<string, unk
     delete result.provider
   }
   if (value.small_model !== undefined) {
-    if (typeof value.small_model !== 'string') throw new Error('The OpenCode title model must contain a string.')
-    result.agents = { ...(record(value.agents) ? value.agents : {}), title: { model: value.small_model } }
+    if (typeof value.small_model !== 'string') throw new TypeError('The OpenCode title model must contain a string.')
+    result.agents = {
+      ...(record(value.agents) ? value.agents : {}),
+      title: { model: value.small_model },
+    }
     delete result.small_model
   }
   if (value.mcp !== undefined) {
@@ -75,8 +78,11 @@ async function main() {
     const providers: Record<string, unknown> = {}
     for (const id of ['zai-coding-plan', 'opencode-go']) {
       const entry = configured.providers[id]
-      if (record(entry) && record(entry.settings) && typeof entry.settings.apiKey === 'string')
-        providers[id] = { settings: { apiKey: entry.settings.apiKey } }
+      if (record(entry) && record(entry.settings) && typeof entry.settings.apiKey === 'string') {
+        providers[id] = {
+          settings: { apiKey: entry.settings.apiKey },
+        }
+      }
     }
     await mkdir(join(worker, '.config/opencode/plugins'), { recursive: true, mode: 0o700 })
     await copyFile(
@@ -84,9 +90,14 @@ async function main() {
       join(worker, '.config/opencode/plugins/wolfstar-hooks.ts'),
     )
     const workerConfiguration = join(worker, '.config/opencode/opencode.json')
-    await writeFile(workerConfiguration, JSON.stringify({ providers, plugins: ['./plugins/wolfstar-hooks.ts'] }), {
-      mode: 0o600,
-    })
+    await writeFile(
+      workerConfiguration,
+      JSON.stringify({
+        providers,
+        plugins: ['./plugins/wolfstar-hooks.ts'],
+      }),
+      { mode: 0o600 },
+    )
     await chmod(workerConfiguration, 0o600)
     process.stdout.write('OpenCode V2 worker configuration refreshed.\n')
     return
@@ -108,8 +119,14 @@ async function main() {
   const primary = staged[0]!
   const parsed = JSON.parse(primary.contents) as { providers?: Record<string, unknown> }
   const go = auth['opencode-go']
-  if (go?.type === 'api' && typeof go.key === 'string')
-    parsed.providers = { ...parsed.providers, 'opencode-go': { settings: { apiKey: go.key } } }
+  if (go?.type === 'api' && typeof go.key === 'string') {
+    parsed.providers = {
+      ...parsed.providers,
+      'opencode-go': {
+        settings: { apiKey: go.key },
+      },
+    }
+  }
   primary.contents = `${JSON.stringify(parsed, null, 2)}\n`
   const plugins = join(configuration, 'plugins')
   for (const name of ['wolfstar-hooks.ts', 'worktrunk.ts']) {

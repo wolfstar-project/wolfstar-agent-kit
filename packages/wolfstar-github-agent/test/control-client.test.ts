@@ -21,26 +21,58 @@ function clientWith(responses: Response[], requests: Request[]) {
 
 describe('wolfstar GitHub Agent control client', () => {
   it.each([
-    { _tag: 'Ok', value: { taskId: 'wrong-task', activity: [] } },
     {
       _tag: 'Ok',
-      value: { taskId: 'task', activity: [{ _tag: 'Progress', at: 'now', text: 'Reading.', percent: 101 }] },
+      value: { taskId: 'wrong-task', activity: [] },
+    },
+    {
+      _tag: 'Ok',
+      value: {
+        taskId: 'task',
+        activity: [
+          {
+            _tag: 'Progress',
+            at: 'now',
+            text: 'Reading.',
+            percent: 101,
+          },
+        ],
+      },
     },
     {
       _tag: 'Err',
-      error: { _tag: 'TaskActivityUnavailable', taskId: 'task', state: 'Unknown', message: 'Unavailable.' },
+      error: {
+        _tag: 'TaskActivityUnavailable',
+        taskId: 'task',
+        state: 'Unknown',
+        message: 'Unavailable.',
+      },
     },
-    { _tag: 'Err', error: { _tag: 'TaskNotFound', taskId: 'wrong-task', message: 'Missing.' } },
+    {
+      _tag: 'Err',
+      error: { _tag: 'TaskNotFound', taskId: 'wrong-task', message: 'Missing.' },
+    },
   ])('rejects invalid focused activity: %j', async (response) => {
     const created = clientWith([Response.json(response)], [])
     if (created._tag === 'Err') throw new Error(created.error.message)
-    expect(await created.value.activity('task')).toMatchObject({ _tag: 'Err', error: { _tag: 'InvalidResponse' } })
+    expect(await created.value.activity('task')).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'InvalidResponse' },
+    })
   })
 
   it('encodes a Repair Task ID in the focused activity request', async () => {
     const requests: Request[] = []
     const taskId = `logged-finding:${'a'.repeat(64)}`
-    const created = clientWith([Response.json({ _tag: 'Ok', value: { taskId, activity: [] } })], requests)
+    const created = clientWith(
+      [
+        Response.json({
+          _tag: 'Ok',
+          value: { taskId, activity: [] },
+        }),
+      ],
+      requests,
+    )
     if (created._tag === 'Err') throw new Error(created.error.message)
     expect(await created.value.activity(taskId)).toEqual({ _tag: 'Ok', value: [] })
     expect(requests[0]?.url).toBe(`${baseUrl}/api/tasks/activity?task=logged-finding%3A${'a'.repeat(64)}`)
@@ -64,7 +96,10 @@ describe('wolfstar GitHub Agent control client', () => {
 
   it.each(['Queued', 'AlreadyQueued'])('reruns exact Issue triage: %s', async (_tag) => {
     const requests: Request[] = []
-    const receipt = { _tag, taskId: 'b'.repeat(64) }
+    const receipt = {
+      _tag,
+      taskId: 'b'.repeat(64),
+    }
     const created = clientWith([Response.json(receipt, { status: 202 })], requests)
     if (created._tag === 'Err') throw new Error(created.error.message)
     expect(await created.value.rerunIssueTriage('wolfstar-project/example', 12, 'a'.repeat(64))).toEqual({
@@ -87,45 +122,6 @@ describe('wolfstar GitHub Agent control client', () => {
       _tag: 'Err',
       error: { _tag: 'InvalidResponse' },
     })
-  })
-  it.each([
-    [
-      {
-        _tag: 'Apply',
-        taskId: `logged-finding:${'a'.repeat(64)}`,
-        commitSha: 'b'.repeat(40),
-        expectedBase: 'c'.repeat(40),
-        repository: 'wolfstar-project/example',
-        pullRequestNumber: 24,
-        reason: 'Failed',
-      },
-    ],
-    [
-      {
-        _tag: 'Plan',
-        taskId: 'another-task',
-        commitSha: 'b'.repeat(40),
-        repository: 'wolfstar-project/example',
-        pullRequestNumber: 24,
-        reason: 'Failed',
-      },
-    ],
-  ])('refuses invalid Repair inspection data: %j', async (candidate) => {
-    const created = clientWith([Response.json({ ...dashboardSnapshot(), repairRecoveryCandidates: [candidate] })], [])
-    if (created._tag === 'Err') throw new Error(created.error.message)
-    expect(await created.value.state()).toMatchObject({ _tag: 'Err', error: { _tag: 'InvalidResponse' } })
-  })
-  it('returns durable Repair acceptance without waiting for repository checks', async () => {
-    const requests: Request[] = []
-    const taskId = `logged-finding:${'a'.repeat(64)}`
-    const receipt = { _tag: 'Accepted', taskId, fence: 4 }
-    const created = clientWith([Response.json(receipt, { status: 202 })], requests)
-    if (created._tag === 'Err') throw new Error(created.error.message)
-    const request = { _tag: 'Apply' as const, taskId, commitSha: 'c'.repeat(40), expectedBase: 'b'.repeat(40) }
-    expect(await created.value.recoverRepair(request)).toEqual({ _tag: 'Ok', value: receipt })
-    expect(requests[0]?.url).toBe(`${baseUrl}/api/tasks/recover-repair`)
-    expect(requests[0]?.headers.get('origin')).toBe(baseUrl)
-    expect(await requests[0]?.json()).toEqual(request)
   })
   it('reads health before the shared dashboard state', async () => {
     const requests: Request[] = []
@@ -152,7 +148,14 @@ describe('wolfstar GitHub Agent control client', () => {
     expect(result).toEqual({
       _tag: 'Ok',
       value: {
-        health: { status: 'ready', mutationsEnabled: false, repositories: 2, issues: 3, pullRequests: 4, tasks: 5 },
+        health: {
+          status: 'ready',
+          mutationsEnabled: false,
+          repositories: 2,
+          issues: 3,
+          pullRequests: 4,
+          tasks: 5,
+        },
         state: snapshot,
       },
     })
@@ -191,24 +194,12 @@ describe('wolfstar GitHub Agent control client', () => {
     if (created._tag === 'Err') return
     const result = await created.value.reloadExternalWatches()
 
-    expect(result).toEqual({ _tag: 'Ok', value: { repositories: 3, issues: 12 } })
+    expect(result).toEqual({
+      _tag: 'Ok',
+      value: { repositories: 3, issues: 12 },
+    })
     expect(requests[0]?.method).toBe('POST')
     expect(requests[0]?.url).toBe(`${baseUrl}/api/external-watches/reload`)
-  })
-
-  it('stops Service Review for the exact head', async () => {
-    const requests: Request[] = []
-    const created = clientWith([Response.json({ _tag: 'Stopped' })], requests)
-    expect(created._tag).toBe('Ok')
-    if (created._tag === 'Err') return
-    const result = await created.value.stopReview('wolfstar-project/example', 24, 'a'.repeat(40))
-    expect(result).toEqual({ _tag: 'Ok', value: { _tag: 'Stopped' } })
-    expect(requests[0]?.url).toBe(`${baseUrl}/api/reviews/stop`)
-    await expect(requests[0]?.json()).resolves.toEqual({
-      repository: 'wolfstar-project/example',
-      pullRequestNumber: 24,
-      headSha: 'a'.repeat(40),
-    })
   })
 
   it('returns an HTTP failure as a value', async () => {
@@ -226,7 +217,12 @@ describe('wolfstar GitHub Agent control client', () => {
 
   it('returns an HTTP failure with the status for a non-JSON error body', async () => {
     const created = clientWith(
-      [new Response('<html>Bad Gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } })],
+      [
+        new Response('<html>Bad Gateway</html>', {
+          status: 502,
+          headers: { 'content-type': 'text/html' },
+        }),
+      ],
       [],
     )
 
@@ -261,12 +257,19 @@ describe('wolfstar GitHub Agent control client', () => {
 })
 
 describe('incident resolution client boundary', () => {
-  const input = { incidentId: 'a'.repeat(64), lastSeenAt: '2026-10-12T00:00:00.000Z', evidence: 'Merged fix verified.' }
+  const input = {
+    incidentId: 'a'.repeat(64),
+    lastSeenAt: '2026-10-12T00:00:00.000Z',
+    evidence: 'Merged fix verified.',
+  }
   it.each(['Resolved', 'AlreadyResolved'])('parses %s and sends the exact recovery evidence', async (_tag) => {
     const requests: Request[] = []
     const created = clientWith([Response.json({ _tag })], requests)
     if (created._tag === 'Err') throw new Error(created.error.message)
-    expect(await created.value.resolveIncident(input)).toEqual({ _tag: 'Ok', value: { _tag } })
+    expect(await created.value.resolveIncident(input)).toEqual({
+      _tag: 'Ok',
+      value: { _tag },
+    })
     expect(requests[0]?.url).toBe(`${baseUrl}/api/incidents/resolve`)
     expect(await requests[0]?.json()).toEqual(input)
     expect(requests[0]?.headers.get('origin')).toBe(baseUrl)
@@ -278,53 +281,6 @@ describe('incident resolution client boundary', () => {
     expect(await created.value.resolveIncident({ ...input, evidence: '' })).toMatchObject({ _tag: 'Err' })
     expect(requests).toEqual([])
     expect(await created.value.resolveIncident(input)).toMatchObject({
-      _tag: 'Err',
-      error: { _tag: 'InvalidResponse' },
-    })
-  })
-})
-
-describe('review reads', () => {
-  it('reads authenticated Review history and filters by the exact head', async () => {
-    const requests: Request[] = []
-    const run = {
-      id: 'review-a',
-      repository: 'wolfstar-project/example',
-      pullRequestNumber: 12,
-      headSha: 'a'.repeat(40),
-      outcome: { _tag: 'Ready' },
-      gates: {
-        merge: { _tag: 'Passed', evidence: [] },
-        review: { _tag: 'Passed', evidence: [] },
-        ci: { _tag: 'Passed', evidence: [] },
-      },
-      findings: [],
-      startedAt: '2026-10-12T01:00:00Z',
-      completedAt: '2026-10-12T01:01:00Z',
-    }
-    const created = clientWith(
-      [Response.json({ runs: [run, { ...run, id: 'review-b', headSha: 'b'.repeat(40) }] })],
-      requests,
-    )
-    if (created._tag === 'Err') throw new Error(created.error.message)
-    expect(await created.value.reviews({ repository: run.repository, number: 12, head: run.headSha })).toEqual({
-      _tag: 'Ok',
-      value: { runs: [run] },
-    })
-    expect(requests[0]?.url).toBe(`${baseUrl}/api/reviews?repository=wolfstar-project%2Fexample&pull_request=12`)
-    expect(requests[0]?.headers.get('authorization')).toBe(
-      `Basic ${Buffer.from(`agent:${password}`).toString('base64')}`,
-    )
-  })
-  it('rejects invalid targets before requesting and malformed Review responses after requesting', async () => {
-    const requests: Request[] = []
-    const created = clientWith([Response.json({ runs: [{ headSha: 'latest' }] })], requests)
-    if (created._tag === 'Err') throw new Error(created.error.message)
-    expect(
-      await created.value.reviews({ repository: 'wolfstar-project/example', number: 12, head: 'latest' }),
-    ).toMatchObject({ _tag: 'Err', error: { _tag: 'InvalidResponse' } })
-    expect(requests).toEqual([])
-    expect(await created.value.reviews({ repository: 'wolfstar-project/example', number: 12 })).toMatchObject({
       _tag: 'Err',
       error: { _tag: 'InvalidResponse' },
     })

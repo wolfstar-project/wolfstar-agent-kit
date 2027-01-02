@@ -54,7 +54,6 @@ export interface AgentTurnOptions {
 export interface AgentTurnInput {
   vitalsComparison?: AgentTurnRequest['vitalsComparison']
   routineContext?: AgentTurnRequest['routineContext']
-  toolPolicy?: AgentTurnRequest['toolPolicy']
   media?: AgentMedia[]
   /** Start without prior session context, while still saving the new session for later turns. */
   freshSession?: boolean
@@ -113,10 +112,16 @@ Use no tool. Return no prose, no explanation, and no Markdown code fence.`
 
 function parsedJson(text: string): { _tag: 'Json'; value: unknown } | { _tag: 'Text'; text: string } {
   try {
-    return { _tag: 'Json', value: JSON.parse(text) }
+    return {
+      _tag: 'Json',
+      value: JSON.parse(text),
+    }
   } catch {
     // Not JSON, so the answers compare as trimmed text instead.
-    return { _tag: 'Text', text: text.trim() }
+    return {
+      _tag: 'Text',
+      text: text.trim(),
+    }
   }
 }
 
@@ -157,7 +162,6 @@ export async function runAgentTurn(
   const events = runtime.provider.runTurn({
     ...(input.vitalsComparison === undefined ? {} : { vitalsComparison: input.vitalsComparison }),
     ...(input.routineContext === undefined ? {} : { routineContext: input.routineContext }),
-    ...(input.toolPolicy === undefined ? {} : { toolPolicy: input.toolPolicy }),
     ...(input.media === undefined ? {} : { media: input.media }),
     ...(input.instructionPaths === undefined ? {} : { instructionPaths: input.instructionPaths }),
     taskId: input.taskId,
@@ -189,7 +193,10 @@ export async function runAgentTurn(
           lastUsage.scope,
           sessionId === null
             ? { _tag: 'Fresh' }
-            : { _tag: 'Resumed', total: options.store.agentSessionTotal(sessionId) },
+            : {
+                _tag: 'Resumed',
+                total: options.store.agentSessionTotal(sessionId),
+              },
         )
   let spent: AgentTokenUsage = { _tag: 'Unavailable' }
   try {
@@ -336,7 +343,10 @@ export async function runRepairedAgentTurn<Value>(
   // The repair turn quotes the first answer, so both turns use one runtime even
   // when the Agent selection changes between them.
   const runtime = options.runtime(input.repository)
-  const frozen = { ...options, runtime: () => runtime }
+  const frozen = {
+    ...options,
+    runtime: () => runtime,
+  }
   const turn = await runAgentTurn(frozen, input, signal)
   if (turn._tag === 'Err') return turn
   const parsed = await parseTurnResponse(options, turn.value.response)
@@ -372,7 +382,13 @@ export async function runRepairedAgentTurn<Value>(
       ...withoutProgress,
       ...(input.vitalsComparison === undefined
         ? {}
-        : { vitalsComparison: { ...input.vitalsComparison, id: randomUUID(), issuedAt: options.now().toISOString() } }),
+        : {
+            vitalsComparison: {
+              ...input.vitalsComparison,
+              id: randomUUID(),
+              issuedAt: options.now().toISOString(),
+            },
+          }),
       freshSession: false,
       prompt: repairPrompt(
         input.schema,
@@ -383,7 +399,7 @@ export async function runRepairedAgentTurn<Value>(
     },
     signal,
   )
-  if (repaired._tag === 'Err')
+  if (repaired._tag === 'Err') {
     return ok({
       _tag: 'Unparsed',
       reason: parsed.error,
@@ -391,6 +407,7 @@ export async function runRepairedAgentTurn<Value>(
       sessionId: turn.value.sessionId,
       usage: turn.value.usage,
     })
+  }
   const reparsed = await parseTurnResponse(options, repaired.value.response)
   const usage = addAgentTokenUsage(turn.value.usage, repaired.value.usage)
   if (reparsed._tag === 'Ok') {

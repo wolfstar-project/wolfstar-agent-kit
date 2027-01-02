@@ -1,8 +1,16 @@
 import type { AgentTokenUsage } from './agent-provider.ts'
 import type { AgentTurnRecord } from './agent-turn-store.ts'
-import type { ImplicitSignalKind, OpeningWork } from './implicit-signal-store.ts'
 import type { RoutineName } from './routines/index.ts'
 import type { AgentRole, RoutineMode, RoutineRunState } from './types.ts'
+
+export type ImplicitSignalKind =
+  | 'HumanCommit'
+  | 'ClosedUnmerged'
+  | 'MergedUntouched'
+  | 'LoggedFindingPickedUp'
+  | 'Reverted'
+
+export type OpeningWork = 'issue_work' | 'routine_fix' | 'batch_plan'
 
 type RoutineRole = Extract<AgentRole, 'routine_scan' | 'routine_fix'>
 
@@ -259,7 +267,15 @@ const CUT_MINIMUM_MINUTES = 15
 /** Above this share of Agent turns with no recorded outcome, no verdict is honest. */
 const MEASURE_FIRST_UNRECORDED_SHARE = 0.5
 
-const emptyTokens = (): PaybackTokens => ({ input: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 })
+function emptyTokens(): PaybackTokens {
+  return {
+    input: 0,
+    cachedInput: 0,
+    cacheWrite: 0,
+    output: 0,
+    reasoning: 0,
+  }
+}
 
 /**
  * Dollars one turn cost at its model's rate. Codex counts reasoning inside
@@ -312,8 +328,9 @@ function routineVerdict(
   cuttable: boolean,
 ): PaybackVerdict {
   const runs = outcomes.quiet + outcomes.wasted
-  if (outcomes.useful === 0 && runs > 0 && cuttable)
+  if (outcomes.useful === 0 && runs > 0 && cuttable) {
     return { _tag: 'Cut', reason: `${runs} ${runs === 1 ? 'run' : 'runs'}, no merged proposal.` }
+  }
   if (wastedShare !== null && wastedShare > TUNE_WASTED_SHARE)
     return {
       _tag: 'Tune',
@@ -337,7 +354,13 @@ export function buildPayback(input: {
 }): PaybackReport {
   const outcomeByTask = new Map(input.tasks.map((fact) => [fact.taskId, paybackOutcome(fact)]))
   const routineRunById = new Map(
-    input.routineRuns.map((fact) => [fact.runId, { work: fact.work, outcome: paybackRoutineRunOutcome(fact) }]),
+    input.routineRuns.map((fact) => [
+      fact.runId,
+      {
+        work: fact.work,
+        outcome: paybackRoutineRunOutcome(fact),
+      },
+    ]),
   )
   // The Task facts also list Routine run ids, with no state, so a Routine turn reads only its run.
   const workOf = (turn: AgentTurnRecord): PaybackWork =>
@@ -352,8 +375,14 @@ export function buildPayback(input: {
   for (const turn of input.turns) {
     const work = workOf(turn)
     const group = groups.get(workKey(work))
-    if (group === undefined) groups.set(workKey(work), { work, turns: [turn] })
-    else group.turns.push(turn)
+    if (group === undefined) {
+      groups.set(workKey(work), {
+        work,
+        turns: [turn],
+      })
+    } else {
+      group.turns.push(turn)
+    }
   }
   const kinds = [...groups.values()]
     .sort((left, right) => compareWork(left.work, right.work))
@@ -382,10 +411,20 @@ export function buildPayback(input: {
       const cost: PaybackCost =
         pricedTurns > 0
           ? { _tag: 'Priced', usd, unpricedTurns }
-          : { _tag: 'Unpriced', models: [...unpricedModels].sort() }
+          : {
+              _tag: 'Unpriced',
+              models: [...unpricedModels].sort(),
+            }
 
       const turnByTask = new Map(turns.map((turn) => [turn.taskId, turn]))
-      const outcomes = { useful: 0, wasted: 0, actionRequired: 0, open: 0, quiet: 0, unrecorded: 0 }
+      const outcomes = {
+        useful: 0,
+        wasted: 0,
+        actionRequired: 0,
+        open: 0,
+        quiet: 0,
+        unrecorded: 0,
+      }
       for (const turn of turnByTask.values()) {
         const outcome = outcomeOf(turn)
         if (outcome === 'Useful') outcomes.useful += 1

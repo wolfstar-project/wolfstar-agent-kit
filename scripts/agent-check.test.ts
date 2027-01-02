@@ -72,7 +72,11 @@ it.each([
   null,
   {},
   { prerequisites: [], check: [], logDirectory: '/tmp' },
-  { prerequisites: [['pnpm', 3]], check: ['pnpm'], logDirectory: '/tmp' },
+  {
+    prerequisites: [['pnpm', 3]],
+    check: ['pnpm'],
+    logDirectory: '/tmp',
+  },
 ])('rejects malformed command plans', (input) => {
   expect(parseCheckPlan(input)._tag).toBe('Err')
 })
@@ -80,7 +84,11 @@ it.each([
 it('reports a killed command as a signal rather than success', async () => {
   const root = await fixture()
   const result = await runCheckPlan(
-    { prerequisites: [], check: [process.execPath, '-e', 'process.kill(process.pid, "SIGTERM")'], logDirectory: root },
+    {
+      prerequisites: [],
+      check: [process.execPath, '-e', 'process.kill(process.pid, "SIGTERM")'],
+      logDirectory: root,
+    },
     root,
   )
   expect(result.outcome).toEqual({ _tag: 'Signaled', signal: 'SIGTERM' })
@@ -119,7 +127,9 @@ it('installs Check for host and worker use and rejects failing checks', async ()
   expect(sync.status, sync.stderr).toBe(0)
   await writeFile(
     join(root, 'package.json'),
-    JSON.stringify({ scripts: { typecheck: 'node --experimental-strip-types fixture.ts' } }),
+    JSON.stringify({
+      scripts: { typecheck: 'node --experimental-strip-types fixture.ts' },
+    }),
   )
   await writeFile(join(root, 'pnpm-workspace.yaml'), 'verifyDepsBeforeRun: false\n')
   await writeFile(
@@ -130,7 +140,12 @@ it('installs Check for host and worker use and rejects failing checks', async ()
     for (const exit of [0, 7]) {
       const result = spawnSync(join(root, command), [], {
         cwd: root,
-        env: { ...process.env, CHECK_SKIP: '', CHECK_FIXTURE_EXIT: String(exit), CI: 'true' },
+        env: {
+          ...process.env,
+          CHECK_SKIP: '',
+          CHECK_FIXTURE_EXIT: String(exit),
+          CI: 'true',
+        },
         encoding: 'utf8',
       })
       expect(result.error).toBeUndefined()

@@ -1,14 +1,18 @@
 import type { AgentEvent } from '../src/agent-provider.ts'
 import type { DesktopBroker, DesktopTurn } from '../src/desktop-broker.ts'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createCodexProvider } from '../src/codex-provider.ts'
 import { createDesktopBroker } from '../src/desktop-broker.ts'
+import { runDesktopTurn } from '../src/desktop-client.ts'
 import { executeDesktopTurn } from '../src/desktop-execute.ts'
 import { DESKTOP_PROTOCOL } from '../src/desktop-protocol.ts'
+import { readDesktopControllerResponse } from '../src/desktop-turn-client.ts'
 import {
   applyDesktopFiles,
   DESKTOP_WORKTREE_LIMITS,
@@ -132,10 +136,18 @@ it('refuses a result after the controller Worktree changed', async () => {
 it('refuses file paths outside the Worktree or inside Git metadata', async () => {
   const f = await fixture()
   const initial = await exportDesktopWorktree(f.repository, f.transfer)
-  for (const path of ['../outside', '.git/config', '/tmp/outside'])
+  for (const path of ['../outside', '.git/config', '/tmp/outside']) {
     await expect(
-      applyDesktopFiles(f.repository, { ...initial, files: [{ path, data: 'dGVzdA==', mode: 0o600 }] }, f.transfer),
+      applyDesktopFiles(
+        f.repository,
+        {
+          ...initial,
+          files: [{ path, data: 'dGVzdA==', mode: 0o600 }],
+        },
+        f.transfer,
+      ),
     ).rejects.toThrow('outside the Worktree')
+  }
 })
 
 it('prepares a real Worktrunk checkout from the transferred commit', async () => {
@@ -197,8 +209,16 @@ it('round trips a pending merge with a base-added file and retains its merge par
 
 it('imports one desktop result and rejects late duplicate completion', async (context) => {
   const f = await fixture()
-  const broker = createDesktopBroker({ now: () => 1 })
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+  const broker = createDesktopBroker({
+    now: () => 1,
+  })
+  broker.report({
+    protocol: DESKTOP_PROTOCOL,
+    memoryGiB: 16,
+    reservedGiB: 0,
+    agents: 0,
+    actions: 0,
+  })
   const iterator = broker
     .provider('codex')
     .runTurn({
@@ -215,15 +235,26 @@ it('imports one desktop result and rejects late duplicate completion', async (co
   expect(broker.claim()).toBeNull()
   expect(broker.events(claimed.id, [{ _tag: 'Message', text: 'finished' }], 0)).toBe(true)
   expect(broker.complete(claimed.id, claimed.worktree, null)).toBe(true)
-  expect(await response).toEqual({ done: false, value: { _tag: 'Message', text: 'finished' } })
+  expect(await response).toEqual({
+    done: false,
+    value: { _tag: 'Message', text: 'finished' },
+  })
   expect((await iterator.next()).done).toBe(true)
   expect(broker.complete(claimed.id, claimed.worktree, null)).toBe(false)
 })
 
 it('fences the previous desktop identity after a capacity deferral', async (context) => {
   const f = await fixture()
-  const broker = createDesktopBroker({ now: () => 1 })
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+  const broker = createDesktopBroker({
+    now: () => 1,
+  })
+  broker.report({
+    protocol: DESKTOP_PROTOCOL,
+    memoryGiB: 16,
+    reservedGiB: 0,
+    agents: 0,
+    actions: 0,
+  })
   const controller = new AbortController()
   const iterator = broker
     .provider('codex')
@@ -255,8 +286,16 @@ it('fences the previous desktop identity after a capacity deferral', async (cont
 it('keeps an active turn through stale inventory and fences duplicated event delivery', async (context) => {
   const f = await fixture()
   let now = 1
-  const broker = createDesktopBroker({ now: () => now })
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+  const broker = createDesktopBroker({
+    now: () => now,
+  })
+  broker.report({
+    protocol: DESKTOP_PROTOCOL,
+    memoryGiB: 16,
+    reservedGiB: 0,
+    agents: 0,
+    actions: 0,
+  })
   const iterator = broker
     .provider('codex')
     .runTurn({
@@ -284,75 +323,18 @@ it('keeps an active turn through stale inventory and fences duplicated event del
   expect((await iterator.next()).done).toBe(true)
 })
 
-it('pins proof callbacks to the active desktop turn and refuses cancelled or disconnected turns', async (context) => {
-  const f = await fixture()
-  let now = 1
-  const owners: unknown[] = []
-  const broker = createDesktopBroker({
-    now: () => now,
-    reviewProofAuthority: (owner) => {
-      owners.push(owner)
-      return {
-        reserve: async (input) =>
-          input.taskId === owner.taskId && input.headSha === owner.headSha
-            ? { _tag: 'Reserved', reservationId: 'controller-reservation' }
-            : { _tag: 'Refused', reason: 'Wrong Task.' },
-        finish: async () => {},
-      }
-    },
-  })
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
-  const controller = new AbortController()
-  const policy = {
-    _tag: 'Review' as const,
-    baseSha: 'a'.repeat(40),
-    headSha: 'a'.repeat(40),
-    workerId: 'reviewer',
-    fence: 7,
-  }
-  const iterator = broker
-    .provider('codex')
-    .runTurn({
-      model: 'test',
-      outputSchema: {},
-      prompt: 'test',
-      sessionId: null,
-      taskId: 'review-task',
-      toolPolicy: policy,
-      signal: controller.signal,
-      workspace: f.repository,
-    })
-    [Symbol.asyncIterator]()
-  const response = iterator.next()
-  const stopped = expect(response).rejects.toThrow()
-  const claimed = await queuedTurn(broker, context.signal)
-  const input = {
-    taskId: 'review-task',
-    headSha: policy.headSha,
-    sourceSha256: 'b'.repeat(64),
-    startedAt: '2026-10-07T00:00:00.000Z',
-  }
-  expect(await broker.proof(claimed.id, 'reserve', input)).toEqual({
-    _tag: 'Reserved',
-    reservationId: 'controller-reservation',
-  })
-  expect(owners).toEqual([{ taskId: 'review-task', headSha: policy.headSha, workerId: 'reviewer', fence: 7 }])
-  expect(await broker.proof(claimed.id, 'reserve', { ...input, taskId: 'another-task' })).toEqual({
-    _tag: 'Refused',
-    reason: 'Wrong Task.',
-  })
-  await expect(broker.proof('other-turn', 'reserve', input)).rejects.toThrow('active Review')
-  now = 16_000
-  await expect(broker.proof(claimed.id, 'reserve', input)).rejects.toThrow('active Review')
-  controller.abort()
-  await stopped
-  await expect(broker.proof(claimed.id, 'reserve', input)).rejects.toThrow('active Review')
-})
-
 it('revokes cancelled desktop work before accepting another result', async (context) => {
   const f = await fixture()
-  const broker = createDesktopBroker({ now: () => 1 })
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+  const broker = createDesktopBroker({
+    now: () => 1,
+  })
+  broker.report({
+    protocol: DESKTOP_PROTOCOL,
+    memoryGiB: 16,
+    reservedGiB: 0,
+    agents: 0,
+    actions: 0,
+  })
   const signal = new AbortController()
   const iterator = broker
     .provider('codex')
@@ -375,14 +357,30 @@ it('revokes cancelled desktop work before accepting another result', async (cont
 })
 
 it('reports only the actual authority budget across controller restarts', async () => {
-  const broker = createDesktopBroker({ now: () => 0 })
-  expect(broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 8, agents: 1, actions: 0 })).toEqual({
-    memoryGiB: 16,
+  const broker = createDesktopBroker({
+    now: () => 0,
   })
-  expect(broker.read().report?.memoryGiB).toBe(16)
-  const restarted = createDesktopBroker({ now: () => 0 })
   expect(
-    restarted.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 20, reservedGiB: 0, agents: 0, actions: 0 }),
+    broker.report({
+      protocol: DESKTOP_PROTOCOL,
+      memoryGiB: 16,
+      reservedGiB: 8,
+      agents: 1,
+      actions: 0,
+    }),
+  ).toEqual({ memoryGiB: 16 })
+  expect(broker.read().report?.memoryGiB).toBe(16)
+  const restarted = createDesktopBroker({
+    now: () => 0,
+  })
+  expect(
+    restarted.report({
+      protocol: DESKTOP_PROTOCOL,
+      memoryGiB: 20,
+      reservedGiB: 0,
+      agents: 0,
+      actions: 0,
+    }),
   ).toEqual({ memoryGiB: 20 })
 })
 
@@ -413,13 +411,23 @@ it('executes desktop work and maps returned paths back to the controller', async
         expect(request.workspace).not.toBe(f.repository)
         expect(request.prompt).toBe(`Work in ${request.workspace}`)
         await writeFile(join(request.workspace, 'result.txt'), 'desktop result\n')
-        yield { _tag: 'Message', text: JSON.stringify({ path: join(request.workspace, 'result.txt') }) }
+        yield {
+          _tag: 'Message',
+          text: JSON.stringify({
+            path: join(request.workspace, 'result.txt'),
+          }),
+        }
       },
     },
   })
   await importDesktopWorktree(f.repository, initial, result, f.transfer)
   expect(await readFile(join(f.repository, 'result.txt'), 'utf8')).toBe('desktop result\n')
-  expect(events).toContainEqual({ _tag: 'Message', text: JSON.stringify({ path: join(f.repository, 'result.txt') }) })
+  expect(events).toContainEqual({
+    _tag: 'Message',
+    text: JSON.stringify({
+      path: join(f.repository, 'result.txt'),
+    }),
+  })
 })
 
 it('reports the real failure when recovery of oversized edits is refused', async () => {
@@ -515,16 +523,38 @@ it('names every part that keeps a Worktree on Hogwild', () => {
     files: [{ path: 'notes.txt', data: 'ZGF0YQ==', mode: 0o644 }],
   }
   expect(desktopWorktreeRefusal(worktree)).toBeNull()
-  expect(desktopWorktreeRefusal(worktree, { bundle: 1, patch: 8, file: 8, files: 8 })).toMatch(/^Its history is /)
-  expect(desktopWorktreeRefusal(worktree, { bundle: 8, patch: 1, file: 8, files: 8 })).toMatch(
-    /^Its uncommitted change is /,
-  )
-  expect(desktopWorktreeRefusal(worktree, { bundle: 8, patch: 8, file: 8, files: 0 })).toBe(
-    'Its untracked file count is 1, and the limit is 0.',
-  )
-  expect(desktopWorktreeRefusal(worktree, { bundle: 8, patch: 8, file: 1, files: 8 })).toMatch(
-    /^Its untracked file notes\.txt is /,
-  )
+  expect(
+    desktopWorktreeRefusal(worktree, {
+      bundle: 1,
+      patch: 8,
+      file: 8,
+      files: 8,
+    }),
+  ).toMatch(/^Its history is /)
+  expect(
+    desktopWorktreeRefusal(worktree, {
+      bundle: 8,
+      patch: 1,
+      file: 8,
+      files: 8,
+    }),
+  ).toMatch(/^Its uncommitted change is /)
+  expect(
+    desktopWorktreeRefusal(worktree, {
+      bundle: 8,
+      patch: 8,
+      file: 8,
+      files: 0,
+    }),
+  ).toBe('Its untracked file count is 1, and the limit is 0.')
+  expect(
+    desktopWorktreeRefusal(worktree, {
+      bundle: 8,
+      patch: 8,
+      file: 1,
+      files: 8,
+    }),
+  ).toMatch(/^Its untracked file notes\.txt is /)
 })
 
 it('carries nothing when origin already holds the commit', async () => {
@@ -556,7 +586,10 @@ it('builds the desktop checkout from origin and unbundles only the local work', 
   const f = await sharedFixture()
   await writeFile(join(f.repository, 'file.txt'), 'local work\n')
   await f.git(['commit', '-qam', 'feat: local work'])
-  const exported = { ...(await exportDesktopWorktree(f.repository, f.transfer)), origin: f.origin }
+  const exported = {
+    ...(await exportDesktopWorktree(f.repository, f.transfer)),
+    origin: f.origin,
+  }
 
   const { workspace } = await prepareDesktopWorktree(
     exported,
@@ -572,12 +605,18 @@ it('builds the desktop checkout from origin and unbundles only the local work', 
 it('reuses one control checkout across turns on the same repository', async () => {
   const f = await sharedFixture()
   const cache = join(f.root, 'desktop')
-  const first = { ...(await exportDesktopWorktree(f.repository, f.transfer)), origin: f.origin }
+  const first = {
+    ...(await exportDesktopWorktree(f.repository, f.transfer)),
+    origin: f.origin,
+  }
   await prepareDesktopWorktree(first, cache, join(f.root, 'transfer-one'), 'task-one')
   const cloned = await desktopCommand('git', ['rev-parse', '--git-dir'], join(cache, 'control'))
   await writeFile(join(f.repository, 'file.txt'), 'second turn\n')
   await f.git(['commit', '-qam', 'feat: second turn'])
-  const second = { ...(await exportDesktopWorktree(f.repository, f.transfer)), origin: f.origin }
+  const second = {
+    ...(await exportDesktopWorktree(f.repository, f.transfer)),
+    origin: f.origin,
+  }
 
   const { workspace } = await prepareDesktopWorktree(second, cache, join(f.root, 'transfer-two'), 'task-one')
 
@@ -605,7 +644,11 @@ it('refuses a result that names a commit it never sent', async () => {
   const f = await sharedFixture()
   const initial = await exportDesktopWorktree(f.repository, f.transfer)
 
-  const forged = { ...initial, head: 'b'.repeat(40), history: { _tag: 'Held' as const } }
+  const forged = {
+    ...initial,
+    head: 'b'.repeat(40),
+    history: { _tag: 'Held' as const },
+  }
 
   await expect(importDesktopWorktree(f.repository, initial, forged, f.transfer)).rejects.toThrow(
     'names a commit it did not send',
@@ -622,8 +665,16 @@ it('separates repositories that share a name across owners', () => {
 
 it('stands down a desktop running another revision', async (context) => {
   const f = await fixture()
-  const broker = createDesktopBroker({ now: () => 1 })
-  broker.report({ protocol: DESKTOP_PROTOCOL - 1, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+  const broker = createDesktopBroker({
+    now: () => 1,
+  })
+  broker.report({
+    protocol: DESKTOP_PROTOCOL - 1,
+    memoryGiB: 16,
+    reservedGiB: 0,
+    agents: 0,
+    actions: 0,
+  })
 
   expect(broker.read().connected).toBe(true)
   expect(broker.read().current).toBe(false)
@@ -645,11 +696,20 @@ it('stands down a desktop running another revision', async (context) => {
   expect(broker.claim()).toBeNull()
 
   // The same desktop, once it catches up, takes the turn already waiting.
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+  broker.report({
+    protocol: DESKTOP_PROTOCOL,
+    memoryGiB: 16,
+    reservedGiB: 0,
+    agents: 0,
+    actions: 0,
+  })
   const claimed = await queuedTurn(broker, context.signal)
   broker.events(claimed.id, [{ _tag: 'Message', text: 'finished' }], 0)
   broker.complete(claimed.id, claimed.worktree, null)
-  expect(await response).toEqual({ done: false, value: { _tag: 'Message', text: 'finished' } })
+  expect(await response).toEqual({
+    done: false,
+    value: { _tag: 'Message', text: 'finished' },
+  })
   await iterator.next()
 })
 
@@ -672,7 +732,10 @@ it('reports the line Worktrunk failed on, not the hooks that passed', () => {
 it('gives each Task its own Worktree, so Worktrunk sets it up again', async () => {
   const f = await sharedFixture()
   const cache = join(f.root, 'desktop')
-  const first = { ...(await exportDesktopWorktree(f.repository, f.transfer)), origin: f.origin }
+  const first = {
+    ...(await exportDesktopWorktree(f.repository, f.transfer)),
+    origin: f.origin,
+  }
 
   const lease = await prepareDesktopWorktree(first, cache, join(f.root, 'transfer-one'), 'task-one')
   const one = lease.workspace
@@ -694,7 +757,10 @@ it('gives each Task its own Worktree, so Worktrunk sets it up again', async () =
 it('reuses one Worktree across the turns of a single Task', async () => {
   const f = await sharedFixture()
   const cache = join(f.root, 'desktop')
-  const snapshot = { ...(await exportDesktopWorktree(f.repository, f.transfer)), origin: f.origin }
+  const snapshot = {
+    ...(await exportDesktopWorktree(f.repository, f.transfer)),
+    origin: f.origin,
+  }
 
   const { workspace: one } = await prepareDesktopWorktree(snapshot, cache, join(f.root, 'transfer-one'), 'task-one')
   const { workspace: two } = await prepareDesktopWorktree(snapshot, cache, join(f.root, 'transfer-two'), 'task-one')
@@ -723,7 +789,10 @@ it('runs a Task again after its Worktree was removed and its branch was left beh
   // branch when it removes the Worktree.
   await writeFile(join(f.repository, 'file.txt'), 'pull request work\n')
   await f.git(['commit', '-qam', 'feat: pull request work'])
-  const snapshot = { ...(await exportDesktopWorktree(f.repository, f.transfer)), origin: f.origin }
+  const snapshot = {
+    ...(await exportDesktopWorktree(f.repository, f.transfer)),
+    origin: f.origin,
+  }
   await (await prepareDesktopWorktree(snapshot, cache, join(f.root, 'transfer-one'), 'task-one')).release()
   await (await prepareDesktopWorktree(snapshot, cache, join(f.root, 'transfer-two'), 'task-two')).release()
 
@@ -735,7 +804,10 @@ it('runs a Task again after its Worktree was removed and its branch was left beh
 it('keeps a Worktree another turn still holds', async () => {
   const f = await sharedFixture()
   const cache = join(f.root, 'desktop')
-  const snapshot = { ...(await exportDesktopWorktree(f.repository, f.transfer)), origin: f.origin }
+  const snapshot = {
+    ...(await exportDesktopWorktree(f.repository, f.transfer)),
+    origin: f.origin,
+  }
   const one = await prepareDesktopWorktree(snapshot, cache, join(f.root, 'transfer-one'), 'task-one')
   await writeFile(join(one.workspace, 'file.txt'), 'the first Agent is mid-edit\n')
 
@@ -785,8 +857,16 @@ it('reports a desktop Worktree that cannot be set up as a setup failure', async 
 
 it('runs the turn on Hogwild when the desktop fails before its Agent starts', async (context) => {
   const f = await fixture()
-  const broker = createDesktopBroker({ now: () => 1 })
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+  const broker = createDesktopBroker({
+    now: () => 1,
+  })
+  broker.report({
+    protocol: DESKTOP_PROTOCOL,
+    memoryGiB: 16,
+    reservedGiB: 0,
+    agents: 0,
+    actions: 0,
+  })
   let local = 1
   const pool = createHostAgentPool({
     localMaximum: () => local,
@@ -821,7 +901,10 @@ it('runs the turn on Hogwild when the desktop fails before its Agent starts', as
   })
   local = 1
 
-  expect(await response).toEqual({ done: false, value: { _tag: 'Message', text: 'hogwild' } })
+  expect(await response).toEqual({
+    done: false,
+    value: { _tag: 'Message', text: 'hogwild' },
+  })
 })
 
 it('delivers portable pixel evidence to the desktop provider and removes local files', async () => {
@@ -841,7 +924,7 @@ it('delivers portable pixel evidence to the desktop provider and removes local f
         providerWorkspace = options.workingDirectory!
         return {
           runStreamed: async (input) => {
-            if (typeof input === 'string') throw new Error('Missing pixels.')
+            if (typeof input === 'string') throw new TypeError('Missing pixels.')
             const attachment = input.find((part) => part.type === 'local_image')
             if (attachment?.type !== 'local_image') throw new Error('Missing pixels.')
             attachmentPath = attachment.path
@@ -897,11 +980,110 @@ it('delivers portable pixel evidence to the desktop provider and removes local f
 })
 it('reports when the controller last received a desktop report', () => {
   let now = 100
-  const broker = createDesktopBroker({ now: () => now })
+  const broker = createDesktopBroker({
+    now: () => now,
+  })
   expect(broker.read().seenAt).toBeNull()
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+  broker.report({
+    protocol: DESKTOP_PROTOCOL,
+    memoryGiB: 16,
+    reservedGiB: 0,
+    agents: 0,
+    actions: 0,
+  })
   now = 200
   expect(broker.read().seenAt).toBe(100)
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+  broker.report({
+    protocol: DESKTOP_PROTOCOL,
+    memoryGiB: 16,
+    reservedGiB: 0,
+    agents: 0,
+    actions: 0,
+  })
   expect(broker.read().seenAt).toBe(200)
 })
+
+for (const phase of ['provider', 'export']) {
+  it(`imports recovery edits when rejection interrupts the ${phase}`, async (context) => {
+    const f = await fixture()
+    const broker = createDesktopBroker({ now: Date.now })
+    broker.report({
+      protocol: DESKTOP_PROTOCOL,
+      memoryGiB: 16,
+      reservedGiB: 0,
+      agents: 0,
+      actions: 0,
+    })
+    const iterator = broker
+      .provider('codex')
+      .runTurn({
+        model: 'test',
+        outputSchema: {},
+        prompt: '',
+        sessionId: null,
+        signal: context.signal,
+        workspace: f.repository,
+      })
+      [Symbol.asyncIterator]()
+    const response = iterator.next()
+    const failure = expect(response).rejects.toThrow('Desktop event is unsupported.')
+    const turn = await queuedTurn(broker, context.signal)
+    const capacity = join(f.root, 'capacity')
+    const executable = fileURLToPath(new URL('./fixtures/desktop-rejected-event.ts', import.meta.url))
+    const marker = join(f.root, 'export-started')
+    const arguments_ = phase === 'export' ? `--export '${marker}' ` : ''
+    await writeFile(
+      capacity,
+      `#!/bin/sh\nexec '${process.execPath}' --experimental-strip-types '${executable}' ${arguments_}"$7"\n`,
+    )
+    await chmod(capacity, 0o700)
+    const shutdown = new AbortController()
+    context.signal.addEventListener('abort', () => shutdown.abort(), { once: true })
+    await expect(
+      runDesktopTurn(turn, {
+        root: join(f.root, 'client'),
+        capacity,
+        shutdown,
+        api: async <T>(path: string, body: unknown): Promise<T | null> => {
+          const input = body as {
+            id: string
+            result: Parameters<typeof broker.complete>[1]
+            failure: Parameters<typeof broker.complete>[2]
+          }
+          if (path === '/api/desktop/heartbeat') {
+            return {
+              active: broker.active(input.id),
+            } as T
+          }
+          if (path === '/api/desktop/events') {
+            if (phase === 'export') {
+              // Reject only after the provider returned and Git started the export.
+              for (;;) {
+                const started = await readFile(marker, 'utf8')
+                  .then(() => true)
+                  .catch((error: NodeJS.ErrnoException) => {
+                    if (error.code === 'ENOENT') return false
+                    throw error
+                  })
+                if (started) break
+                await delay(10, undefined, { signal: context.signal })
+              }
+            }
+            return readDesktopControllerResponse<T>(
+              Response.json({ message: 'Desktop event is unsupported.' }, { status: 400 }),
+              path,
+            )
+          }
+          if (path === '/api/desktop/complete') {
+            return {
+              accepted: broker.complete(input.id, input.result, input.failure),
+            } as T
+          }
+          throw new Error(`Unexpected fixture request: ${path}`)
+        },
+      }),
+    ).rejects.toThrow('Desktop event is unsupported.')
+    await failure
+    expect(await readFile(join(f.repository, 'recovered.txt'), 'utf8')).toBe('recover this edit\n')
+  })
+}

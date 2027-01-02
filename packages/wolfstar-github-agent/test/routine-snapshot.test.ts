@@ -22,7 +22,12 @@ it('retains a settled result outside recent runs while a new scan is queued', ()
       })),
       at,
     })
-    store.openRoutineRun({ routineId, specSha: 'abc', scheduledFor: at, at })
+    store.openRoutineRun({
+      routineId,
+      specSha: 'abc',
+      scheduledFor: at,
+      at,
+    })
     const claim = store.claimNextRoutineRun('worker', at, 60_000)
     if (claim === null) throw new Error('Expected a Routine claim.')
     store.completeRoutineRun({
@@ -43,15 +48,24 @@ it('retains a settled result outside recent runs while a new scan is queued', ()
       })
     }
     const later = '2026-10-02T00:00:00.000Z'
-    store.openRoutineRun({ routineId, specSha: 'abc', scheduledFor: later, at: later })
+    store.openRoutineRun({
+      routineId,
+      specSha: 'abc',
+      scheduledFor: later,
+      at: later,
+    })
     const snapshot = store.getDashboardSnapshot(later)
     expect(
       scheduledRoutineRecords(snapshot.routines, snapshot.routineRuns).find(
         (record) => record.routine.id === routineId,
       ),
     ).toMatchObject({
-      latestRun: { state: { _tag: 'Queued' } },
-      resultRun: { state: { _tag: 'Completed', evidence: 'Previous settled result.' } },
+      latestRun: {
+        state: { _tag: 'Queued' },
+      },
+      resultRun: {
+        state: { _tag: 'Completed', evidence: 'Previous settled result.' },
+      },
     })
   } finally {
     store.close()

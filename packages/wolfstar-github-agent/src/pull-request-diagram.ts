@@ -45,7 +45,10 @@ export async function findPullRequestDiagramReference(
   let directory = dirname(start)
   while (true) {
     const root = join(directory, referencePath)
-    const reference = { guide: join(root, 'graph-document.md'), example: join(root, 'example.graph.json') }
+    const reference = {
+      guide: join(root, 'graph-document.md'),
+      example: join(root, 'example.graph.json'),
+    }
     const present = await Promise.all([isFile(reference.guide), isFile(reference.example)])
     if (present.every(Boolean)) return reference
     const parent = dirname(directory)
@@ -97,10 +100,11 @@ export function drawPullRequestDiagram(
     return err(`the document is not JSON: ${error instanceof Error ? error.message : String(error)}`)
   }
   const parsed = safeParseGraphDoc(withProvenance(value, provenance))
-  if (!parsed.ok)
+  if (!parsed.ok) {
     return err(
       `${parsed.error.message}${parsed.error.issues.length === 0 ? '' : `\n${formatIssues(parsed.error.issues)}`}`,
     )
+  }
   const issues = graphIntegrityIssues(parsed.value)
   if (issues.length > 0) return err(formatIssues(issues))
   const view = topView(parsed.value)
@@ -110,7 +114,11 @@ export function drawPullRequestDiagram(
   // the Agent's mistake to read about, never a thrown failure.
   let drawn: { svg: string }
   try {
-    drawn = render(parsed.value, { lens, theme: 'dark', ...(view === undefined ? {} : { view: view.id }) })
+    drawn = render(parsed.value, {
+      lens,
+      theme: 'dark',
+      ...(view === undefined ? {} : { view: view.id }),
+    })
   } catch (error: unknown) {
     return err(`the document could not be drawn: ${error instanceof Error ? error.message : String(error)}`)
   }

@@ -82,7 +82,11 @@ it('keeps a week-old failure that a thousand newer events would push out', () =>
   const evidence = collectAgentRetroEvidence(store, now)
   store.close()
   expect(decodeGroups(evidence)).toMatchObject([
-    { reason: 'provider returned 500', count: 1, examples: [{ entityId: 'task-buried' }] },
+    {
+      reason: 'provider returned 500',
+      count: 1,
+      examples: [{ entityId: 'task-buried' }],
+    },
   ])
   expect(JSON.stringify(evidence)).not.toContain('task-old')
 })
@@ -97,8 +101,22 @@ it('counts every event in the window, not only the sample', () => {
   store.close()
   expect(evidence.summary).toEqual(
     expect.arrayContaining([
-      { stream: 'task', event: 'completed', to: 'Completed', count: 1000, failed: 0, retried: 0 },
-      { stream: 'task', event: 'failed', to: 'Failed', count: 1, failed: 1, retried: 1 },
+      {
+        stream: 'task',
+        event: 'completed',
+        to: 'Completed',
+        count: 1000,
+        failed: 0,
+        retried: 0,
+      },
+      {
+        stream: 'task',
+        event: 'failed',
+        to: 'Failed',
+        count: 1,
+        failed: 1,
+        retried: 1,
+      },
     ]),
   )
   expect(evidence.coverage.events).toBe('complete')
@@ -142,8 +160,22 @@ it('groups fifteen hundred failures by cause within a bounded prompt', () => {
   store.close()
   const groups = decodeGroups(evidence)
   expect(groups).toMatchObject([
-    { stream: 'task', event: 'failed', to: 'Failed', reason: providerPrefix, count: 700, retried: 175 },
-    { stream: 'worker_task', event: 'failed', to: 'Failed', reason: leaseExpired.slice(0, 80), count: 500, retried: 0 },
+    {
+      stream: 'task',
+      event: 'failed',
+      to: 'Failed',
+      reason: providerPrefix,
+      count: 700,
+      retried: 175,
+    },
+    {
+      stream: 'worker_task',
+      event: 'failed',
+      to: 'Failed',
+      reason: leaseExpired.slice(0, 80),
+      count: 500,
+      retried: 0,
+    },
     {
       stream: 'review_status',
       event: 'failed',
@@ -210,15 +242,20 @@ it('groups fifteen hundred failures by cause within a bounded prompt', () => {
 it('fits every cause of a week with a hundred and fifty failure groups', () => {
   const store = journalWith([
     ...Array.from({ length: 150 }, (_, cause) =>
-      Array.from({ length: cause < 20 ? 5 : 1 }, (_, index): Row => [
-        'task',
-        'failed',
-        `00000000-0000-4000-8000-${String(cause * 10 + index).padStart(12, '0')}`,
-        'Failed',
-        `cause ${cause}: GitHub API returned 422 because the head commit left the pull request branch before the check`,
-        index === 0 ? 2 : 1,
-        hoursAgo(2 + cause + index / 100),
-      ]),
+      Array.from(
+        {
+          length: cause < 20 ? 5 : 1,
+        },
+        (_, index): Row => [
+          'task',
+          'failed',
+          `00000000-0000-4000-8000-${String(cause * 10 + index).padStart(12, '0')}`,
+          'Failed',
+          `cause ${cause}: GitHub API returned 422 because the head commit left the pull request branch before the check`,
+          index === 0 ? 2 : 1,
+          hoursAgo(2 + cause + index / 100),
+        ],
+      ),
     ).flat(),
     ...successes(1000),
   ])

@@ -195,12 +195,13 @@ export function normalizeBatchPlan(
     normalized.push({ issueNumbers, dependsOn: candidate.dependsOn, rationale: candidate.rationale })
   }
   for (const issueNumber of reservedIssues) {
-    if (!seen.has(issueNumber))
+    if (!seen.has(issueNumber)) {
       normalized.push({
         issueNumbers: [issueNumber],
         dependsOn: null,
         rationale: 'The plan did not place this issue, so it runs alone.',
       })
+    }
   }
   return ok(normalized)
 }
@@ -365,7 +366,11 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
           .run(batchId, chosen[0]!.repository_id, at, at)
         const reserve = database.prepare('INSERT INTO batch_tasks (batch_id, task_id) VALUES (?, ?)')
         chosen.forEach((row) => reserve.run(batchId, row.task_id))
-        opened.push({ batchId, repository, issueNumbers: chosen.map((row) => row.github_number) })
+        opened.push({
+          batchId,
+          repository,
+          issueNumbers: chosen.map((row) => row.github_number),
+        })
       }
       return opened
     })
@@ -437,7 +442,12 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
       })
       return {
         ...batch,
-        state: { _tag: 'Running', workerId, fence, leaseExpiresAt },
+        state: {
+          _tag: 'Running',
+          workerId,
+          fence,
+          leaseExpiresAt,
+        },
         repositoryMapping: JSON.parse(row.policy_json) as RepositoryMapping,
       }
     })
@@ -575,13 +585,14 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
       row.pull_request_number !== null &&
       row.head_ref !== null &&
       row.head_sha !== null
-    )
+    ) {
       return {
         _tag: 'Published',
         pullRequestNumber: row.pull_request_number,
         headRef: row.head_ref,
         headSha: row.head_sha,
       }
+    }
     if (row.state_tag === 'ActionRequired' || row.state_tag === 'Failed')
       return { _tag: 'Unavailable', reason: row.reason ?? 'The unit did not publish.' }
     if (
@@ -589,13 +600,14 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
       row.published_number !== null &&
       row.publication_head_ref !== null &&
       row.commit_sha !== null
-    )
+    ) {
       return {
         _tag: 'Published',
         pullRequestNumber: row.published_number,
         headRef: row.publication_head_ref,
         headSha: row.commit_sha,
       }
+    }
     if (row.publication_state === 'Failed')
       return { _tag: 'Unavailable', reason: row.publication_reason ?? 'The unit publication failed.' }
     if (row.task_state === 'Failed' || row.task_state === 'ActionRequired' || row.task_state === 'Superseded')

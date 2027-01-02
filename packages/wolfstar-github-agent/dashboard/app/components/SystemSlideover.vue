@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { RepairRecoveryRequest } from '../../../src/repair-recovery.ts'
 import type { AgentActivityItem } from '../../../src/types.ts'
 import {
   activeProviderCircuits,
@@ -28,6 +27,7 @@ import {
   hostPauseScalingNote,
   memoryUtilizationTone,
   nextRoutineInstant,
+  pulldBridgePresentation,
   retryDeadline,
   serviceUpdatePresentation,
 } from '../utils/system.ts'
@@ -38,7 +38,7 @@ import HostWork from './system/HostWork.vue'
 /**
  * Reference material behind one chip: Exceptions, Hosts, Capacity, Incidents, Service, Routines, Host.
  *
- * Watch logs opens Sessions from the running Agent. Retained Repairs offer inspection here.
+ * Watch logs opens Sessions from the running Agent.
  */
 const {
   snapshot,
@@ -54,13 +54,6 @@ const {
   setAgentSlots,
 } = useDashboard()
 const { open } = useSystemPane()
-const recoveryOpen = ref(false)
-const recoveryCandidate = ref<Extract<RepairRecoveryRequest, { _tag: 'Plan' }> | null>(null)
-function inspectRecovery(candidate: Extract<RepairRecoveryRequest, { _tag: 'Plan' }>): void {
-  recoveryCandidate.value = { _tag: 'Plan', taskId: candidate.taskId, commitSha: candidate.commitSha }
-  open.value = false
-  recoveryOpen.value = true
-}
 const { connection: host, history: hostHistory } = useHogwildStatus()
 const terminalHost = useTerminalHost()
 /** The controller's own host: Hogwild, or the edge deployment when the dashboard runs there. */
@@ -70,6 +63,7 @@ const primaryHost = computed(() =>
 const incidentLimit = ref(50)
 const visibleIncidents = computed(() => incidents.value.slice(0, incidentLimit.value))
 const desktopState = computed(() => desktopPresentation(snapshot.value.desktop, !controlsUnavailable.value))
+const pulldBridge = computed(() => pulldBridgePresentation(snapshot.value.pulldBridge))
 const isPaused = computed(() => snapshot.value.agentControl._tag === 'Paused')
 
 const capacity = computed(() => snapshot.value.providerCapacities.map(capacityRow))
@@ -231,16 +225,7 @@ const healthEntries = computed(() => {
       at: first.lastSeenAt,
     })
   }
-  if (snapshot.value.repairRecoveryCandidates.length > 0)
-    entries.push({
-      key: 'repair',
-      label: 'Repair recovery',
-      detail: `${snapshot.value.repairRecoveryCandidates.length} retained ${snapshot.value.repairRecoveryCandidates.length === 1 ? 'Repair needs' : 'Repairs need'} inspection.`,
-      target: 'system-repair-recovery',
-      tone: 'error',
-      at: null,
-    })
-  if (snapshot.value.serviceUpdate._tag === 'Unavailable')
+  if (snapshot.value.serviceUpdate._tag === 'Unavailable') {
     entries.push({
       key: 'update',
       label: 'Service update unavailable',
@@ -249,7 +234,8 @@ const healthEntries = computed(() => {
       tone: 'warning',
       at: snapshot.value.serviceUpdate.checkedAt,
     })
-  if (snapshot.value.desktop?.connected && !snapshot.value.desktop.current)
+  }
+  if (snapshot.value.desktop?.connected && !snapshot.value.desktop.current) {
     entries.push({
       key: 'desktop',
       label: 'Desktop update required',
@@ -258,7 +244,18 @@ const healthEntries = computed(() => {
       tone: 'warning',
       at: null,
     })
-  for (const notice of circuits.value)
+  }
+  if (pulldBridge.value && pulldBridge.value.tone === 'warning') {
+    entries.push({
+      key: 'pulld-bridge',
+      label: `Pulld Bridge: ${pulldBridge.value.label}`,
+      detail: pulldBridge.value.detail ?? 'Check pulld-bridge.service on Hogwild.',
+      target: 'system-pulld-bridge',
+      tone: 'warning',
+      at: pulldBridge.value.checkedAt,
+    })
+  }
+  for (const notice of circuits.value) {
     entries.push({
       key: notice.text,
       label: 'Agent provider',
@@ -267,7 +264,8 @@ const healthEntries = computed(() => {
       tone: 'warning',
       at: null,
     })
-  if (snapshot.value.agentStart._tag !== 'Available')
+  }
+  if (snapshot.value.agentStart._tag !== 'Available') {
     entries.push({
       key: 'start',
       label: 'Agents cannot start',
@@ -281,7 +279,8 @@ const healthEntries = computed(() => {
       tone: 'warning',
       at: null,
     })
-  if (host.value._tag === 'Stale' || host.value._tag === 'Unavailable')
+  }
+  if (host.value._tag === 'Stale' || host.value._tag === 'Unavailable') {
     entries.push({
       key: 'host',
       label: 'Host data unavailable',
@@ -293,8 +292,9 @@ const healthEntries = computed(() => {
       tone: 'warning',
       at: host.value._tag === 'Stale' ? new Date(host.value.updatedAt).toISOString() : null,
     })
+  }
   for (const service of hostStatus.value?.services ?? []) {
-    if (service.state._tag !== 'Active')
+    if (service.state._tag !== 'Active') {
       entries.push({
         key: service.name,
         label: service.name,
@@ -303,6 +303,7 @@ const healthEntries = computed(() => {
         tone: 'warning',
         at: new Date(hostStatus.value!.updatedAt).toISOString(),
       })
+    }
   }
   return entries.sort((a, b) => Number(a.tone === 'warning') - Number(b.tone === 'warning'))
 })
@@ -310,7 +311,9 @@ const healthEntries = computed(() => {
 function activityLine(item: AgentActivityItem): string {
   switch (item._tag) {
     case 'Command':
-      return `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0 ? ` (exit ${item.exitCode})` : ''}${item.output.length > 0 ? `\n${item.output}` : ''}`
+      return `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0 ? ` (exit ${item.exitCode})` : ''}${
+        item.output.length > 0 ? `\n${item.output}` : ''
+      }`
     case 'FileChange':
       return `edited ${item.changes.map((change) => change.path).join(', ')}`
     case 'Progress':
@@ -596,6 +599,52 @@ function activityLine(item: AgentActivityItem): string {
           </div>
         </section>
 
+        <section v-if="pulldBridge" aria-labelledby="system-pulld-bridge">
+          <h3 id="system-pulld-bridge" class="field-label flex items-center gap-2">
+            Pulld Bridge
+            <span class="h-px flex-1 bg-border" aria-hidden="true" />
+          </h3>
+          <article class="mt-3 rounded-md border border-default bg-elevated p-3.5">
+            <div class="flex items-center justify-between gap-3">
+              <span class="break-all font-mono text-sm text-highlighted">{{ pulldBridge.relayHost }}</span>
+              <StateBadge :tone="pulldBridge.tone" :label="pulldBridge.label" />
+            </div>
+            <p v-if="pulldBridge.detail" class="mt-2 text-sm status-warning">
+              {{ pulldBridge.detail }}
+            </p>
+            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt class="text-muted">Connected bridges</dt>
+                <dd class="mt-0.5 font-mono text-highlighted">
+                  {{ pulldBridge.connectedBridges === null ? 'Unavailable' : pulldBridge.connectedBridges }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-muted">Active jobs</dt>
+                <dd class="mt-0.5 font-mono text-highlighted">
+                  {{ pulldBridge.activeJobs === null ? 'Unavailable' : pulldBridge.activeJobs }}
+                </dd>
+              </div>
+            </dl>
+            <div v-if="pulldBridge.providers.length > 0" class="mt-3 border-t border-default pt-3">
+              <h4 class="field-label">Providers</h4>
+              <ul class="mt-2 space-y-1.5 text-sm">
+                <li
+                  v-for="provider in pulldBridge.providers"
+                  :key="provider.id"
+                  class="flex items-center justify-between gap-2"
+                >
+                  <span class="font-medium text-highlighted">{{ provider.label }}</span>
+                  <StateBadge :tone="provider.tone" :label="provider.statusLabel" />
+                </li>
+              </ul>
+            </div>
+            <p class="mt-3 border-t border-default pt-2.5 text-sm text-muted">
+              Last checked {{ relativeTime(pulldBridge.checkedAt) }}.
+            </p>
+          </article>
+        </section>
+
         <section aria-labelledby="system-capacity">
           <h3 id="system-capacity" class="field-label flex items-center gap-2">
             Capacity
@@ -678,37 +727,6 @@ function activityLine(item: AgentActivityItem): string {
             Show more Incidents ({{ incidents.length - visibleIncidents.length }} remaining)
           </UButton>
           <p v-if="incidents.length === 0" class="mt-2 text-sm text-muted">No Incidents.</p>
-        </section>
-
-        <section v-if="snapshot.repairRecoveryCandidates.length > 0" aria-labelledby="system-repair-recovery">
-          <h3 id="system-repair-recovery" class="field-label flex items-center gap-2">
-            Repair recovery
-            <span class="h-px flex-1 bg-border" aria-hidden="true" />
-          </h3>
-          <ul class="mt-1 divide-y divide-default">
-            <li v-for="candidate in snapshot.repairRecoveryCandidates" :key="candidate.taskId" class="space-y-2 py-3">
-              <a
-                :href="`https://github.com/${candidate.repository}/pull/${candidate.pullRequestNumber}`"
-                target="_blank"
-                rel="noreferrer"
-                class="entity-link break-all text-sm"
-              >
-                {{ candidate.repository }}#{{ candidate.pullRequestNumber }}
-              </a>
-              <p class="break-all text-sm">
-                {{ candidate.reason }}
-              </p>
-              <UButton
-                class="min-h-11"
-                color="neutral"
-                variant="outline"
-                :aria-label="`Inspect Repair recovery for ${candidate.repository} number ${candidate.pullRequestNumber}`"
-                @click="inspectRecovery(candidate)"
-              >
-                Inspect Repair recovery
-              </UButton>
-            </li>
-          </ul>
         </section>
 
         <section v-if="batches.length > 0" aria-labelledby="system-batches">
@@ -977,5 +995,4 @@ function activityLine(item: AgentActivityItem): string {
       </template>
     </template>
   </USlideover>
-  <RepairRecoverySlideover v-model:open="recoveryOpen" :candidate="recoveryCandidate" />
 </template>

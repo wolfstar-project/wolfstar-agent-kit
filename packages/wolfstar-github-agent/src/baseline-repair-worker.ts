@@ -116,9 +116,15 @@ const outputSchema = {
   additionalProperties: false,
   required: ['outcome', 'summary', 'checks', 'commitMessage', 'pullRequestTitle', 'pullRequestBody'],
   properties: {
-    outcome: { type: 'string', enum: ['repaired', 'blocked'] },
+    outcome: {
+      type: 'string',
+      enum: ['repaired', 'blocked'],
+    },
     summary: { type: 'string' },
-    checks: { type: 'array', items: { type: 'string' } },
+    checks: {
+      type: 'array',
+      items: { type: 'string' },
+    },
     commitMessage: { type: 'string' },
     pullRequestTitle: { type: 'string' },
     pullRequestBody: { type: 'string' },
@@ -174,7 +180,10 @@ export function inspectWorkspaceFiles(path: string): Promise<WorkspaceFacts> {
   const files: WorkspaceFile[] = existsSync(workflows)
     ? readdirSync(workflows)
         .filter((name) => /\.ya?ml$/.test(name))
-        .map((name) => ({ path: `.github/workflows/${name}`, content: readFileSync(join(workflows, name), 'utf8') }))
+        .map((name) => ({
+          path: `.github/workflows/${name}`,
+          content: readFileSync(join(workflows, name), 'utf8'),
+        }))
     : []
   if (existsSync(join(path, 'AGENTS.md'))) files.push({ path: 'AGENTS.md', content: '' })
   return Promise.resolve(workspaceFactsFromFiles(files))
@@ -481,9 +490,17 @@ export function createBaselineRepairWorker(options: BaselineRepairWorkerOptions)
         { ...options, parse: parseResponse },
         {
           freshSession: task.state.fence > 1,
-          ...(memory === null ? {} : { instructionPaths: [memory.indexPath] }),
+          ...(memory === null
+            ? {}
+            : {
+                instructionPaths: [memory.indexPath],
+              }),
           number: task.pullRequestNumber,
-          progress: { current: agentPhase('WorktreeReady', 'Git worktree ready'), report: progress, work: 'baseline' },
+          progress: {
+            current: agentPhase('WorktreeReady', 'Git worktree ready'),
+            report: progress,
+            work: 'baseline',
+          },
           prompt: baselineRepairPrompt({
             repository: task.repository,
             baseSha: task.pullRequest.baseSha,
@@ -524,8 +541,9 @@ export function createBaselineRepairWorker(options: BaselineRepairWorkerOptions)
               failure,
               reason,
             })
-          )
+          ) {
             return err('This agent is no longer assigned to the Baseline repair.')
+          }
           return ok({
             _tag: 'ActionRequired',
             reason,

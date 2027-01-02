@@ -25,7 +25,13 @@ describe('agentEventPhase', () => {
 
   it('separates running the checks from editing files', () => {
     const verifying = agentEventPhase({ _tag: 'CommandStarted', command: 'pnpm test' }, 'review')
-    const editing = agentEventPhase({ _tag: 'FileChanged', changes: [{ path: 'a.ts', kind: 'update' }] }, 'review')
+    const editing = agentEventPhase(
+      {
+        _tag: 'FileChanged',
+        changes: [{ path: 'a.ts', kind: 'update' }],
+      },
+      'review',
+    )
 
     expect(verifying?._tag).toBe('Verifying')
     expect(editing?._tag).toBe('Editing')
@@ -34,7 +40,15 @@ describe('agentEventPhase', () => {
 
   it('says nothing for a finished command, because its start already did', () => {
     expect(
-      agentEventPhase({ _tag: 'CommandCompleted', command: 'pnpm test', output: '', exitCode: 0 }, 'review'),
+      agentEventPhase(
+        {
+          _tag: 'CommandCompleted',
+          command: 'pnpm test',
+          output: '',
+          exitCode: 0,
+        },
+        'review',
+      ),
     ).toBeUndefined()
   })
 

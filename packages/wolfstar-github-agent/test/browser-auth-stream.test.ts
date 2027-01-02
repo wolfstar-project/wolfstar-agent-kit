@@ -31,7 +31,11 @@ async function fixture(machine = false, race = false, state = 'Running') {
     id: 'credential',
     label: 'Fixture',
     created: now,
-    credential: { id: 'credential', publicKey: new Uint8Array([1]), counter: 0 },
+    credential: {
+      id: 'credential',
+      publicKey: new Uint8Array([1]),
+      counter: 0,
+    },
   })
   const cookie = auth.issueSession('credential').split(';')[0]!
   const forwarded: string[] = []
@@ -55,7 +59,13 @@ async function fixture(machine = false, race = false, state = 'Running') {
       }),
     )
   const api = createTerminalServer({
-    manager: { directory, intent: () => ({ session: { id, state }, helperToken: 'fixture' }) } as never,
+    manager: {
+      directory,
+      intent: () => ({
+        session: { id, state },
+        helperToken: 'fixture',
+      }),
+    } as never,
     origin,
     browserAuth: auth,
     now: () => now,
@@ -103,7 +113,12 @@ it('restores a saved history page after its helper has stopped', async () => {
     join(directory, 'sessions', id, 'history.json'),
     JSON.stringify({
       snapshots: [
-        { id: 'saved-copy', generation, expiresAt: Date.now() + 60000, lines: ['line 100', 'line 101', 'line 102'] },
+        {
+          id: 'saved-copy',
+          generation,
+          expiresAt: Date.now() + 60000,
+          lines: ['line 100', 'line 101', 'line 102'],
+        },
       ],
     }),
     { mode: 0o600 },
@@ -123,13 +138,20 @@ it('restores a saved history page after its helper has stopped', async () => {
     id: 'credential',
     label: 'Fixture',
     created: Date.now(),
-    credential: { id: 'credential', publicKey: new Uint8Array([1]), counter: 0 },
+    credential: {
+      id: 'credential',
+      publicKey: new Uint8Array([1]),
+      counter: 0,
+    },
   })
   const cookie = auth.issueSession('credential').split(';')[0]!
   const api = createTerminalServer({
     manager: {
       directory,
-      intent: () => ({ session: { id, generation, state: 'Exited' }, helperToken: 'fixture' }),
+      intent: () => ({
+        session: { id, generation, state: 'Exited' },
+        helperToken: 'fixture',
+      }),
     } as never,
     origin,
     browserAuth: auth,
@@ -146,15 +168,36 @@ it('restores a saved history page after its helper has stopped', async () => {
   socket.on('message', (bytes) => received.push(JSON.parse(bytes.toString())))
   try {
     await once(socket, 'open')
-    socket.send(JSON.stringify({ type: 'Attach', protocol: 1, viewId: 'reader', generation }))
-    socket.send(JSON.stringify({ type: 'History', requestId: 'restore', snapshot: 'saved-copy', offset: 1, limit: 2 }))
+    socket.send(
+      JSON.stringify({
+        type: 'Attach',
+        protocol: 1,
+        viewId: 'reader',
+        generation,
+      }),
+    )
+    socket.send(
+      JSON.stringify({
+        type: 'History',
+        requestId: 'restore',
+        snapshot: 'saved-copy',
+        offset: 1,
+        limit: 2,
+      }),
+    )
     await expect
       .poll(() => received)
       .toContainEqual(
         expect.objectContaining({
           type: 'History',
           requestId: 'restore',
-          result: { _tag: 'Page', snapshot: 'saved-copy', total: 3, offset: 1, lines: ['line 101', 'line 102'] },
+          result: {
+            _tag: 'Page',
+            snapshot: 'saved-copy',
+            total: 3,
+            offset: 1,
+            lines: ['line 101', 'line 102'],
+          },
         }),
       )
   } finally {

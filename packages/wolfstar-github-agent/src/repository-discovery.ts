@@ -7,9 +7,10 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { App, Octokit } from 'octokit'
 import { parse } from 'yaml'
 import { normalizeGitHubRemote } from './config.ts'
+import { AGENT_ACTOR_LOGIN } from './github-comment-format.ts'
 import { failFastThrottle } from './github-rate-limit.ts'
 import { stableVersion } from './package-release.ts'
-import { AGENT_ACTOR_LOGIN } from './review-comment.ts'
+import { BUILTIN_REVIEW_POLICIES } from './scoring-policy.ts'
 
 export interface InstalledRepository {
   github: string
@@ -248,6 +249,7 @@ function defaultMapping(
     conflictResolution: ownership === 'owned',
     takeOwnership: { _tag: 'Disabled' },
     autoMerge: { _tag: 'Labelled', minimumConfidence: null },
+    reviewPolicy: BUILTIN_REVIEW_POLICIES.balanced,
   }
 }
 
@@ -328,14 +330,18 @@ export async function discoverUserRepositories(
           // GitHub answers a renamed repository with its current name. A checkout that
           // still points at the old name says nothing about the repository behind it,
           // so it maps nothing, and the operator is told to update its origin.
-          if (repository.github.toLowerCase() !== checkout.github.toLowerCase())
+          if (repository.github.toLowerCase() !== checkout.github.toLowerCase()) {
             return {
               _tag: 'Renamed',
               renamed: { checkout: checkout.checkout, origin: checkout.github, current: repository.github },
             }
+          }
           if (installed.has(repository.github.toLowerCase()) || repository.archived || repository.fork)
             return { _tag: 'Excluded' }
-          return { _tag: 'Found', repository: { ...repository, authentication: 'user' } }
+          return {
+            _tag: 'Found',
+            repository: { ...repository, authentication: 'user' },
+          }
         })
         // A failed read is not swallowed: it marks the repository unresolved, so
         // nothing downstream reads its absence as a removal.

@@ -7,13 +7,6 @@ routines:
     timezone: Australia/Melbourne
     mode: propose
     enabled: true
-  - name: agent-feedback
-    on:
-      schedule:
-        - cron: '0 9 * * 1'
-    timezone: Australia/Melbourne
-    mode: propose
-    enabled: true
   - name: ci-review
     on:
       schedule:
@@ -27,11 +20,4 @@ routines:
         - cron: '0 8 * * 1'
     timezone: Australia/Melbourne
     mode: propose
-    enabled: true
-  - name: ready-digest
-    on:
-      schedule:
-        - cron: '30 6 * * 1'
-    timezone: Australia/Melbourne
-    mode: report
     enabled: true

@@ -53,7 +53,10 @@ it('attributes missing worker configuration to sandbox setup before the model st
 
 const messageEvents = [
   { type: 'thread.started', thread_id: 'session-1' },
-  { type: 'item.completed', item: { id: 'message-1', type: 'agent_message', text: '{"outcome":"resolved"}' } },
+  {
+    type: 'item.completed',
+    item: { id: 'message-1', type: 'agent_message', text: '{"outcome":"resolved"}' },
+  },
   {
     type: 'turn.completed',
     usage: {
@@ -78,9 +81,14 @@ it('does not accept model-written comparison evidence without the isolated reade
     targets: [{ path: '/', strategy: 'mobile' as const, metric: 'lcp' as const }],
   }
   try {
-    const client = { startThread: () => thread(messageEvents), resumeThread: () => thread(messageEvents) }
+    const client = {
+      startThread: () => thread(messageEvents),
+      resumeThread: () => thread(messageEvents),
+    }
     const events = await collect(
-      createCodexProvider({ createCodex: () => client }).runTurn(
+      createCodexProvider({
+        createCodex: () => client,
+      }).runTurn(
         request({
           taskId: comparison.taskId,
           routineContext: { repository: 'wolfstar-project/example', routineName: 'vitals-review' },
@@ -121,13 +129,21 @@ describe('codexAgentEvent', () => {
           exit_code: 0,
         },
       } as ThreadEvent),
-    ).toEqual({ _tag: 'CommandCompleted', command: 'pnpm test', output: 'ok', exitCode: 0 })
+    ).toEqual({
+      _tag: 'CommandCompleted',
+      command: 'pnpm test',
+      output: 'ok',
+      exitCode: 0,
+    })
   })
 
   it('maps a failed turn to a turn failure', () => {
-    expect(codexAgentEvent({ type: 'turn.failed', error: { message: 'Usage limit reached.' } } as ThreadEvent)).toEqual(
-      { _tag: 'Failed', reason: 'The codex session failed: Usage limit reached.' },
-    )
+    expect(
+      codexAgentEvent({
+        type: 'turn.failed',
+        error: { message: 'Usage limit reached.' },
+      } as ThreadEvent),
+    ).toEqual({ _tag: 'Failed', reason: 'The codex session failed: Usage limit reached.' })
   })
 
   it('reads the Agent percentage from an intermediate progress message', () => {
@@ -154,7 +170,10 @@ describe('createCodexProvider', () => {
         return thread(messageEvents)
       }
       const provider = createCodexProvider({
-        createCodex: () => ({ startThread: start, resumeThread: (_id, options) => start(options) }),
+        createCodex: () => ({
+          startThread: start,
+          resumeThread: (_id, options) => start(options),
+        }),
       })
       await collect(provider.runTurn(request({ sessionId })))
       expect(starts).toEqual([expect.objectContaining({ sandboxMode: 'danger-full-access', approvalPolicy: 'never' })])
@@ -175,7 +194,7 @@ describe('createCodexProvider', () => {
         createCodex: () => ({
           startThread: () => ({
             runStreamed: async (input) => {
-              if (typeof input === 'string') throw new Error('Pixel attachment missing.')
+              if (typeof input === 'string') throw new TypeError('Pixel attachment missing.')
               const attachment = input.find((part) => part.type === 'local_image')
               if (attachment?.type !== 'local_image') throw new Error('Pixel attachment missing.')
               path = attachment.path
@@ -195,7 +214,11 @@ describe('createCodexProvider', () => {
           },
         }),
       })
-      const events = provider.runTurn(request({ media: [image] }))
+      const events = provider.runTurn(
+        request({
+          media: [image],
+        }),
+      )
       if (outcome === 'cancel') {
         const iterator = events[Symbol.asyncIterator]()
         await iterator.next()
@@ -247,7 +270,9 @@ describe('createCodexProvider', () => {
 
     await collect(provider.runTurn(request()))
 
-    expect(codexOptions?.config).toEqual({ features: { plugins: false, remote_plugin: false } })
+    expect(codexOptions?.config).toEqual({
+      features: { plugins: false, remote_plugin: false },
+    })
   })
 
   it('pins the model, reasoning effort, and worktree on a new thread', async () => {
@@ -270,7 +295,14 @@ describe('createCodexProvider', () => {
       {
         _tag: 'Usage',
         scope: 'Session',
-        usage: { _tag: 'Available', input: 1, cachedInput: 0, cacheWrite: 0, output: 1, reasoning: 0 },
+        usage: {
+          _tag: 'Available',
+          input: 1,
+          cachedInput: 0,
+          cacheWrite: 0,
+          output: 1,
+          reasoning: 0,
+        },
       },
       { _tag: 'TurnCompleted' },
     ])

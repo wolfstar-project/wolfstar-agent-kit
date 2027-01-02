@@ -15,10 +15,21 @@ function fixture() {
     const directory = join(root, '.git/wolfstar-agent-kit/worktree-claims')
     for (const file of readdirSync(directory).filter((file) => file.endsWith('.json'))) {
       const path = join(directory, file)
-      writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), expires_epoch: 0 }))
+      writeFileSync(
+        path,
+        JSON.stringify({
+          ...JSON.parse(readFileSync(path, 'utf8')),
+          expires_epoch: 0,
+        }),
+      )
     }
   }
-  return { root, command, age, close: () => rmSync(root, { recursive: true, force: true }) }
+  return {
+    root,
+    command,
+    age,
+    close: () => rmSync(root, { recursive: true, force: true }),
+  }
 }
 it('durable claims survive expiry, ordinary renewal, and foreign release', () => {
   const f = fixture()

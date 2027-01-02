@@ -7,8 +7,14 @@ export function parseTerminalCapacity(input: unknown): TerminalCapacityParseResu
   const invalid = { _tag: 'Err', reason: 'InvalidRequest' } as const
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return invalid
   const value = input as Record<string, unknown>
-  if (value._tag === 'Unavailable')
-    return Object.keys(value).length === 1 ? { _tag: 'Ok', value: { _tag: 'Unavailable' } } : invalid
+  if (value._tag === 'Unavailable') {
+    return Object.keys(value).length === 1
+      ? {
+          _tag: 'Ok',
+          value: { _tag: 'Unavailable' },
+        }
+      : invalid
+  }
   const fields = [
     '_tag',
     'memoryGiB',

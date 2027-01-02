@@ -12,7 +12,12 @@ const available = {
   forcedGiB: 8,
   sessionMemoryGiB: 8,
   memory: { _tag: 'Physical', availableGiB: 58, totalGiB: 96 },
-  manualPolicy: { _tag: 'Enabled', memoryGiB: 56, agentSlotsMax: 6, physicalReserveGiB: 4 },
+  manualPolicy: {
+    _tag: 'Enabled',
+    memoryGiB: 56,
+    agentSlotsMax: 6,
+    physicalReserveGiB: 4,
+  },
   regular: { _tag: 'AtCapacity', reason: 'Slots' },
   manual: { _tag: 'Allowed' },
 }
@@ -31,18 +36,27 @@ describe('aggregate terminal host memory boundary', () => {
       _tag: 'Capacity',
       memory: { _tag: 'Unknown', reason: '/private/command PID 127' },
       regular: { _tag: 'Unavailable', reason: 'unit-private' },
-      reservations: { secret: { pid: 127 } },
+      reservations: {
+        secret: { pid: 127 },
+      },
     }
     const parsed = parseHostTerminalCapacity(root)
     expect(parsed).toEqual({
       _tag: 'Ok',
-      value: { ...available, memory: { _tag: 'Unknown' }, regular: { _tag: 'Unavailable' } },
+      value: {
+        ...available,
+        memory: { _tag: 'Unknown' },
+        regular: { _tag: 'Unavailable' },
+      },
     })
     expect(JSON.stringify(parsed)).not.toContain('private')
     expect(JSON.stringify(parsed)).not.toContain('127')
   })
   it('keeps unavailable distinct from malformed data', () => {
-    expect(parseTerminalCapacity({ _tag: 'Unavailable' })).toEqual({ _tag: 'Ok', value: { _tag: 'Unavailable' } })
+    expect(parseTerminalCapacity({ _tag: 'Unavailable' })).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Unavailable' },
+    })
     expect(parseTerminalCapacity({ _tag: 'Unknown' })).toEqual(invalid)
   })
   it.each(['agentSlots', 'agentSlotsUsed', 'maintenanceReserve'] as const)('rejects invalid %s values', (field) => {
@@ -58,8 +72,14 @@ describe('aggregate terminal host memory boundary', () => {
       { ...available, sessionMemoryGiB: 1 },
       { ...available, maintenanceReserve: 5 },
       { ...available, forcedGiB: 49 },
-      { ...available, memory: { _tag: 'Physical', availableGiB: 100, totalGiB: 96 } },
-      { ...available, manual: { _tag: 'AtCapacity', reason: 'private-process' } },
+      {
+        ...available,
+        memory: { _tag: 'Physical', availableGiB: 100, totalGiB: 96 },
+      },
+      {
+        ...available,
+        manual: { _tag: 'AtCapacity', reason: 'private-process' },
+      },
     ])
       expect(parseTerminalCapacity(value)).toEqual(invalid)
   })

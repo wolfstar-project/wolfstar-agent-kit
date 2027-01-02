@@ -225,7 +225,9 @@ function parseManifest(value: unknown, request: VitalsComparisonRequest): Manife
           fail('The vitals evidence URL does not match its target.')
         const dataResources = candidate.dataResources.map((resource) => {
           if (!record(resource)) fail('The vitals data resource list is invalid.')
-          return { url: parseUrl(resource.url) }
+          return {
+            url: parseUrl(resource.url),
+          }
         })
         if (new Set(dataResources.map((resource) => resource.url)).size !== dataResources.length)
           fail('The vitals data resource URLs must be distinct.')
@@ -271,8 +273,9 @@ function privateMetadata(metadata: Stats, directory: boolean): void {
     metadata.uid !== process.getuid?.() ||
     (metadata.mode & 0o077) !== 0 ||
     (!directory && metadata.nlink !== 1)
-  )
+  ) {
     fail('Vitals evidence must use private directories and regular private files.')
+  }
 }
 
 async function openRoot(directory: string): Promise<FileHandle> {
@@ -436,7 +439,11 @@ function parseReport(
         item.statusCode > 599
       )
         fail('A Lighthouse data request lacks its response size or status.')
-      dataRequests.push({ url: parseUrl(item.url), resourceBytes: item.resourceSize, statusCode: item.statusCode })
+      dataRequests.push({
+        url: parseUrl(item.url),
+        resourceBytes: item.resourceSize,
+        statusCode: item.statusCode,
+      })
     }
   }
   if (documentBytes === undefined) fail('The measured page document did not return a successful response.')
@@ -521,8 +528,9 @@ function parseSummary(value: unknown): VitalsComparisonSummary {
         typeof (value.improvement as Record<string, unknown>)[key] === 'number' &&
         Number.isFinite((value.improvement as Record<string, unknown>)[key]),
     )
-  )
+  ) {
     fail('The vitals comparison summary is invalid.')
+  }
   const parseSide = (side: unknown): SideSummary => {
     if (
       !record(side) ||
@@ -573,7 +581,11 @@ function parseSummary(value: unknown): VitalsComparisonSummary {
           resource.statusCode > 599
         )
           fail('A vitals data resource status is invalid.')
-        return { ...hashEvidence(resource), url: parseUrl(resource.url), statusCode: resource.statusCode }
+        return {
+          ...hashEvidence(resource),
+          url: parseUrl(resource.url),
+          statusCode: resource.statusCode,
+        }
       }),
     }
   }
@@ -637,7 +649,10 @@ function summarize(reports: MeasuredReport[], document: Buffer, dataResources: R
       metrics,
       transferBytes,
     })),
-    document: { sha256: hash(document), bytes: document.byteLength },
+    document: {
+      sha256: hash(document),
+      bytes: document.byteLength,
+    },
     dataResources,
   }
 }
@@ -672,13 +687,21 @@ async function readSide(
       const statusCode = rows[0]!.statusCode
       if (rows.some((item) => item.resourceBytes !== buffer.byteLength || item.statusCode !== statusCode))
         fail('Captured data bytes do not match the measured response sizes.')
-      dataResources.push({ url: resource.url, sha256: hash(buffer), bytes: buffer.byteLength, statusCode })
+      dataResources.push({
+        url: resource.url,
+        sha256: hash(buffer),
+        bytes: buffer.byteLength,
+        statusCode,
+      })
     }
     const document = await readBounded(directory, 'document.html', limits.document, budget)
     if (document.byteLength === 0) fail('The measured page document is missing.')
     if (reports.some((report) => report.documentBytes !== document.byteLength))
       fail('Captured HTML bytes do not match the measured page document sizes.')
-    return { summary: summarize(reports, document, dataResources), reports }
+    return {
+      summary: summarize(reports, document, dataResources),
+      reports,
+    }
   } finally {
     await directory.close()
   }
@@ -773,20 +796,22 @@ async function inspect(request: VitalsComparisonRequest, directory: string): Pro
       if (previous && Date.parse(report.fetchTime) < Date.parse(previous.fetchTime) + previous.durationMs)
         fail('The Lighthouse samples overlap across comparison targets.')
     }
-    if (rejected)
+    if (rejected) {
       return {
         _tag: 'RejectedCandidate',
         requestId: request.id,
         reason: 'The candidate fails metric, variation, or regression acceptance. Revert the experiment.',
         comparisons,
       }
-    if (changedFixtures)
+    }
+    if (changedFixtures) {
       return {
         _tag: 'FixtureReviewRequired',
         requestId: request.id,
         reason: 'Measured data resources differ. Review their meaning before accepting a performance claim.',
         comparisons,
       }
+    }
     return {
       _tag: 'Accepted',
       requestId: request.id,

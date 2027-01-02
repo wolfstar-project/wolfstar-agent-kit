@@ -61,7 +61,11 @@ export async function runCheckPlan(
     const log = join(directory, `${commands.length + 1}.log`)
     const file = await open(log, 'wx', 0o600)
     const outcome = await new Promise<CheckOutcome>((resolveOutcome, reject) => {
-      const child = spawn(argv[0], argv.slice(1), { cwd, shell: false, stdio: ['ignore', file.fd, file.fd] })
+      const child = spawn(argv[0], argv.slice(1), {
+        cwd,
+        shell: false,
+        stdio: ['ignore', file.fd, file.fd],
+      })
       child.once('error', reject)
       child.once('exit', (exitCode, signal) => {
         if (signal !== null) resolveOutcome({ _tag: 'Signaled', signal })
@@ -72,7 +76,10 @@ export async function runCheckPlan(
     commands.push({ argv, log, outcome })
     if (outcome._tag === 'Signaled' || outcome.exitCode !== 0) return { commands, outcome }
   }
-  return { commands, outcome: { _tag: 'Exited', exitCode: 0 } }
+  return {
+    commands,
+    outcome: { _tag: 'Exited', exitCode: 0 },
+  }
 }
 
 async function main(): Promise<void> {

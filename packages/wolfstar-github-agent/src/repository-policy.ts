@@ -125,6 +125,17 @@ export function canResolveConflictPullRequestHead(
   return conflictWriteBoundary(mapping, pullRequest) === null
 }
 
+/** An eligible fork conflict requires head-bound Approval before writing to the fork head. */
+export function requiresConflictOnlyApproval(mapping: RepositoryMapping, pullRequest: GitHubPullRequestItem): boolean {
+  return (
+    pullRequest.state === 'open' &&
+    !pullRequest.draft &&
+    pullRequest.mergeState === 'conflicting' &&
+    isForkHead(mapping, pullRequest) &&
+    canResolveConflictPullRequestHead(mapping, pullRequest)
+  )
+}
+
 /**
  * True when the controller may open a pull request for an issue here.
  *
@@ -145,7 +156,7 @@ export function canWorkIssues(mapping: RepositoryMapping): boolean {
  * uses Wolfstar's own token and never the App.
  */
 export function canReleasePackages(mapping: RepositoryMapping): boolean {
-  if (!mapping.enabled || !mapping.pullRequestReview || mapping.release === undefined) return false
+  if (!mapping.enabled || mapping.release === undefined) return false
   if (mapping.ownership === 'owned') return true
   return mapping.ownership === 'maintained' && mapping.release.credential._tag === 'User'
 }

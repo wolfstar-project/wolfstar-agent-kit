@@ -65,7 +65,10 @@ function issueReference(value: unknown): IssueTriageReference | null {
     record.reason.trim() === ''
   )
     return null
-  return { number: record.number as number, reason: record.reason.trim().replace(/\s+/gu, ' ') }
+  return {
+    number: record.number as number,
+    reason: record.reason.trim().replace(/\s+/gu, ' '),
+  }
 }
 
 /**

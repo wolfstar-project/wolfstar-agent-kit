@@ -6,7 +6,9 @@ import { repositoryMapping, testPublicText } from './fixtures.ts'
 const fixture = vi.hoisted(() => {
   const labels = new Map<number, Set<string>>()
   const held = (number: number) => labels.get(number) ?? new Set<string>()
-  const response = (number: number) => ({ data: [...held(number)].map((name) => ({ name })) })
+  const response = (number: number) => ({
+    data: [...held(number)].map((name) => ({ name })),
+  })
   const octokit = {
     rest: {
       issues: {
@@ -128,21 +130,6 @@ describe('concurrent Agent label writes', () => {
 
     expect(results).toEqual([ok(undefined), ok(undefined)])
     expect([...fixture.labels.get(24)!].sort()).toEqual(['bug', 'wolfstar-agent-blocked'])
-  })
-
-  it('clears the stamp that precedes a full label clear', async () => {
-    fixture.labels.set(24, new Set(['bug', 'wolfstar-agent-ready']))
-    const github = source()
-    const repository = repositoryMapping()
-    const signal = AbortSignal.timeout(1000)
-
-    const results = await Promise.all([
-      github.stampAgentLabel(repository, 24, 'RUNNING', signal),
-      github.clearAgentLabels(repository, 24, signal),
-    ])
-
-    expect(results).toEqual([ok(undefined), ok(undefined)])
-    expect([...fixture.labels.get(24)!]).toEqual(['bug'])
   })
 
   it('clears Running after a concurrent stamp without removing human labels', async () => {

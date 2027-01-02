@@ -370,7 +370,11 @@ export function createPackageReleaseStore(database: DatabaseSync) {
           database
             .prepare('UPDATE package_release_notes SET state=?, attempts=? WHERE id=?')
             .run(JSON.stringify(state), attempts, row.id)
-          return { ...releaseNote(row), attempts, state }
+          return {
+            ...releaseNote(row),
+            attempts,
+            state,
+          }
         }
         return null
       })
@@ -418,8 +422,9 @@ export function createPackageReleaseStore(database: DatabaseSync) {
           | { attempts: number }
           | undefined
         if (row === undefined) return 'Rejected'
-        if (row.attempts < MAXIMUM_RELEASE_NOTE_ATTEMPTS)
+        if (row.attempts < MAXIMUM_RELEASE_NOTE_ATTEMPTS) {
           return settleReleaseNote(input, { _tag: 'Queued' }) ? 'Retrying' : 'Rejected'
+        }
         return settleReleaseNote(input, { _tag: 'Failed', reason: input.reason }) ? 'Failed' : 'Rejected'
       })
     },

@@ -83,7 +83,9 @@ function privateRoot(path: string): string | null {
 /** Every way a body can spell one root: absolute, and from the home directory when it sits there. */
 function spellings(root: string, home: string | null): string[] {
   if (home === null || (root !== home && !root.startsWith(`${home}/`))) return [root]
-  if (root === home) return [root, '~/', `~${basename(home)}/`, '$HOME/', `\${HOME}/`]
+  if (root === home) {
+    return [root, '~/', `~${basename(home)}/`, '$HOME/', `\${HOME}/`]
+  }
   const rest = root.slice(home.length + 1)
   return [root, `~/${rest}`, `~${basename(home)}/${rest}`, `$HOME/${rest}`, `\${HOME}/${rest}`]
 }
@@ -489,13 +491,19 @@ function detailsInAligned(detect: Detectors, text: string): Array<{ line: number
         ? []
         : [...viewText.matchAll(pattern)].map((match) => ({
             index: match.index ?? 0,
-            hit: { _tag: tag, entry: entryFor(view, tag, match[0]) },
+            hit: {
+              _tag: tag,
+              entry: entryFor(view, tag, match[0]),
+            },
           }))
     })
     if (matches.length === 0) return []
     const starts = [0]
     for (let at = viewText.indexOf('\n'); at !== -1; at = viewText.indexOf('\n', at + 1)) starts.push(at + 1)
-    return matches.map(({ index, hit }) => ({ line: lineAt(starts, index), hit }))
+    return matches.map(({ index, hit }) => ({
+      line: lineAt(starts, index),
+      hit,
+    }))
   })
 }
 
@@ -578,7 +586,12 @@ interface OpenHtmlBlock {
 /** Raw HTML owns its lines, including lines that resemble Markdown fences or quotes. */
 function htmlBlockEnd(rest: string): HtmlBlockEnd | null {
   const literal = /^ {0,3}<(script|pre|style|textarea)(?=[\s>])/i.exec(rest)
-  if (literal !== null) return { _tag: 'Closing', pattern: new RegExp(`</${literal[1]}[ \\t]*>`, 'i') }
+  if (literal !== null) {
+    return {
+      _tag: 'Closing',
+      pattern: new RegExp(`</${literal[1]}[ \\t]*>`, 'i'),
+    }
+  }
   for (const [start, end] of [
     ['<!--', /-->/],
     ['<?', /\?>/],
@@ -630,7 +643,12 @@ const NESTED_LIST_MARKERS = 8
 
 /** `paragraph` after a line that continues it and holds `depth` blockquote markers at any indentation. */
 function continued(paragraph: OpenParagraph | null, depth: number): OpenParagraph | null {
-  return paragraph === null ? null : { ...paragraph, widest: Math.max(paragraph.widest, depth) }
+  return paragraph === null
+    ? null
+    : {
+        ...paragraph,
+        widest: Math.max(paragraph.widest, depth),
+      }
 }
 
 /** The paragraph that `rest` opens, or null for a heading, a thematic break, or a list item with no text yet. */
@@ -698,7 +716,12 @@ function layoutOf(text: string, removed: ReadonlySet<number> = new Set()): Layou
         html = null
     } else if (fence !== null || opensFence) {
       if (fence === null && marker?.[1] !== undefined) {
-        fence = { char: marker[1].charAt(0), length: marker[1].length, depth: fenceDepth, start: offset }
+        fence = {
+          char: marker[1].charAt(0),
+          length: marker[1].length,
+          depth: fenceDepth,
+          start: offset,
+        }
       } else if (
         fence !== null &&
         marker?.[1]?.[0] === fence.char &&
@@ -767,7 +790,13 @@ function layoutOf(text: string, removed: ReadonlySet<number> = new Set()): Layou
     index = (partner[index] ?? index) + 1
   }
   code.sort((left, right) => left.start - right.start)
-  return { starts, breaks, deeper, contentStarts, code }
+  return {
+    starts,
+    breaks,
+    deeper,
+    contentStarts,
+    code,
+  }
 }
 
 /** For each index, how many values up to and including it are true. */
@@ -914,7 +943,10 @@ function detailsIn(
     if (previous !== undefined && span.first <= previous.last + 1) previous.last = Math.max(previous.last, span.last)
     else merged.push(span)
   }
-  return { spans: merged, hits: [...hits.values()] }
+  return {
+    spans: merged,
+    hits: [...hits.values()],
+  }
 }
 
 /** The index of the line that holds `offset`, given each line's first offset in order. */
@@ -986,13 +1018,14 @@ function guarded(detect: Detectors, text: string, initial: ReadonlySet<number> =
           )
           .join('\n')
   const residue = joinedHits(detect, lines)
-  if (!settled || residue.length > 0)
+  if (!settled || residue.length > 0) {
     return {
       text: withheldBody(detect, lines),
       hits: [...new Map([...hits, ...residue].map((hit) => [`${hit._tag}:${hit.entry}`, hit])).values()],
       removed,
       withheld: true,
     }
+  }
   return {
     text: lines,
     hits: [...new Map(hits.map((hit) => [`${hit._tag}:${hit.entry}`, hit])).values()],
@@ -1066,7 +1099,12 @@ function containerContent(line: string): { content: string; listItem: boolean } 
   for (;;) {
     CONTAINER_MARKER.lastIndex = at
     const marker = CONTAINER_MARKER.exec(line)
-    if (marker === null) return { content: line.slice(at).replace(/^[ \t]+/, ''), listItem }
+    if (marker === null) {
+      return {
+        content: line.slice(at).replace(/^[ \t]+/, ''),
+        listItem,
+      }
+    }
     listItem ||= !marker[0].endsWith('>')
     at = CONTAINER_MARKER.lastIndex
   }
@@ -1292,7 +1330,10 @@ export function publicFields<Field extends string>(
       redactions.flatMap(([, redaction]) => redaction.hits).map((hit) => [`${hit._tag}:${hit.entry}`, hit]),
     ).values(),
   ]
-  return { text, send: reportingSend(guard, target, text, hits) }
+  return {
+    text,
+    send: reportingSend(guard, target, text, hits),
+  }
 }
 
 /** Writes `body`, then reports `hits` once, after GitHub accepts the first write. */
@@ -1331,7 +1372,10 @@ export function publicBody(
   const detect = detectorsFor(guard.details)
   if (kept === undefined) {
     const redaction = guarded(detect, source)
-    return { text: redaction.text, send: reportingSend(guard, target, redaction.text, redaction.hits) }
+    return {
+      text: redaction.text,
+      send: reportingSend(guard, target, redaction.text, redaction.hits),
+    }
   }
   const carried = guarded(
     detect,
@@ -1343,7 +1387,12 @@ export function publicBody(
   const combined = carried.withheld
     ? carried.text
     : withKeptRemovals(guarded(detect, source).text, source, kept, carried)
-  if (carried.withheld) return { text: combined, send: reportingSend(guard, target, combined, carried.hits) }
+  if (carried.withheld) {
+    return {
+      text: combined,
+      send: reportingSend(guard, target, combined, carried.hits),
+    }
+  }
   const sourceLines = source.split('\n')
   const removed = new Set(combined.split('\n').flatMap((line, index) => (line !== sourceLines[index] ? [index] : [])))
   const checked = guarded(detect, source, removed)
@@ -1356,7 +1405,10 @@ export function publicBody(
         )
         .join('\n')
   const hits = [...new Map([...carried.hits, ...checked.hits].map((hit) => [`${hit._tag}:${hit.entry}`, hit])).values()]
-  return { text, send: reportingSend(guard, target, text, hits) }
+  return {
+    text,
+    send: reportingSend(guard, target, text, hits),
+  }
 }
 
 export const PRIVATE_DETAIL_OPERATION = 'public_text'

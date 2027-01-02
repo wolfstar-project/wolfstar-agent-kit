@@ -56,13 +56,21 @@ setInterval(() => {}, 1000)
   }
 })
 it('leaves a group alone when its birth identity does not match', async () => {
-  const child = spawn(process.execPath, ['--interactive'], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] })
+  const child = spawn(process.execPath, ['--interactive'], {
+    detached: true,
+    stdio: ['pipe', 'ignore', 'ignore'],
+  })
   await delay(20)
   const group = await readDesktopSessionGroup(child.pid!)
   try {
     await stopDesktopSessionGroup({ pid: child.pid!, birth: 'different', members: [] }, { graceMs: 1, timeoutMs: 100 })
     await stopDesktopSessionGroup(
-      { pid: child.pid!, birth: 'different', members: [], owner: 'another-turn' },
+      {
+        pid: child.pid!,
+        birth: 'different',
+        members: [],
+        owner: 'another-turn',
+      },
       { graceMs: 1, timeoutMs: 100 },
     )
     expect(await readDesktopSessionGroup(child.pid!)).toEqual(group)

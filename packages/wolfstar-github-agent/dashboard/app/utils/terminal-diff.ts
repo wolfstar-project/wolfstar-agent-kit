@@ -65,7 +65,15 @@ function parseInventory(input: unknown, maximum: number): TerminalDiffResult<Ter
     paths.add(item.path)
     files.push({ path: item.path, status: item.status })
   }
-  return { _tag: 'Ok', value: { id: value.id, base: value.base, source, files } }
+  return {
+    _tag: 'Ok',
+    value: {
+      id: value.id,
+      base: value.base,
+      source,
+      files,
+    },
+  }
 }
 export const parseTerminalDiffInventory = (input: unknown) => parseInventory(input, 500)
 export type PullRequestDiffInventory = TerminalDiffInventory & {
@@ -82,9 +90,24 @@ export function parsePullRequestDiffInventory(input: unknown): TerminalDiffResul
   )
     return invalid()
   const coverage = input.value.coverage
-  if (coverage._tag === 'Complete') return { _tag: 'Ok', value: { ...result.value, coverage: { _tag: 'Complete' } } }
-  if (coverage._tag === 'Incomplete' && coverage.reason === 'GitHubFileLimit')
-    return { _tag: 'Ok', value: { ...result.value, coverage: { _tag: 'Incomplete', reason: 'GitHubFileLimit' } } }
+  if (coverage._tag === 'Complete') {
+    return {
+      _tag: 'Ok',
+      value: {
+        ...result.value,
+        coverage: { _tag: 'Complete' },
+      },
+    }
+  }
+  if (coverage._tag === 'Incomplete' && coverage.reason === 'GitHubFileLimit') {
+    return {
+      _tag: 'Ok',
+      value: {
+        ...result.value,
+        coverage: { _tag: 'Incomplete', reason: 'GitHubFileLimit' },
+      },
+    }
+  }
   return invalid()
 }
 export function parseTerminalDiffContent(
@@ -118,7 +141,12 @@ export function parseTerminalDiffContent(
   }
   return {
     _tag: 'Ok',
-    value: { path: value.path, generation: value.generation, oldText: value.oldText, newText: value.newText },
+    value: {
+      path: value.path,
+      generation: value.generation,
+      oldText: value.oldText,
+      newText: value.newText,
+    },
   }
 }
 

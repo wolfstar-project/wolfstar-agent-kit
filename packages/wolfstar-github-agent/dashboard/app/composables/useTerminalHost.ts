@@ -33,7 +33,13 @@ function createTerminalHost() {
   function controllerPath(path: string): string {
     return readOnly.value ? `/api/maintenance${path.slice('/api'.length)}` : path
   }
-  return { state, controller, readOnly, controllerPath, start }
+  return {
+    state,
+    controller,
+    readOnly,
+    controllerPath,
+    start,
+  }
 }
 
 export const useTerminalHost = createSharedComposable(createTerminalHost)

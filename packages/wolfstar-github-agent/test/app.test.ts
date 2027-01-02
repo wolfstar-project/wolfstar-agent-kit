@@ -25,7 +25,9 @@ function statsSnapshot(range: StatsRange, generatedAt: string): StatsSnapshot {
     generatedAt,
     range,
     previousRange: { from: '2026-06-14T00:00:00.000Z', to: range.from },
-    coverage: { pullRequestTriage: { _tag: 'Complete' } },
+    coverage: {
+      pullRequestTriage: { _tag: 'Complete' },
+    },
     summary: {
       changedPullRequests: { value: 0, previous: 0 },
       conflictResolutions: { value: 0, previous: 0 },
@@ -45,9 +47,15 @@ const agentControls = {
   listIncidents: () => [],
   getOpenPullRequest: () => null,
   finishUpdatePreparation: () => null,
-  resolveIncident: () => ({ _tag: 'Ok' as const, value: { _tag: 'Resolved' as const } }),
+  resolveIncident: () => ({
+    _tag: 'Ok' as const,
+    value: { _tag: 'Resolved' as const },
+  }),
   getOpenIssueStatus: () => null,
-  requestIssueTriageRerun: () => ({ _tag: 'Rejected' as const, reason: { _tag: 'ItemNotFound' as const } }),
+  requestIssueTriageRerun: () => ({
+    _tag: 'Rejected' as const,
+    reason: { _tag: 'ItemNotFound' as const },
+  }),
   stopReviewForHead: () => ({ _tag: 'Stopped' as const }),
   getOpenPullRequestStatus: (_repository: string, _number: number) => null,
   getStats: (range: StatsRange, generatedAt: string) => statsSnapshot(range, generatedAt),
@@ -71,7 +79,10 @@ const agentControls = {
   listTrustedContributors: () => [],
   setTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
   removeTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
-  recordAgentFeedback: () => ({ _tag: 'Rejected' as const, reason: { _tag: 'ReviewRunNotFound' as const } }),
+  recordAgentFeedback: () => ({
+    _tag: 'Rejected' as const,
+    reason: { _tag: 'ReviewRunNotFound' as const },
+  }),
   listWorkflowEvents: () => [],
   listAgentTurns: () => [],
   listPaybackTasks: () => [],
@@ -87,7 +98,6 @@ afterEach(() => vi.useRealTimers())
 function createApp(
   snapshot = dashboardSnapshot(),
   desktop?: ReturnType<typeof createDesktopBroker>,
-  repairRecovery?: AgentAppOptions['repairRecovery'],
   root = dashboardRoot,
   overrides: Partial<AgentAppOptions['store']> = {},
   appOptions: Pick<
@@ -97,7 +107,6 @@ function createApp(
 ) {
   return createAgentApp({
     ...(desktop === undefined ? {} : { desktop }),
-    ...(repairRecovery === undefined ? {} : { repairRecovery }),
     ...appOptions,
     allowedOrigin,
     dashboardPassword,
@@ -105,9 +114,18 @@ function createApp(
     now,
     store: {
       ...agentControls,
-      approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-      approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-      cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+      approveIssue: () => ({
+        _tag: 'Rejected',
+        reason: { _tag: 'RevisionMismatch' },
+      }),
+      approvePullRequest: () => ({
+        _tag: 'Rejected',
+        reason: { _tag: 'RevisionMismatch' },
+      }),
+      cancelTask: () => ({
+        _tag: 'Rejected',
+        reason: { _tag: 'TaskNotFound' },
+      }),
       getDashboardSnapshot: () => snapshot,
       getOpenPullRequest: (repository, number) =>
         (snapshot.items.find(
@@ -118,7 +136,10 @@ function createApp(
             item.state === 'open',
         ) as ReturnType<AgentAppOptions['store']['getOpenPullRequest']>) ?? null,
       listReviewRuns: () => [],
-      requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+      requestReviewRerun: () => ({
+        _tag: 'Rejected',
+        reason: { _tag: 'ItemNotFound' },
+      }),
       ...overrides,
     },
   })
@@ -129,7 +150,7 @@ describe('dashboard HTTP app', () => {
     const view = { path: '/private/config.yml', revision: 'revision', values: { mutations_enabled: false } }
     const read = vi.fn(async () => ({ _tag: 'Ok' as const, value: view }))
     const save = vi.fn(async (_input: unknown) => ({ _tag: 'Ok' as const, value: view }))
-    const app = createApp(undefined, undefined, undefined, dashboardRoot, {}, { configuration: { read, save } })
+    const app = createApp(undefined, undefined, dashboardRoot, {}, { configuration: { read, save } })
     const url = `${allowedOrigin}/api/configuration`
     expect((await app.request(url, { headers: { host: allowedHost } })).status).toBe(401)
     const headers = { host: allowedHost, authorization }
@@ -150,7 +171,6 @@ describe('dashboard HTTP app', () => {
     const app = createApp(
       undefined,
       undefined,
-      undefined,
       dashboardRoot,
       {},
       {
@@ -169,7 +189,7 @@ describe('dashboard HTTP app', () => {
       error: { _tag: 'Invalid' as const, issues: [{ path: '$.server.port', message: 'Invalid port.' }] },
     })
     const save = async () => ({ _tag: 'Err' as const, error: { _tag: 'Conflict' as const } })
-    const app = createApp(undefined, undefined, undefined, dashboardRoot, {}, { configuration: { read, save } })
+    const app = createApp(undefined, undefined, dashboardRoot, {}, { configuration: { read, save } })
     const headers = { host: allowedHost, authorization, origin: allowedOrigin }
     const response = await app.request(`${allowedOrigin}/api/configuration`, { headers })
     expect(response.status).toBe(422)
@@ -193,17 +213,29 @@ describe('dashboard HTTP app', () => {
     const app = createApp(
       undefined,
       undefined,
-      undefined,
       dashboardRoot,
       { approveIssue, approvePullRequest },
-      { contributorAnalysis: { change, status } },
+      {
+        contributorAnalysis: { change, status },
+      },
     )
     const url = `${allowedOrigin}/api/contributor-analysis`
-    const headers = { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' }
+    const headers = {
+      authorization,
+      host: allowedHost,
+      origin: allowedOrigin,
+      'content-type': 'application/json',
+    }
     const body = JSON.stringify({ action: 'grant', login: 'octocat' })
 
     expect(
-      (await app.request(`${url}/trust`, { method: 'POST', body, headers: { ...headers, authorization: '' } })).status,
+      (
+        await app.request(`${url}/trust`, {
+          method: 'POST',
+          body,
+          headers: { ...headers, authorization: '' },
+        })
+      ).status,
     ).toBe(401)
     expect(
       (
@@ -235,7 +267,6 @@ describe('dashboard HTTP app', () => {
     const app = createApp(
       undefined,
       undefined,
-      undefined,
       dashboardRoot,
       {
         listTrustedContributors: () => contributors,
@@ -245,7 +276,12 @@ describe('dashboard HTTP app', () => {
       { wakeRepositories },
     )
     const url = `${allowedOrigin}/api/trusted-contributors`
-    const headers = { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' }
+    const headers = {
+      authorization,
+      host: allowedHost,
+      origin: allowedOrigin,
+      'content-type': 'application/json',
+    }
 
     expect(
       (
@@ -311,7 +347,15 @@ describe('dashboard HTTP app', () => {
         },
       ],
     })
-    const app = createApp(snapshot, undefined, undefined, dashboardRoot, {}, { pullRequestDiff: { list, file } })
+    const app = createApp(
+      snapshot,
+      undefined,
+      dashboardRoot,
+      {},
+      {
+        pullRequestDiff: { list, file },
+      },
+    )
     const url = `${allowedOrigin}/api/items/pull-request-diff?repository=wolfstar-project/example&number=24&base=${base}&head=${head}`
     const headers = { authorization, host: allowedHost }
     const response = await app.request(url, { headers })
@@ -321,7 +365,9 @@ describe('dashboard HTTP app', () => {
     expect(await changed.json()).toEqual({ _tag: 'Err', error: 'Changed' })
     const unmapped = await app.request(url.replace('wolfstar-project/example', 'other/private'), { headers })
     expect(await unmapped.json()).toEqual({ _tag: 'Err', error: 'Unavailable' })
-    const publicResponse = await app.request(url, { headers: { ...headers, 'x-wolfstar-agent-ingress': 'public' } })
+    const publicResponse = await app.request(url, {
+      headers: { ...headers, 'x-wolfstar-agent-ingress': 'public' },
+    })
     expect(publicResponse.status).toBe(403)
     expect(list.mock.calls).toHaveLength(1)
     expect(file.mock.calls).toHaveLength(0)
@@ -332,7 +378,7 @@ describe('dashboard HTTP app', () => {
     writeFileSync(join(root, 'index.html'), 'Board')
     writeFileSync(join(root, 'sessions', 'index.html'), '<main>Agent conversation</main>')
     writeFileSync(join(root, 'sessions', '_payload.json'), '{"page":"sessions"}')
-    const app = createApp(undefined, undefined, undefined, root)
+    const app = createApp(undefined, undefined, root)
     const headers = { authorization, host: allowedHost }
     try {
       const page = await app.request(`${allowedOrigin}/sessions?session=saved-session`, { headers })
@@ -369,11 +415,11 @@ describe('dashboard HTTP app', () => {
     mkdirSync(join(root, '_nuxt'))
     writeFileSync(join(root, 'index.html'), '<script src="/_nuxt/old.js"></script>Old dashboard')
     writeFileSync(join(root, '_nuxt/old.js'), 'old controller client')
-    const oldApp = createApp(undefined, undefined, undefined, root)
+    const oldApp = createApp(undefined, undefined, root)
     rmSync(join(root, '_nuxt/old.js'))
     writeFileSync(join(root, 'index.html'), '<script src="/_nuxt/new.js"></script>New dashboard')
     writeFileSync(join(root, '_nuxt/new.js'), 'new controller client')
-    const newApp = createApp(undefined, undefined, undefined, root)
+    const newApp = createApp(undefined, undefined, root)
     // Remove the build completely, as prepare-update does before generating it.
     rmSync(root, { recursive: true })
 
@@ -388,77 +434,13 @@ describe('dashboard HTTP app', () => {
     const newAsset = await newApp.request(`${allowedOrigin}/_nuxt/new.js`, { headers })
     expect(await newAsset.text()).toBe('new controller client')
     expect((await newApp.request(`${allowedOrigin}/_nuxt/old.js`, { headers })).status).toBe(404)
-    expect((await oldApp.request(`${allowedOrigin}/_nuxt/old.js`, { headers: { host: allowedHost } })).status).toBe(401)
-  })
-
-  it('accepts explicit Repair recovery only through authenticated control', async () => {
-    const taskId = `logged-finding:${'a'.repeat(64)}`
-    const recover = vi.fn(async () => ({ _tag: 'Ok' as const, value: { _tag: 'Accepted' as const, taskId, fence: 4 } }))
-    const app = createApp(undefined, undefined, recover)
-    const path = `http://${allowedHost}/api/tasks/recover-repair`
-    const body = JSON.stringify({ _tag: 'Apply', taskId, commitSha: 'c'.repeat(40), expectedBase: 'b'.repeat(40) })
-    const headers = { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' }
-    const accepted = await app.request(path, { method: 'POST', headers, body })
-    expect(accepted.status).toBe(202)
-    expect(await accepted.json()).toEqual({ _tag: 'Accepted', taskId, fence: 4 })
-    const denied = await app.request(path, { method: 'POST', headers: { ...headers, authorization: '' }, body })
-    expect(denied.status).toBe(401)
-    const invalid = await app.request(path, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ _tag: 'Apply', taskId, commitSha: 'c'.repeat(40) }),
-    })
-    expect(invalid.status).toBe(400)
-    expect(recover).toHaveBeenCalledTimes(1)
-  })
-  it('stops Service Review only for the requested head', async () => {
-    const requests: unknown[] = []
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        stopReviewForHead: (input) => {
-          requests.push(input)
-          return { _tag: 'Stopped' }
-        },
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
-      },
-    })
-    const path = `http://${allowedHost}/api/reviews/stop`
-    const body = JSON.stringify({
-      repository: 'wolfstar-project/example',
-      pullRequestNumber: 24,
-      headSha: 'a'.repeat(40),
-    })
-    const response = await app.request(path, {
-      method: 'POST',
-      headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
-      body,
-    })
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ _tag: 'Stopped' })
-    expect(requests).toEqual([
-      {
-        repository: 'wolfstar-project/example',
-        pullRequestNumber: 24,
-        headSha: 'a'.repeat(40),
-        at: now().toISOString(),
-      },
-    ])
-    const unauthorized = await app.request(path, {
-      method: 'POST',
-      headers: { host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
-      body,
-    })
-    expect(unauthorized.status).toBe(401)
+    expect(
+      (
+        await oldApp.request(`${allowedOrigin}/_nuxt/old.js`, {
+          headers: { host: allowedHost },
+        })
+      ).status,
+    ).toBe(401)
   })
   it('reads one tracked pull request status through the authenticated API', async () => {
     const app = createAgentApp({
@@ -469,71 +451,46 @@ describe('dashboard HTTP app', () => {
       store: {
         ...agentControls,
         getOpenPullRequestStatus: () => ({ headSha: 'abc123', dismissed: true }),
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
     const path = `http://${allowedHost}/api/items/pull-request-status?repository=wolfstar-project%2Fexample&number=24`
-    const response = await app.request(path, { headers: { authorization, host: allowedHost } })
+    const response = await app.request(path, {
+      headers: { authorization, host: allowedHost },
+    })
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ headSha: 'abc123', dismissed: true })
-    const unauthorized = await app.request(path, { headers: { host: allowedHost } })
+    const unauthorized = await app.request(path, {
+      headers: { host: allowedHost },
+    })
     expect(unauthorized.status).toBe(401)
   })
 
   it('reports a pull request the service does not track', async () => {
     const response = await createApp().request(
       `http://${allowedHost}/api/items/pull-request-status?repository=wolfstar-project%2Fexample&number=999`,
-      { headers: { authorization, host: allowedHost } },
+      {
+        headers: { authorization, host: allowedHost },
+      },
     )
     expect(response.status).toBe(404)
-  })
-
-  it('records parsed Agent feedback', async () => {
-    const recorded: unknown[] = []
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
-        recordAgentFeedback(input) {
-          recorded.push(input)
-          return { _tag: 'Recorded', feedback: { ...input.feedback, updatedAt: input.at } }
-        },
-      },
-    })
-
-    const response = await app.request(`http://${allowedHost}/api/reviews/feedback`, {
-      method: 'POST',
-      headers: {
-        authorization: authorization,
-        'content-type': 'application/json',
-        host: allowedHost,
-        origin: allowedOrigin,
-      },
-      body: JSON.stringify({ reviewRunId: 'review-1', feedback: { _tag: 'Wrong', reason: 'It did not reproduce.' } }),
-    })
-
-    expect(response.status).toBe(200)
-    expect(recorded).toEqual([
-      {
-        reviewRunId: 'review-1',
-        feedback: { _tag: 'Wrong', reason: 'It did not reproduce.' },
-        at: now().toISOString(),
-      },
-    ])
   })
 
   it('attaches live activity to a running Routine', async () => {
@@ -569,16 +526,36 @@ describe('dashboard HTTP app', () => {
       now,
       activityLog: {
         read: (id) =>
-          id === runId ? [{ _tag: 'Reasoning', at: now().toISOString(), text: 'Reading Sentry issues.' }] : [],
+          id === runId
+            ? [
+                {
+                  _tag: 'Reasoning',
+                  at: now().toISOString(),
+                  text: 'Reading Sentry issues.',
+                },
+              ]
+            : [],
       },
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => snapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
 
@@ -588,12 +565,18 @@ describe('dashboard HTTP app', () => {
     const body = (await response.json()) as { routineRuns: Array<{ activity: unknown[] }> }
 
     expect(body.routineRuns[0]?.activity).toEqual([
-      { _tag: 'Reasoning', at: now().toISOString(), text: 'Reading Sentry issues.' },
+      {
+        _tag: 'Reasoning',
+        at: now().toISOString(),
+        text: 'Reading Sentry issues.',
+      },
     ])
   })
 
   it('streams live Agent activity when durable state does not change', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.useFakeTimers({
+      toFake: ['setInterval', 'clearInterval'],
+    })
     const shutdown = new AbortController()
     const taskId = 'a'.repeat(64)
     const activity: Array<{ _tag: 'Reasoning'; at: string; text: string }> = []
@@ -616,7 +599,12 @@ describe('dashboard HTTP app', () => {
           updatedAt: now().toISOString(),
           progress: { percent: 40, label: 'Reviewing' },
           activity: [],
-          state: { _tag: 'Working', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+          state: {
+            _tag: 'Working',
+            workerId: 'worker-1',
+            fence: 1,
+            leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+          },
         },
       ],
     })
@@ -627,15 +615,29 @@ describe('dashboard HTTP app', () => {
       eventIntervalMilliseconds: 1_000,
       now,
       shutdownSignal: shutdown.signal,
-      activityLog: { read: (id) => (id === taskId ? activity : []) },
+      activityLog: {
+        read: (id) => (id === taskId ? activity : []),
+      },
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => snapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
 
@@ -645,7 +647,11 @@ describe('dashboard HTTP app', () => {
     const reader = response.body!.getReader()
     await reader.read()
     await reader.read() // initial state resync
-    activity.push({ _tag: 'Reasoning', at: now().toISOString(), text: 'Reading the changed files.' })
+    activity.push({
+      _tag: 'Reasoning',
+      at: now().toISOString(),
+      text: 'Reading the changed files.',
+    })
     await vi.advanceTimersByTimeAsync(1_000)
 
     const update = await Promise.race([
@@ -671,12 +677,24 @@ describe('dashboard HTTP app', () => {
       shutdownSignal: shutdown.signal,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
     const connect = async () => {
@@ -764,12 +782,24 @@ describe('dashboard HTTP app', () => {
       shutdownSignal: shutdown.signal,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
     const response = await app.request(`http://${allowedHost}/api/events`, {
@@ -823,17 +853,31 @@ describe('dashboard HTTP app', () => {
       shutdownSignal: shutdown.signal,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => current,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
     const responses = await Promise.all(
       [1, 2].map(() =>
-        app.request(`http://${allowedHost}/api/events`, { headers: { authorization, host: allowedHost } }),
+        app.request(`http://${allowedHost}/api/events`, {
+          headers: { authorization, host: allowedHost },
+        }),
       ),
     )
     const stalled = responses[0]!.body!.getReader()
@@ -866,12 +910,24 @@ describe('dashboard HTTP app', () => {
       now,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
         selectAgent(selection, at) {
           switches.push({ selection, at })
           return selection
@@ -941,16 +997,28 @@ describe('dashboard HTTP app', () => {
       logAgentControlRequest,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
         pauseAgents(at) {
           controls.push({ _tag: 'Pause', at })
           return { _tag: 'Paused', pausedAt: at }
         },
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
         resumeAgents(at) {
           controls.push({ _tag: 'Resume', at })
           return { _tag: 'Running' }
@@ -972,11 +1040,20 @@ describe('dashboard HTTP app', () => {
     })
 
     expect(unconfirmed.status).toBe(400)
-    expect(await paused.json()).toEqual({ _tag: 'Paused', pausedAt: now().toISOString() })
+    expect(await paused.json()).toEqual({
+      _tag: 'Paused',
+      pausedAt: now().toISOString(),
+    })
     expect(await resumed.json()).toEqual({ _tag: 'Running' })
     expect(controls).toEqual([
-      { _tag: 'Pause', at: now().toISOString() },
-      { _tag: 'Resume', at: now().toISOString() },
+      {
+        _tag: 'Pause',
+        at: now().toISOString(),
+      },
+      {
+        _tag: 'Resume',
+        at: now().toISOString(),
+      },
     ])
     expect(refused.status).toBe(403)
     expect(logAgentControlRequest.mock.calls).toEqual([
@@ -1001,16 +1078,33 @@ describe('dashboard HTTP app', () => {
       } as never,
       store: { ...agentControls } as never,
     })
-    const headers = { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' }
+    const headers = {
+      authorization,
+      host: allowedHost,
+      origin: allowedOrigin,
+      'content-type': 'application/json',
+    }
     const v16 = await app.request(`http://${allowedHost}/api/desktop/report`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ protocol: 16, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 }),
+      body: JSON.stringify({
+        protocol: 16,
+        memoryGiB: 16,
+        reservedGiB: 0,
+        agents: 0,
+        actions: 0,
+      }),
     })
     const v15 = await app.request(`http://${allowedHost}/api/desktop/report`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ protocol: 15, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 }),
+      body: JSON.stringify({
+        protocol: 15,
+        memoryGiB: 16,
+        reservedGiB: 0,
+        agents: 0,
+        actions: 0,
+      }),
     })
     expect(await v16.json()).toEqual({ memoryGiB: 16, agentSlots: 2, maintenanceReserve: 0 })
     expect(await v15.json()).toEqual({ memoryGiB: 16, agentSlots: 2, maintenanceReserve: 1 })
@@ -1039,9 +1133,18 @@ describe('dashboard HTTP app', () => {
       now: () => new Date('2026-09-03T04:10:42.000Z'),
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
         listRoutines: () => [routine],
@@ -1064,7 +1167,10 @@ describe('dashboard HTTP app', () => {
             updatedAt: input.at,
           }
         },
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
     const headers = {
@@ -1086,7 +1192,10 @@ describe('dashboard HTTP app', () => {
     })
 
     expect(response.status).toBe(202)
-    expect(await response.json()).toMatchObject({ scheduledFor: '2026-09-03T04:10:00.000Z', state: { _tag: 'Queued' } })
+    expect(await response.json()).toMatchObject({
+      scheduledFor: '2026-09-03T04:10:00.000Z',
+      state: { _tag: 'Queued' },
+    })
     expect(opened).toEqual([
       {
         routineId: routine.id,
@@ -1127,9 +1236,18 @@ describe('dashboard HTTP app', () => {
       now,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
         requestRestart(input) {
@@ -1142,7 +1260,10 @@ describe('dashboard HTTP app', () => {
             requestedAt: input.at,
           }
         },
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
 
@@ -1159,7 +1280,12 @@ describe('dashboard HTTP app', () => {
 
     expect(response.status).toBe(202)
     expect(await response.json()).toEqual(expect.objectContaining({ _tag: 'Requested', source: 'dashboard' }))
-    expect(requests).toEqual([expect.objectContaining({ source: 'dashboard', at: now().toISOString() })])
+    expect(requests).toEqual([
+      expect.objectContaining({
+        source: 'dashboard',
+        at: now().toISOString(),
+      }),
+    ])
   })
 
   it('reloads external watches without a Restart request', async () => {
@@ -1168,15 +1294,30 @@ describe('dashboard HTTP app', () => {
       dashboardPassword,
       dashboardRoot,
       now,
-      reloadExternalWatches: async () => ({ _tag: 'Ok', value: { repositories: 3, issues: 12 } }),
+      reloadExternalWatches: async () => ({
+        _tag: 'Ok',
+        value: { repositories: 3, issues: 12 },
+      }),
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
 
@@ -1199,9 +1340,18 @@ describe('dashboard HTTP app', () => {
       now,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () =>
           dashboardSnapshot({
             serviceUpdate: {
@@ -1222,7 +1372,10 @@ describe('dashboard HTTP app', () => {
             requestedAt: input.at,
           }
         },
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
 
@@ -1256,9 +1409,18 @@ describe('dashboard HTTP app', () => {
       now,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () =>
           dashboardSnapshot({
             serviceUpdate: {
@@ -1279,7 +1441,10 @@ describe('dashboard HTTP app', () => {
             requestedAt: input.at,
           }
         },
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
 
@@ -1307,17 +1472,29 @@ describe('dashboard HTTP app', () => {
     const targetCommit = 'c'.repeat(40)
     const response = await createApp().request(`http://${allowedHost}/api/service/update`, {
       method: 'POST',
-      headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
+      headers: {
+        authorization,
+        host: allowedHost,
+        origin: allowedOrigin,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ source: 'helper', targetCommit }),
     })
     expect(response.status).toBe(202)
-    expect(await response.json()).toMatchObject({ operation: { _tag: 'Update', targetCommit } })
+    expect(await response.json()).toMatchObject({
+      operation: { _tag: 'Update', targetCommit },
+    })
   })
 
   it.each(['main', '', 'A'.repeat(40), 123])('rejects an invalid helper Update commit: %s', async (targetCommit) => {
     const response = await createApp().request(`http://${allowedHost}/api/service/update`, {
       method: 'POST',
-      headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
+      headers: {
+        authorization,
+        host: allowedHost,
+        origin: allowedOrigin,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ source: 'helper', targetCommit }),
     })
     expect(response.status).toBe(400)
@@ -1325,12 +1502,22 @@ describe('dashboard HTTP app', () => {
 
   it('does not give a competing helper ownership of existing preparation', async () => {
     const targetCommit = 'c'.repeat(40)
-    const app = createApp(undefined, undefined, undefined, undefined, {
-      requestRestart: (input) => ({ _tag: 'Requested', ...input, id: 'another-helper', requestedAt: input.at }),
+    const app = createApp(undefined, undefined, undefined, {
+      requestRestart: (input) => ({
+        _tag: 'Requested',
+        ...input,
+        id: 'another-helper',
+        requestedAt: input.at,
+      }),
     })
     const response = await app.request(`http://${allowedHost}/api/service/update`, {
       method: 'POST',
-      headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
+      headers: {
+        authorization,
+        host: allowedHost,
+        origin: allowedOrigin,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ source: 'helper', targetCommit, preparation: 'Pending' }),
     })
     expect(response.status).toBe(409)
@@ -1339,7 +1526,12 @@ describe('dashboard HTTP app', () => {
   it.each(['null', '{', '{"id":"x","_tag":"Unknown"}'])('rejects malformed preparation receipts: %s', async (body) => {
     const response = await createApp().request(`http://${allowedHost}/api/service/update/preparation`, {
       method: 'POST',
-      headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
+      headers: {
+        authorization,
+        host: allowedHost,
+        origin: allowedOrigin,
+        'content-type': 'application/json',
+      },
       body,
     })
     expect(response.status).toBe(400)
@@ -1347,10 +1539,15 @@ describe('dashboard HTTP app', () => {
 
   it('passes the exact preparation receipt to the Journal', async () => {
     const finishUpdatePreparation = vi.fn(() => null)
-    const app = createApp(undefined, undefined, undefined, undefined, { finishUpdatePreparation })
+    const app = createApp(undefined, undefined, undefined, { finishUpdatePreparation })
     const response = await app.request(`http://${allowedHost}/api/service/update/preparation`, {
       method: 'POST',
-      headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
+      headers: {
+        authorization,
+        host: allowedHost,
+        origin: allowedOrigin,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ id: 'update-1', _tag: 'Failed', reason: 'Sync failed.' }),
     })
     expect(response.status).toBe(409)
@@ -1398,7 +1595,12 @@ describe('dashboard HTTP app', () => {
     })
     const response = await app.request(`${listenOrigin}/api/agents/pause`, {
       method: 'POST',
-      headers: { authorization, host: '127.0.0.1:3210', origin: listenOrigin, 'content-type': 'application/json' },
+      headers: {
+        authorization,
+        host: '127.0.0.1:3210',
+        origin: listenOrigin,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ source: 'cli', confirmGlobal: true }),
     })
 
@@ -1424,7 +1626,9 @@ describe('dashboard HTTP app', () => {
   })
 
   it('requires dashboard credentials', async () => {
-    const response = await createApp().request(`http://${allowedHost}/health`, { headers: { host: allowedHost } })
+    const response = await createApp().request(`http://${allowedHost}/health`, {
+      headers: { host: allowedHost },
+    })
 
     expect(response.status).toBe(401)
     expect(response.headers.get('www-authenticate')).toContain('Basic')
@@ -1480,15 +1684,29 @@ describe('dashboard HTTP app', () => {
       now,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
-    const allowed = await framed.request(`http://${allowedHost}/`, { headers: { authorization, host: allowedHost } })
+    const allowed = await framed.request(`http://${allowedHost}/`, {
+      headers: { authorization, host: allowedHost },
+    })
     expect(allowed.headers.get('content-security-policy')).toContain("frame-ancestors 'self' https://deck.example.com")
     expect(allowed.headers.get('x-frame-options')).toBeNull()
   })
@@ -1523,46 +1741,6 @@ describe('dashboard HTTP app', () => {
     expect(await response.text()).toContain('loadedModules')
   })
 
-  it('returns local review history for one pull request', async () => {
-    const requests: Array<{ repository: string; pullRequestNumber: number }> = []
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns(repository, pullRequestNumber) {
-          requests.push({ repository, pullRequestNumber })
-          return []
-        },
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
-      },
-    })
-
-    const response = await app.request(
-      `http://${allowedHost}/api/reviews?repository=wolfstar-project%2Fexample&pull_request=24`,
-      { headers: { authorization, host: allowedHost } },
-    )
-
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ runs: [] })
-    expect(requests).toEqual([{ repository: 'wolfstar-project/example', pullRequestNumber: 24 }])
-  })
-
-  it('rejects an invalid review history query', async () => {
-    const response = await createApp().request(
-      `http://${allowedHost}/api/reviews?repository=wolfstar-project%2Fexample&pull_request=zero`,
-      { headers: { authorization, host: allowedHost } },
-    )
-
-    expect(response.status).toBe(400)
-  })
-
   it('returns Stats for one date range', async () => {
     const requests: Array<{ range: StatsRange; generatedAt: string }> = []
     const app = createAgentApp({
@@ -1572,22 +1750,36 @@ describe('dashboard HTTP app', () => {
       now,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         getStats(range, generatedAt) {
           requests.push({ range, generatedAt })
           return statsSnapshot(range, generatedAt)
         },
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
 
     const response = await app.request(
       `http://${allowedHost}/api/stats?from=2026-07-14T00%3A00%3A00.000Z&to=2026-08-13T00%3A00%3A00.000Z&time_zone=Australia%2FMelbourne`,
-      { headers: { authorization, host: allowedHost } },
+      {
+        headers: { authorization, host: allowedHost },
+      },
     )
 
     expect(response.status).toBe(200)
@@ -1611,18 +1803,37 @@ describe('dashboard HTTP app', () => {
       dashboardRoot,
       now,
       paybackPricing: {
-        rates: { 'gpt-6.1-sol': { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 } },
+        rates: {
+          'gpt-6.1-sol': {
+            input: 2,
+            cachedInput: 0.1,
+            cacheWrite: 2.5,
+            output: 10,
+          },
+        },
         ratesCheckedOn: '2026-11-17',
         hourlyValue: null,
       },
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
         listAgentTurns: (range) => {
           ranges.push(range)
           return [
@@ -1651,13 +1862,22 @@ describe('dashboard HTTP app', () => {
             },
           ]
         },
-        listPaybackTasks: () => [{ taskId: 'task-1', state: 'Completed', published: true, pullRequest: 'Merged' }],
+        listPaybackTasks: () => [
+          {
+            taskId: 'task-1',
+            state: 'Completed',
+            published: true,
+            pullRequest: 'Merged',
+          },
+        ],
       },
     })
 
     const response = await app.request(
       `http://${allowedHost}/api/stats/payback?from=2026-07-14T00%3A00%3A00.000Z&to=2026-08-13T00%3A00%3A00.000Z&time_zone=UTC`,
-      { headers: { authorization, host: allowedHost } },
+      {
+        headers: { authorization, host: allowedHost },
+      },
     )
 
     expect(response.status).toBe(200)
@@ -1671,7 +1891,14 @@ describe('dashboard HTTP app', () => {
         expect.objectContaining({
           work: { _tag: 'Role', role: 'issue_work' },
           cost: { _tag: 'Priced', usd: 0.1, unpricedTurns: 0 },
-          outcomes: { useful: 1, wasted: 0, actionRequired: 0, open: 0, quiet: 0, unrecorded: 0 },
+          outcomes: {
+            useful: 1,
+            wasted: 0,
+            actionRequired: 0,
+            open: 0,
+            quiet: 0,
+            unrecorded: 0,
+          },
           verdict: { _tag: 'MeasureFirst', reason: 'Fewer than 5 settled in this range.' },
         }),
       ],
@@ -1681,7 +1908,9 @@ describe('dashboard HTTP app', () => {
   it('rejects an invalid Stats date range', async () => {
     const response = await createApp().request(
       `http://${allowedHost}/api/stats?from=2026-08-13T00%3A00%3A00.000Z&to=2026-07-14T00%3A00%3A00.000Z&time_zone=UTC`,
-      { headers: { authorization, host: allowedHost } },
+      {
+        headers: { authorization, host: allowedHost },
+      },
     )
 
     expect(response.status).toBe(400)
@@ -1701,13 +1930,25 @@ describe('dashboard HTTP app', () => {
         now,
         store: {
           ...agentControls,
-          approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-          approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-          cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+          approveIssue: () => ({
+            _tag: 'Rejected',
+            reason: { _tag: 'RevisionMismatch' },
+          }),
+          approvePullRequest: () => ({
+            _tag: 'Rejected',
+            reason: { _tag: 'RevisionMismatch' },
+          }),
+          cancelTask: () => ({
+            _tag: 'Rejected',
+            reason: { _tag: 'TaskNotFound' },
+          }),
           getDashboardSnapshot: () => dashboardSnapshot(),
           getStats: (range, generatedAt) => statsSnapshot(range, generatedAt),
           listReviewRuns: () => [],
-          requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+          requestReviewRerun: () => ({
+            _tag: 'Rejected',
+            reason: { _tag: 'ItemNotFound' },
+          }),
           listWorkflowEvents(input) {
             requests.push(input)
             return []
@@ -1725,59 +1966,6 @@ describe('dashboard HTTP app', () => {
     },
   )
 
-  it('records a local Review and repair approval for the exact Revision', async () => {
-    const approvals: unknown[] = []
-    const revisionId = 'a'.repeat(64)
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest(input) {
-          approvals.push(input)
-          return { _tag: 'Approved', approval: { _tag: 'ReviewApproved', approvedAt: input.at } }
-        },
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
-      },
-    })
-    const response = await app.request(`http://${allowedHost}/api/approvals`, {
-      method: 'POST',
-      headers: {
-        authorization: authorization,
-        'content-type': 'application/json',
-        host: allowedHost,
-        origin: allowedOrigin,
-      },
-      body: JSON.stringify({
-        repository: 'wolfstar-project/example',
-        pullRequestNumber: 24,
-        revisionId,
-        kind: 'review',
-      }),
-    })
-
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({
-      _tag: 'Approved',
-      approval: { _tag: 'ReviewApproved', approvedAt: now().toISOString() },
-    })
-    expect(approvals).toEqual([
-      {
-        repository: 'wolfstar-project/example',
-        pullRequestNumber: 24,
-        revisionId,
-        kind: 'review',
-        at: now().toISOString(),
-      },
-    ])
-  })
-
   it('approves issue work for the exact issue state', async () => {
     const approvals: unknown[] = []
     const revisionId = 'a'.repeat(64)
@@ -1790,13 +1978,26 @@ describe('dashboard HTTP app', () => {
         ...agentControls,
         approveIssue(input) {
           approvals.push(input)
-          return { _tag: 'Approved', work: 'issue_work', taskId: 'b'.repeat(64) }
+          return {
+            _tag: 'Approved',
+            work: 'issue_work',
+            taskId: 'b'.repeat(64),
+          }
         },
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
     const response = await app.request(`http://${allowedHost}/api/issues/approve`, {
@@ -1811,14 +2012,23 @@ describe('dashboard HTTP app', () => {
     })
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ _tag: 'Approved', work: 'issue_work', taskId: 'b'.repeat(64) })
+    expect(await response.json()).toEqual({
+      _tag: 'Approved',
+      work: 'issue_work',
+      taskId: 'b'.repeat(64),
+    })
     expect(approvals).toEqual([
-      { repository: 'wolfstar-project/example', issueNumber: 12, revisionId, at: now().toISOString() },
+      {
+        repository: 'wolfstar-project/example',
+        issueNumber: 12,
+        revisionId,
+        at: now().toISOString(),
+      },
     ])
   })
 
   it('rejects Approval requests from another origin', async () => {
-    const response = await createApp().request(`http://${allowedHost}/api/approvals`, {
+    const response = await createApp().request(`http://${allowedHost}/api/issues/approve`, {
       method: 'POST',
       headers: {
         authorization: authorization,
@@ -1828,9 +2038,8 @@ describe('dashboard HTTP app', () => {
       },
       body: JSON.stringify({
         repository: 'wolfstar-project/example',
-        pullRequestNumber: 24,
+        issueNumber: 12,
         revisionId: 'a'.repeat(64),
-        kind: 'review',
       }),
     })
 
@@ -1847,15 +2056,24 @@ describe('dashboard HTTP app', () => {
       now,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
         cancelTask(input) {
           cancellations.push(input)
           return { _tag: 'Cancelled' }
         },
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
 
@@ -1872,7 +2090,12 @@ describe('dashboard HTTP app', () => {
 
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ _tag: 'Cancelled' })
-    expect(cancellations).toEqual([{ taskId, at: now().toISOString() }])
+    expect(cancellations).toEqual([
+      {
+        taskId,
+        at: now().toISOString(),
+      },
+    ])
   })
 
   it.each([
@@ -1904,7 +2127,12 @@ describe('dashboard HTTP app', () => {
           updatedAt: now().toISOString(),
           progress: { percent: 40, label: 'Reviewing' },
           activity: [],
-          state: { _tag: 'Working', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+          state: {
+            _tag: 'Working',
+            workerId: 'worker-1',
+            fence: 1,
+            leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+          },
         },
       ],
     })
@@ -1915,15 +2143,24 @@ describe('dashboard HTTP app', () => {
       now,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
         cancelTask(input) {
           cancellations.push(input)
           return { _tag: 'Cancelled' }
         },
         getDashboardSnapshot: () => snapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
 
@@ -1942,61 +2179,6 @@ describe('dashboard HTTP app', () => {
     expect(cancellations).toEqual([])
   })
 
-  it.each([undefined, 'c'.repeat(40)])(
-    'queues one review rerun from the dashboard with stopped head %s',
-    async (resumeStoppedHead) => {
-      const requests: unknown[] = []
-      const revisionId = 'a'.repeat(64)
-      const app = createAgentApp({
-        allowedOrigin,
-        dashboardPassword,
-        dashboardRoot,
-        now,
-        store: {
-          ...agentControls,
-          approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-          approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-          cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
-          getDashboardSnapshot: () => dashboardSnapshot(),
-          listReviewRuns: () => [],
-          requestReviewRerun(input) {
-            requests.push(input)
-            return { _tag: 'Queued', taskId: 'b'.repeat(64) }
-          },
-        },
-      })
-
-      const response = await app.request(`http://${allowedHost}/api/reviews/rerun`, {
-        method: 'POST',
-        headers: {
-          authorization: authorization,
-          'content-type': 'application/json',
-          host: allowedHost,
-          origin: allowedOrigin,
-        },
-        body: JSON.stringify({
-          repository: 'wolfstar-project/example',
-          pullRequestNumber: 24,
-          revisionId,
-          resumeStoppedHead,
-        }),
-      })
-
-      expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({ _tag: 'Queued', taskId: 'b'.repeat(64) })
-      expect(requests).toEqual([
-        expect.objectContaining({
-          repository: 'wolfstar-project/example',
-          pullRequestNumber: 24,
-          revisionId,
-          ...(resumeStoppedHead === undefined ? {} : { resumeStoppedHead }),
-          source: 'dashboard',
-          requestedBy: 'dashboard',
-        }),
-      ])
-    },
-  )
-
   it('stops live updates before the store closes', async () => {
     vi.useFakeTimers()
     const shutdown = new AbortController()
@@ -2010,15 +2192,27 @@ describe('dashboard HTTP app', () => {
       shutdownSignal: shutdown.signal,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot() {
           reads += 1
           return dashboardSnapshot()
         },
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
     const response = await app.request(`http://${allowedHost}/api/events`, {
@@ -2035,8 +2229,19 @@ describe('dashboard HTTP app', () => {
 })
 
 describe('agent slot HTTP boundary', () => {
-  const limits = { hogwildCeiling: 4, hogwildMemoryMaximum: 2, desktopCeiling: 2, memoryPerAgentGiB: 8 }
-  const capacity = { localActive: 0, localMaximum: 2, desktopActive: 0, desktopMaximum: 1, desktopAvailable: true }
+  const limits = {
+    hogwildCeiling: 4,
+    hogwildMemoryMaximum: 2,
+    desktopCeiling: 2,
+    memoryPerAgentGiB: 8,
+  }
+  const capacity = {
+    localActive: 0,
+    localMaximum: 2,
+    desktopActive: 0,
+    desktopMaximum: 1,
+    desktopAvailable: true,
+  }
 
   function createSlotApp() {
     const written: Array<{ host: string; slots: number }> = []
@@ -2044,7 +2249,10 @@ describe('agent slot HTTP boundary', () => {
       agentSlots: limits,
       setAgentSlots: (host, slots) => {
         written.push({ host, slots })
-        return { ...capacity, localMaximum: host === 'hogwild' ? slots : capacity.localMaximum }
+        return {
+          ...capacity,
+          localMaximum: host === 'hogwild' ? slots : capacity.localMaximum,
+        }
       },
       hostCapacity: () => capacity,
       allowedOrigin,
@@ -2053,18 +2261,35 @@ describe('agent slot HTTP boundary', () => {
       now,
       store: {
         ...agentControls,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
       },
     })
     const send = (body: unknown) =>
       app.request(`http://${allowedHost}/api/agents/slots`, {
         method: 'POST',
-        headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
+        headers: {
+          authorization,
+          host: allowedHost,
+          origin: allowedOrigin,
+          'content-type': 'application/json',
+        },
         body: JSON.stringify(body),
       })
     return { app, send, written }
@@ -2094,7 +2319,12 @@ describe('agent slot HTTP boundary', () => {
 
     const response = await app.request(`http://${allowedHost}/api/agents/slots`, {
       method: 'POST',
-      headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
+      headers: {
+        authorization,
+        host: allowedHost,
+        origin: allowedOrigin,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ host: 'hogwild', slots: 1 }),
     })
 
@@ -2114,7 +2344,12 @@ describe('agent slot HTTP boundary', () => {
 
 describe('desktop capacity HTTP boundary', () => {
   it('decodes an idle claim from the controller as an empty Queue', async () => {
-    const app = createApp(dashboardSnapshot(), createDesktopBroker({ now: () => now().getTime() }))
+    const app = createApp(
+      dashboardSnapshot(),
+      createDesktopBroker({
+        now: () => now().getTime(),
+      }),
+    )
     const response = await app.request(`http://${allowedHost}/api/desktop/claim`, {
       method: 'POST',
       headers: { authorization, host: allowedHost, origin: allowedOrigin },
@@ -2124,13 +2359,26 @@ describe('desktop capacity HTTP boundary', () => {
   })
 
   it('rejects Agent writes to the root-owned budget without changing reported capacity', async () => {
-    const desktop = createDesktopBroker({ now: () => now().getTime() })
-    desktop.report({ protocol: 12, memoryGiB: 16, reservedGiB: 8, agents: 1, actions: 0 })
+    const desktop = createDesktopBroker({
+      now: () => now().getTime(),
+    })
+    desktop.report({
+      protocol: 12,
+      memoryGiB: 16,
+      reservedGiB: 8,
+      agents: 1,
+      actions: 0,
+    })
     const app = createApp(dashboardSnapshot(), desktop)
     const send = (body: unknown) =>
       app.request(`http://${allowedHost}/api/desktop/capacity`, {
         method: 'POST',
-        headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
+        headers: {
+          authorization,
+          host: allowedHost,
+          origin: allowedOrigin,
+          'content-type': 'application/json',
+        },
         body: JSON.stringify(body),
       })
     const refused = await send({ memoryGiB: 20 })
@@ -2147,8 +2395,14 @@ describe('authenticated incident resolution', () => {
     async (_tag) => {
       const resolveIncident = vi.fn<AgentAppOptions['store']['resolveIncident']>(() =>
         _tag === 'Resolved' || _tag === 'AlreadyResolved'
-          ? { _tag: 'Ok', value: { _tag } }
-          : { _tag: 'Err', error: { _tag } },
+          ? {
+              _tag: 'Ok',
+              value: { _tag },
+            }
+          : {
+              _tag: 'Err',
+              error: { _tag },
+            },
       )
       const app = createAgentApp({
         allowedOrigin,
@@ -2158,12 +2412,24 @@ describe('authenticated incident resolution', () => {
         store: {
           ...agentControls,
           resolveIncident,
-          approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-          approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-          cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+          approveIssue: () => ({
+            _tag: 'Rejected',
+            reason: { _tag: 'RevisionMismatch' },
+          }),
+          approvePullRequest: () => ({
+            _tag: 'Rejected',
+            reason: { _tag: 'RevisionMismatch' },
+          }),
+          cancelTask: () => ({
+            _tag: 'Rejected',
+            reason: { _tag: 'TaskNotFound' },
+          }),
           getDashboardSnapshot: () => dashboardSnapshot(),
           listReviewRuns: () => [],
-          requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+          requestReviewRerun: () => ({
+            _tag: 'Rejected',
+            reason: { _tag: 'ItemNotFound' },
+          }),
         },
       })
       const path = `http://${allowedHost}/api/incidents/resolve`
@@ -2172,12 +2438,24 @@ describe('authenticated incident resolution', () => {
         lastSeenAt: '2026-10-12T00:00:00.000Z',
         evidence: 'Verified merged fix.',
       }
-      const headers = { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' }
-      const response = await app.request(path, { method: 'POST', headers, body: JSON.stringify(input) })
+      const headers = {
+        authorization,
+        host: allowedHost,
+        origin: allowedOrigin,
+        'content-type': 'application/json',
+      }
+      const response = await app.request(path, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(input),
+      })
       expect(response.status).toBe(
         _tag === 'Resolved' || _tag === 'AlreadyResolved' ? 200 : _tag === 'NotFound' ? 404 : 409,
       )
-      expect(resolveIncident).toHaveBeenCalledWith({ ...input, at: now().toISOString() })
+      expect(resolveIncident).toHaveBeenCalledWith({
+        ...input,
+        at: now().toISOString(),
+      })
       expect(
         (
           await app.request(path, {
@@ -2198,8 +2476,13 @@ describe('authenticated incident resolution', () => {
       ).toBe(403)
       expect((await app.request(path, { method: 'POST', headers, body: '{' })).status).toBe(400)
       expect(
-        (await app.request(path, { method: 'POST', headers, body: JSON.stringify({ ...input, evidence: ' ' }) }))
-          .status,
+        (
+          await app.request(path, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ ...input, evidence: ' ' }),
+          })
+        ).status,
       ).toBe(400)
       expect(resolveIncident).toHaveBeenCalledTimes(1)
     },

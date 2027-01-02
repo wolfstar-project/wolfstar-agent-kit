@@ -321,7 +321,10 @@ export function createContributorAnalysis(options: {
         if (grant === undefined || options.eligible?.(candidate) === false) continue
         const runId = storage.claim(
           repository,
-          { ...candidate, revision: revisionFor(candidate) },
+          {
+            ...candidate,
+            revision: revisionFor(candidate),
+          },
           grant,
           options.now(),
         )
@@ -364,7 +367,9 @@ export function createContributorAnalysisModel(source: ClassificationSource): An
     if (snapshot.kind === 'issue') {
       const result = await source.classify({
         state: { title, body, files: snapshot.files },
-        questions: { route: choice(`${intent} Choose a private Issue triage route.`, issueRoutes) },
+        questions: {
+          route: choice(`${intent} Choose a private Issue triage route.`, issueRoutes),
+        },
         signal,
       })
       return result._tag === 'Ok'

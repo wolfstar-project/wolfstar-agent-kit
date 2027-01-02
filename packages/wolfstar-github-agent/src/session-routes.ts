@@ -48,7 +48,7 @@ export function registerSessionRoutes(app: H3, controller: SessionController): v
   route('post', '/api/desktop/sessions/report', (event) =>
     boundary(async () => {
       const input = await body(event.req)
-      if (!Number.isSafeInteger(input.protocol)) throw new Error('Set a valid desktop Session protocol.')
+      if (!Number.isSafeInteger(input.protocol)) throw new TypeError('Set a valid desktop Session protocol.')
       return controller.report({
         host: parseSessionHost(input.host),
         instanceId: sessionText(input.instanceId, 'host instance'),
@@ -92,8 +92,14 @@ export function registerSessionRoutes(app: H3, controller: SessionController): v
         ...(workspacePath === undefined ? {} : { workspacePath }),
         ...(input.providerSessionId == null
           ? {}
-          : { providerSessionId: sessionText(input.providerSessionId, 'provider Session ID') }),
-        ...(input.reason === undefined ? {} : { reason: sessionText(input.reason, 'failure reason', 20_000) }),
+          : {
+              providerSessionId: sessionText(input.providerSessionId, 'provider Session ID'),
+            }),
+        ...(input.reason === undefined
+          ? {}
+          : {
+              reason: sessionText(input.reason, 'failure reason', 20_000),
+            }),
       })
     }),
   )

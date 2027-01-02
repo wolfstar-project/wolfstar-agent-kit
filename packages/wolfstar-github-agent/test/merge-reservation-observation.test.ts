@@ -58,13 +58,25 @@ it('does not treat a skipped upstream trigger as an idle pipeline', () => {
 
 it('blocks and waits while a direct push deploy is in progress without a Code run', () => {
   const running = { ...deploy, status: 'in_progress', conclusion: null }
-  const result = observeMergeReservation(evidence({ code: [], deploys: [{ run: running, sourceSha: sha }] }), now)
+  const result = observeMergeReservation(
+    evidence({
+      code: [],
+      deploys: [{ run: running, sourceSha: sha }],
+    }),
+    now,
+  )
   expect(result.beforeMerge).toMatchObject({ verdict: 'WouldBlock', url: deployUrl })
   expect(result.afterMerge).toMatchObject({ verdict: 'WouldWait', url: deployUrl })
 })
 
 it('allows and releases when a direct push deploy passes and production serves its revision', () => {
-  const result = observeMergeReservation(evidence({ code: [], deploys: [{ run: deploy, sourceSha: sha }] }), now)
+  const result = observeMergeReservation(
+    evidence({
+      code: [],
+      deploys: [{ run: deploy, sourceSha: sha }],
+    }),
+    now,
+  )
   expect(result.beforeMerge).toEqual({
     verdict: 'WouldAllow',
     reason: 'The observed deploy pipeline has settled.',
@@ -79,7 +91,13 @@ it('allows and releases when a direct push deploy passes and production serves i
 
 it('allows and releases when a direct push deploy fails without a Code run', () => {
   const failed = { ...deploy, conclusion: 'failure' }
-  const result = observeMergeReservation(evidence({ code: [], deploys: [{ run: failed, sourceSha: sha }] }), now)
+  const result = observeMergeReservation(
+    evidence({
+      code: [],
+      deploys: [{ run: failed, sourceSha: sha }],
+    }),
+    now,
+  )
   expect(result.beforeMerge).toEqual({
     verdict: 'WouldAllow',
     reason: 'The observed deploy pipeline has settled.',
@@ -94,14 +112,24 @@ it('allows and releases when a direct push deploy fails without a Code run', () 
 
 it('stays unknown before merge and waits after merge when a direct push deploy has no conclusion', () => {
   const unreported = { ...deploy, status: 'completed', conclusion: null }
-  const result = observeMergeReservation(evidence({ code: [], deploys: [{ run: unreported, sourceSha: sha }] }), now)
+  const result = observeMergeReservation(
+    evidence({
+      code: [],
+      deploys: [{ run: unreported, sourceSha: sha }],
+    }),
+    now,
+  )
   expect(result.beforeMerge).toMatchObject({ verdict: 'Unknown', url: deployUrl })
   expect(result.afterMerge).toMatchObject({ verdict: 'WouldWait', url: deployUrl })
 })
 
 it('allows before merge and waits after merge when a direct push deploy passed before production serves its revision', () => {
   const result = observeMergeReservation(
-    evidence({ code: [], deploys: [{ run: deploy, sourceSha: sha }], servedRevision: older }),
+    evidence({
+      code: [],
+      deploys: [{ run: deploy, sourceSha: sha }],
+      servedRevision: older,
+    }),
     now,
   )
   expect(result.beforeMerge).toEqual({
@@ -114,35 +142,83 @@ it('allows before merge and waits after merge when a direct push deploy passed b
 
 it('blocks an enabled GitHub Auto merge handoff even when the deploy settled', () => {
   const url = 'https://github.com/harlan-zw/nuxtseo.com/pull/40'
-  const result = observeMergeReservation(evidence({ handoffs: [{ number: 40, url }] }), now)
+  const result = observeMergeReservation(
+    evidence({
+      handoffs: [{ number: 40, url }],
+    }),
+    now,
+  )
   expect(result.beforeMerge).toMatchObject({ verdict: 'WouldBlock', url })
   expect(result.afterMerge.verdict).toBe('WouldRelease')
 })
 
 it('blocks on a queued standalone deploy without using it as revision evidence', () => {
-  const manual = { ...deploy, id: 3, status: 'queued', conclusion: null }
-  const result = observeMergeReservation(evidence({ deploys: [{ run: manual, sourceSha: null }] }), now)
+  const manual = {
+    ...deploy,
+    id: 3,
+    status: 'queued',
+    conclusion: null,
+  }
+  const result = observeMergeReservation(
+    evidence({
+      deploys: [{ run: manual, sourceSha: null }],
+    }),
+    now,
+  )
   expect(result.beforeMerge).toMatchObject({ verdict: 'WouldBlock', url: manual.url })
   expect(result.afterMerge.verdict).toBe('WouldWait')
 })
 
 it('waits while Docs poll can still dispatch a production deploy', () => {
-  const poll = { ...code, id: 3, status: 'in_progress', conclusion: null, url: 'https://github.com/run/3' }
-  const result = observeMergeReservation(evidence({ activeDocsPolls: [poll] }), now)
+  const poll = {
+    ...code,
+    id: 3,
+    status: 'in_progress',
+    conclusion: null,
+    url: 'https://github.com/run/3',
+  }
+  const result = observeMergeReservation(
+    evidence({
+      activeDocsPolls: [poll],
+    }),
+    now,
+  )
   expect(result.beforeMerge).toMatchObject({ verdict: 'WouldBlock', url: poll.url })
   expect(result.afterMerge).toMatchObject({ verdict: 'WouldWait', url: poll.url })
 })
 
 it('detects an earlier push that can still trigger an overlapping deploy', () => {
-  const prior = { ...code, id: 3, sha: older, updatedAt: '2026-11-25T01:08:00Z', url: 'https://github.com/run/3' }
-  const result = observeMergeReservation(evidence({ code: [code, prior] }), now)
+  const prior = {
+    ...code,
+    id: 3,
+    sha: older,
+    updatedAt: '2026-11-25T01:08:00Z',
+    url: 'https://github.com/run/3',
+  }
+  const result = observeMergeReservation(
+    evidence({
+      code: [code, prior],
+    }),
+    now,
+  )
   expect(result.beforeMerge).toMatchObject({ verdict: 'WouldBlock', url: prior.url })
   expect(result.afterMerge.verdict).toBe('WouldWait')
 })
 
 it('waits for a recent unpaired Code run that finished before the current deploy', () => {
-  const prior = { ...code, id: 3, sha: older, updatedAt: '2026-11-25T01:03:00Z', url: 'https://github.com/run/3' }
-  const result = observeMergeReservation(evidence({ code: [code, prior] }), now)
+  const prior = {
+    ...code,
+    id: 3,
+    sha: older,
+    updatedAt: '2026-11-25T01:03:00Z',
+    url: 'https://github.com/run/3',
+  }
+  const result = observeMergeReservation(
+    evidence({
+      code: [code, prior],
+    }),
+    now,
+  )
   expect(result.beforeMerge).toMatchObject({ verdict: 'WouldBlock', url: prior.url })
   expect(result.afterMerge).toMatchObject({ verdict: 'WouldWait', url: prior.url })
 })
@@ -155,7 +231,13 @@ it.each(['in_progress', 'completed'])('waits for the current Code retry when its
     updatedAt: '2026-11-25T01:22:00Z',
   }
   const failed = { ...deploy, conclusion: 'failure' }
-  const result = observeMergeReservation(evidence({ code: [retry], deploys: [{ run: failed, sourceSha: sha }] }), now)
+  const result = observeMergeReservation(
+    evidence({
+      code: [retry],
+      deploys: [{ run: failed, sourceSha: sha }],
+    }),
+    now,
+  )
   expect(result.beforeMerge.verdict).toBe('WouldBlock')
   expect(result.afterMerge.verdict).toBe('WouldWait')
 })
@@ -177,7 +259,12 @@ it('waits when the passing workflow and live revision disagree', () => {
 
 it('reports release on cancellation with a link to the affected deployment', () => {
   const cancelled = { ...deploy, conclusion: 'cancelled' }
-  const result = observeMergeReservation(evidence({ deploys: [{ run: cancelled, sourceSha: sha }] }), now)
+  const result = observeMergeReservation(
+    evidence({
+      deploys: [{ run: cancelled, sourceSha: sha }],
+    }),
+    now,
+  )
   expect(result.afterMerge).toEqual({
     verdict: 'WouldRelease',
     reason: 'The production deploy concluded cancelled.',

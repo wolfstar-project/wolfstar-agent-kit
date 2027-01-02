@@ -1,7 +1,8 @@
 import type { IssueTriageState } from './issue-triage.ts'
-import type { PullRequestTriageState } from './pull-request-triage.ts'
 import type { RepositoryMapping, ReviewOutcomeName } from './types.ts'
 import { APPROVAL_LABELS } from './approval-labels.ts'
+
+type PullRequestTriageState = 'ADVERSARIAL_REVIEW_REQUIRED' | 'ADVERSARIAL_REVIEW_SKIPPED'
 
 /**
  * What one Agent label says about an Item right now.
@@ -155,8 +156,12 @@ const noVerdictLabels = new Set(
 export function planAgentLabels(state: AgentLabelState, current: string[]): AgentLabelPlan {
   // The Running label answers whether an Agent works here, not the verdict, so
   // it stays with whichever Task stamped it.
-  if (state === 'NO_VERDICT')
-    return { add: null, remove: current.filter((label) => noVerdictLabels.has(label.toLowerCase())) }
+  if (state === 'NO_VERDICT') {
+    return {
+      add: null,
+      remove: current.filter((label) => noVerdictLabels.has(label.toLowerCase())),
+    }
+  }
   const wanted = AGENT_LABELS[state]
   const present = current.map((label) => label.toLowerCase())
   const exclusive = mutuallyExclusiveLabels(state)

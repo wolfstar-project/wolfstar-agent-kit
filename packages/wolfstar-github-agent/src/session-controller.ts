@@ -177,11 +177,25 @@ export function createSessionController(options: {
     if (!connected(stored.session.host) || hosts[stored.session.host]?.protocol !== SESSION_PROTOCOL)
       throw new Error('Connect the selected Agent host before sending a message.')
     const at = timestamp()
-    stored.session.messages.push({ id: requestId, role: 'user', text: prompt, createdAt: at })
+    stored.session.messages.push({
+      id: requestId,
+      role: 'user',
+      text: prompt,
+      createdAt: at,
+    })
     stored.session.status = 'queued'
     stored.session.updatedAt = at
-    stored.turn = { turnId: randomUUID(), leaseToken: randomUUID(), instanceId: null, expiresAt: 0, batchSeq: 0 }
-    state.requests = { ...state.requests, [requestId]: { sessionId: stored.session.id, fingerprint } }
+    stored.turn = {
+      turnId: randomUUID(),
+      leaseToken: randomUUID(),
+      instanceId: null,
+      expiresAt: 0,
+      batchSeq: 0,
+    }
+    state.requests = {
+      ...state.requests,
+      [requestId]: { sessionId: stored.session.id, fingerprint },
+    }
     save()
     return structuredClone(stored.session)
   }
@@ -190,8 +204,14 @@ export function createSessionController(options: {
       recover()
       return structuredClone({
         hosts: {
-          desktop: { connected: connected('desktop'), current: hosts.desktop?.protocol === SESSION_PROTOCOL },
-          hogwild: { connected: connected('hogwild'), current: hosts.hogwild?.protocol === SESSION_PROTOCOL },
+          desktop: {
+            connected: connected('desktop'),
+            current: hosts.desktop?.protocol === SESSION_PROTOCOL,
+          },
+          hogwild: {
+            connected: connected('hogwild'),
+            current: hosts.hogwild?.protocol === SESSION_PROTOCOL,
+          },
         },
         projects: { desktop: hosts.desktop?.projects ?? [], hogwild: hosts.hogwild?.projects ?? [] },
         sessions: state.sessions.map((stored) => stored.session),
@@ -213,7 +233,10 @@ export function createSessionController(options: {
         }
         save()
       }
-      hosts[input.host] = { ...input, reportedAt: options.now().getTime() }
+      hosts[input.host] = {
+        ...input,
+        reportedAt: options.now().getTime(),
+      }
       return {
         accepted: input.protocol === SESSION_PROTOCOL,
         stops: state.sessions
@@ -355,7 +378,12 @@ export function createSessionController(options: {
         stored.turn = null
         stored.session.status = 'stopped'
       } else {
-        stored.turn = { ...stored.turn, leaseToken: randomUUID(), instanceId: null, expiresAt: 0 }
+        stored.turn = {
+          ...stored.turn,
+          leaseToken: randomUUID(),
+          instanceId: null,
+          expiresAt: 0,
+        }
         stored.session.status = 'queued'
       }
       save()
@@ -389,13 +417,14 @@ export function createSessionController(options: {
               : 'failed'
       if (input.workspacePath !== undefined) stored.session.workspacePath = input.workspacePath
       if (input.providerSessionId !== undefined) stored.session.providerSessionId = input.providerSessionId
-      if (input.reason !== undefined)
+      if (input.reason !== undefined) {
         stored.session.events.push({
           seq: stored.session.events.length + 1,
           turnId: input.turnId,
           event: { _tag: 'Failed', reason: input.reason },
           createdAt: timestamp(),
         })
+      }
       stored.session.updatedAt = timestamp()
       stored.turn = null
       save()

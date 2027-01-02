@@ -16,9 +16,16 @@ describe('agent Markdown', () => {
           {
             kind: 'paragraph',
             content: [
-              { kind: 'strong', content: [{ kind: 'text', text: 'Passed' }] },
+              {
+                kind: 'strong',
+                content: [{ kind: 'text', text: 'Passed' }],
+              },
               { kind: 'text', text: ' ' },
-              { kind: 'link', href: 'https://example.com', content: [{ kind: 'text', text: 'report' }] },
+              {
+                kind: 'link',
+                href: 'https://example.com',
+                content: [{ kind: 'text', text: 'report' }],
+              },
             ],
           },
         ],
@@ -29,11 +36,18 @@ describe('agent Markdown', () => {
     expect(
       sessionMarkdown('# Result\n\n**Passed** for `src/a.ts`.\n\n- First\n- Second\n\n```ts\nconst value = 1\n```'),
     ).toEqual([
-      { kind: 'heading', level: 1, content: [{ kind: 'text', text: 'Result' }] },
+      {
+        kind: 'heading',
+        level: 1,
+        content: [{ kind: 'text', text: 'Result' }],
+      },
       {
         kind: 'paragraph',
         content: [
-          { kind: 'strong', content: [{ kind: 'text', text: 'Passed' }] },
+          {
+            kind: 'strong',
+            content: [{ kind: 'text', text: 'Passed' }],
+          },
           { kind: 'text', text: ' for ' },
           { kind: 'code', text: 'src/a.ts' },
           { kind: 'text', text: '.' },
@@ -44,8 +58,24 @@ describe('agent Markdown', () => {
         ordered: false,
         start: 1,
         items: [
-          { checked: null, blocks: [{ kind: 'paragraph', content: [{ kind: 'text', text: 'First' }] }] },
-          { checked: null, blocks: [{ kind: 'paragraph', content: [{ kind: 'text', text: 'Second' }] }] },
+          {
+            checked: null,
+            blocks: [
+              {
+                kind: 'paragraph',
+                content: [{ kind: 'text', text: 'First' }],
+              },
+            ],
+          },
+          {
+            checked: null,
+            blocks: [
+              {
+                kind: 'paragraph',
+                content: [{ kind: 'text', text: 'Second' }],
+              },
+            ],
+          },
         ],
       },
       { kind: 'code', language: 'ts', text: 'const value = 1' },
@@ -60,8 +90,20 @@ describe('agent Markdown', () => {
   it('keeps HTML as plain text and refuses active links', () => {
     const blocks = sessionMarkdown('<img src=x onerror=alert(1)>\n\n[bad](javascript:alert(1))')
     expect(blocks).toEqual([
-      { kind: 'paragraph', content: [{ kind: 'text', text: '<img src=x onerror=alert(1)>' }] },
-      { kind: 'paragraph', content: [{ kind: 'link', href: null, content: [{ kind: 'text', text: 'bad' }] }] },
+      {
+        kind: 'paragraph',
+        content: [{ kind: 'text', text: '<img src=x onerror=alert(1)>' }],
+      },
+      {
+        kind: 'paragraph',
+        content: [
+          {
+            kind: 'link',
+            href: null,
+            content: [{ kind: 'text', text: 'bad' }],
+          },
+        ],
+      },
     ])
   })
   it('allows web and local relative links', () => {

@@ -14,13 +14,21 @@ function fixture(availableSlots?: (host: SessionHost) => number) {
     ...(availableSlots === undefined ? {} : { availableSlots }),
   }
   const controller = createSessionController(options)
-  for (const host of ['desktop', 'hogwild'] as const)
+  for (const host of ['desktop', 'hogwild'] as const) {
     controller.report({
       host,
       instanceId: host,
       protocol: 2,
-      projects: [{ id: 'pkg/demo', name: 'demo', path: `/home/${host}/pkg/demo`, kind: 'pkg' }],
+      projects: [
+        {
+          id: 'pkg/demo',
+          name: 'demo',
+          path: `/home/${host}/pkg/demo`,
+          kind: 'pkg',
+        },
+      ],
     })
+  }
   const input = {
     host: 'desktop' as const,
     projectId: 'pkg/demo',
@@ -36,9 +44,14 @@ it('parses explicit host selection and refuses missing hosts', () => {
   const { input } = fixture()
   expect(parseStartSession(input).host).toBe('desktop')
   expect(() => parseStartSession({ ...input, host: undefined })).toThrow('host')
-  expect(() => parseSessionFence({ instanceId: 'desktop', sessionId: 's', turnId: 't', leaseToken: 'l' })).toThrow(
-    'host',
-  )
+  expect(() =>
+    parseSessionFence({
+      instanceId: 'desktop',
+      sessionId: 's',
+      turnId: 't',
+      leaseToken: 'l',
+    }),
+  ).toThrow('host')
 })
 it('isolates inventories, running turns, and stop lists by host', () => {
   const { controller, input } = fixture()
@@ -46,17 +59,39 @@ it('isolates inventories, running turns, and stop lists by host', () => {
   const hogwild = controller.start({ ...input, host: 'hogwild', requestId: 'hogwild-request' })
   const turn = controller.claim({ host: 'desktop', instanceId: 'desktop', freeSlots: 1 })!
   const localTurn = controller.claim({ host: 'hogwild', instanceId: 'hogwild', freeSlots: 1 })!
-  expect(turn).toMatchObject({ host: 'desktop', project: { path: '/home/desktop/pkg/demo' } })
-  expect(localTurn).toMatchObject({ host: 'hogwild', project: { path: '/home/hogwild/pkg/demo' } })
-  controller.report({ host: 'hogwild', instanceId: 'hogwild-new', protocol: 2, projects: [] })
+  expect(turn).toMatchObject({
+    host: 'desktop',
+    project: { path: '/home/desktop/pkg/demo' },
+  })
+  expect(localTurn).toMatchObject({
+    host: 'hogwild',
+    project: { path: '/home/hogwild/pkg/demo' },
+  })
+  controller.report({
+    host: 'hogwild',
+    instanceId: 'hogwild-new',
+    protocol: 2,
+    projects: [],
+  })
   expect(controller.get(desktop.id).status).toBe('running')
   expect(controller.get(hogwild.id).status).toBe('interrupted')
   controller.stop(hogwild.id)
-  const report = controller.report({ host: 'desktop', instanceId: 'desktop', protocol: 2, projects: [desktop.project] })
+  const report = controller.report({
+    host: 'desktop',
+    instanceId: 'desktop',
+    protocol: 2,
+    projects: [desktop.project],
+  })
   expect(report.stops).toEqual([])
   expect(controller.snapshot()).toMatchObject({
-    hosts: { desktop: { connected: true, current: true }, hogwild: { connected: true, current: true } },
-    projects: { desktop: [desktop.project], hogwild: [] },
+    hosts: {
+      desktop: { connected: true, current: true },
+      hogwild: { connected: true, current: true },
+    },
+    projects: {
+      desktop: [desktop.project],
+      hogwild: [],
+    },
   })
 })
 it('rejects wronghost fenced actions without altering the Session', () => {
@@ -71,9 +106,13 @@ it('rejects wronghost fenced actions without altering the Session', () => {
     leaseToken: turn.leaseToken,
   }
   expect(controller.heartbeat(fence)).toEqual({ active: false, cancelled: true })
-  expect(controller.events({ ...fence, seq: 1, events: [{ _tag: 'Message', text: 'Wrong host' }] }).accepted).toBe(
-    false,
-  )
+  expect(
+    controller.events({
+      ...fence,
+      seq: 1,
+      events: [{ _tag: 'Message', text: 'Wrong host' }],
+    }).accepted,
+  ).toBe(false)
   expect(controller.complete({ ...fence, outcome: 'stopped' }).accepted).toBe(false)
   expect(controller.defer(fence).accepted).toBe(false)
   expect(controller.get(session.id)).toMatchObject({ host: 'desktop', status: 'running', events: [] })
@@ -128,7 +167,13 @@ it('migrates version one desktop Sessions and preserves interrupted recovery fen
     projects: [session.project],
   })
   expect(report.stops).toEqual([
-    { host: 'desktop', instanceId: 'desktop', sessionId: session.id, turnId: turn.turnId, leaseToken: turn.leaseToken },
+    {
+      host: 'desktop',
+      instanceId: 'desktop',
+      sessionId: session.id,
+      turnId: turn.turnId,
+      leaseToken: turn.leaseToken,
+    },
   ])
   expect(JSON.parse(readFileSync(options.path, 'utf8')).version).toBe(2)
 })

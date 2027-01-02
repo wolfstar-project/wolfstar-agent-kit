@@ -129,7 +129,10 @@ for (const id of ['zai-coding-plan', 'opencode-go', 'cloudflare-workers-ai']) {
 await mkdir(join(home, '.config/opencode'), { recursive: true, mode: 0o700 })
 await writeFile(
   join(home, '.config/opencode/opencode.json'),
-  JSON.stringify({ providers, plugins: ['./plugins/wolfstar-hooks.ts'] }),
+  JSON.stringify({
+    providers,
+    plugins: ['./plugins/wolfstar-hooks.ts'],
+  }),
   { mode: 0o600 },
 )
 await writeFile(join(home, '.gitconfig'), '[user]\n name = Wolfstar Agent Kit\n email = agent@wolfstar.rocks\n', {
@@ -150,7 +153,14 @@ await mkdir(dirname(config), { recursive: true, mode: 0o700 })
 await writeFile(
   config,
   JSON.stringify(
-    { home, codex, opencode, ...(agy === undefined ? {} : { agy }), tools, readOnlyPaths: values['read-only'] },
+    {
+      home,
+      codex,
+      opencode,
+      ...(agy === undefined ? {} : { agy }),
+      tools,
+      readOnlyPaths: values['read-only'],
+    },
     null,
     2,
   ),

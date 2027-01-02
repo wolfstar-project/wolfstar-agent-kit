@@ -186,7 +186,11 @@ export function parseStatsRange(input: {
   } catch {
     return err({ _tag: 'InvalidTimeZone' })
   }
-  return ok({ from: from.toISOString(), to: to.toISOString(), timeZone })
+  return ok({
+    from: from.toISOString(),
+    to: to.toISOString(),
+    timeZone,
+  })
 }
 
 function median(values: number[]): number | null {
@@ -331,7 +335,10 @@ export function buildStats(input: {
   return {
     generatedAt: input.generatedAt,
     range: input.range,
-    previousRange: { from: new Date(previousFrom).toISOString(), to: input.range.from },
+    previousRange: {
+      from: new Date(previousFrom).toISOString(),
+      to: input.range.from,
+    },
     coverage: {
       pullRequestTriage:
         Date.parse(input.triageCoverageStartedAt) <= from

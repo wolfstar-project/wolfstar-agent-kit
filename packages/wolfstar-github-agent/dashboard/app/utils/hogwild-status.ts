@@ -202,7 +202,13 @@ export function sparklineProjection(values: number[], width = 96, height = 24): 
     segments.push(`C ${firstControlX} ${firstControlY}, ${secondControlX} ${secondControlY}, ${next.x} ${next.y}`)
   }
   const end = points.at(-1)
-  return end === undefined ? undefined : { end, path: segments.join(' '), summary: sparklineSummary(values) }
+  return end === undefined
+    ? undefined
+    : {
+        end,
+        path: segments.join(' '),
+        summary: sparklineSummary(values),
+      }
 }
 
 export function hogwildLiveUrl(hostname: string, protocol: string): string | undefined {
@@ -368,7 +374,10 @@ function formatDuration(seconds: number): string {
 
 function parseJson(input: string): { _tag: 'Ok'; value: unknown } | { _tag: 'Err'; reason: string } {
   try {
-    return { _tag: 'Ok', value: JSON.parse(input) as unknown }
+    return {
+      _tag: 'Ok',
+      value: JSON.parse(input) as unknown,
+    }
   } catch {
     return { _tag: 'Err', reason: 'Hogwild sent invalid JSON.' }
   }
@@ -391,7 +400,14 @@ function parseStatus(value: Record<string, unknown>): HogwildStatus | undefined 
   ) {
     return undefined
   }
-  return { host, load, runners, services, temperatures, updatedAt }
+  return {
+    host,
+    load,
+    runners,
+    services,
+    temperatures,
+    updatedAt,
+  }
 }
 
 function parseRunners(value: unknown): HogwildRunnerStatus | undefined {
@@ -438,7 +454,12 @@ function parseRunnerHold(value: unknown): HogwildRunnerHold | undefined {
       const maximum = count(value.maximum)
       return live === undefined || maximum === undefined
         ? undefined
-        : { _tag: 'AtMaximum', live, maximum, ...optionalSince }
+        : {
+            _tag: 'AtMaximum',
+            live,
+            maximum,
+            ...optionalSince,
+          }
     }
     case 'CpuBudget': {
       const budgetCpu = count(value.budgetCpu)
@@ -446,7 +467,13 @@ function parseRunnerHold(value: unknown): HogwildRunnerHold | undefined {
       const poolCpu = count(value.poolCpu)
       return budgetCpu === undefined || inFlightCpu === undefined || poolCpu === undefined
         ? undefined
-        : { _tag: 'CpuBudget', budgetCpu, inFlightCpu, poolCpu, ...optionalSince }
+        : {
+            _tag: 'CpuBudget',
+            budgetCpu,
+            inFlightCpu,
+            poolCpu,
+            ...optionalSince,
+          }
     }
     case 'MemoryBudget': {
       const budgetBytes = count(value.budgetBytes)
@@ -454,7 +481,13 @@ function parseRunnerHold(value: unknown): HogwildRunnerHold | undefined {
       const poolBytes = count(value.poolBytes)
       return budgetBytes === undefined || inFlightBytes === undefined || poolBytes === undefined
         ? undefined
-        : { _tag: 'MemoryBudget', budgetBytes, inFlightBytes, poolBytes, ...optionalSince }
+        : {
+            _tag: 'MemoryBudget',
+            budgetBytes,
+            inFlightBytes,
+            poolBytes,
+            ...optionalSince,
+          }
     }
     case 'MemoryHeadroom': {
       const availableBytes = count(value.availableBytes)
@@ -466,7 +499,14 @@ function parseRunnerHold(value: unknown): HogwildRunnerHold | undefined {
         poolBytes === undefined ||
         ramBackedBytes === undefined
         ? undefined
-        : { _tag: 'MemoryHeadroom', availableBytes, headroomBytes, poolBytes, ramBackedBytes, ...optionalSince }
+        : {
+            _tag: 'MemoryHeadroom',
+            availableBytes,
+            headroomBytes,
+            poolBytes,
+            ramBackedBytes,
+            ...optionalSince,
+          }
     }
     default:
       return undefined
@@ -579,7 +619,13 @@ function parseServiceState(value: unknown): HogwildServiceState | undefined {
   }
   return {
     _tag: 'Active',
-    metrics: { cpuTimeSeconds, memoryBytes, restarts, tasks, uptimeSeconds },
+    metrics: {
+      cpuTimeSeconds,
+      memoryBytes,
+      restarts,
+      tasks,
+      uptimeSeconds,
+    },
   }
 }
 

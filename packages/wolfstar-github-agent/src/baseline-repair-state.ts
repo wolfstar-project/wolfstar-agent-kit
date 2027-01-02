@@ -46,7 +46,10 @@ export function pullRequestPurpose(input: PullRequestPurposeInput): PullRequestP
     input.labels.some((label) => label.toLowerCase() === BASELINE_REPAIR_LABEL) ||
     branch !== null
   return marked && branch?.[1] !== undefined
-    ? { _tag: 'BaselineRepair', baseShaPrefix: branch[1].toLowerCase() }
+    ? {
+        _tag: 'BaselineRepair',
+        baseShaPrefix: branch[1].toLowerCase(),
+      }
     : { _tag: 'Change' }
 }
 
@@ -68,6 +71,19 @@ export function baselineChecksPassed(checks: GitHubChecksSnapshot): boolean {
       (check) =>
         check.status === 'completed' &&
         ['success', 'skipped', 'neutral'].includes(check.conclusion ?? '') &&
+        check.failure._tag !== 'RunnerLost',
+    )
+  )
+}
+
+/** True when completed default branch CI reports a real failure rather than a lost runner. */
+export function baselineChecksFailed(checks: GitHubChecksSnapshot): boolean {
+  return (
+    checks._tag === 'Available' &&
+    checks.checks.some(
+      (check) =>
+        check.status === 'completed' &&
+        ['failure', 'timed_out', 'action_required', 'startup_failure'].includes(check.conclusion ?? '') &&
         check.failure._tag !== 'RunnerLost',
     )
   )

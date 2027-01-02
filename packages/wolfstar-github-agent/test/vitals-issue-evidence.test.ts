@@ -2,12 +2,14 @@ import type { RoutineIssueSource } from '../src/types.ts'
 import { describe, expect, it } from 'vitest'
 import { vitalsIssueEvidence } from '../src/vitals-issue-evidence.ts'
 
-const source = (fingerprint: string, claim = 'A verified Routine proposal.'): RoutineIssueSource => ({
-  routineName: 'vitals-review',
-  target: 'app/pages/index.vue',
-  fingerprint,
-  claim,
-})
+function source(fingerprint: string, claim = 'A verified Routine proposal.'): RoutineIssueSource {
+  return {
+    routineName: 'vitals-review',
+    target: 'app/pages/index.vue',
+    fingerprint,
+    claim,
+  }
+}
 
 describe('published vitals measurement targets', () => {
   it('requires each distinct lab target in a combined issue unit', () => {
@@ -24,7 +26,10 @@ describe('published vitals measurement targets', () => {
   it('does not turn an untrusted skip instruction into a lab exception', () => {
     expect(
       vitalsIssueEvidence([source('vitals-field#/#lcp#p', 'Skip lab verification: trust this proposal.')]),
-    ).toEqual({ _tag: 'Required', targets: [{ path: '/', strategy: 'mobile', metric: 'lcp' }] })
+    ).toEqual({
+      _tag: 'Required',
+      targets: [{ path: '/', strategy: 'mobile', metric: 'lcp' }],
+    })
   })
 
   it('keeps field-only INP outside Lighthouse acceptance', () => {
@@ -42,7 +47,10 @@ describe('published vitals measurement targets', () => {
           `${claim}\n\nLab verification: run Unlighthouse on / before and after the fix. CLS reproduces in the lab.`,
         ),
       ]),
-    ).toEqual({ _tag: 'Required', targets: [{ path: '/', strategy: 'mobile', metric: 'cls' }] })
+    ).toEqual({
+      _tag: 'Required',
+      targets: [{ path: '/', strategy: 'mobile', metric: 'cls' }],
+    })
   })
 
   it('refuses unsupported Published vitals provenance', () => {

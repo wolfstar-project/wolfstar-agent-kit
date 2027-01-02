@@ -83,9 +83,17 @@ export async function ask<const Q extends AskQuestions>(
       merged = {}
     }
     if (Object.hasOwn(merged, 'input')) throw new Error('state already has "input"')
-    merged = { ...merged, input: inputs.length > 1 ? inputs : inputs[0]! }
+    merged = {
+      ...merged,
+      input: inputs.length > 1 ? inputs : inputs[0]!,
+    }
     const path = paths(inputs)
-    for (const [name, own] of tagged) wire[name] = { ...wire[name]!, instructions: own.render(path) }
+    for (const [name, own] of tagged) {
+      wire[name] = {
+        ...wire[name]!,
+        instructions: own.render(path),
+      }
+    }
   }
   const { answers } = await jev(options).systemOne({ state: merged, questions: wire }, options)
   const out: { [name: string]: unknown } = {}
@@ -132,7 +140,11 @@ function parse(strings: Strings, values: unknown[]): Parsed {
       const slot = slots[i - 1]!
       return out + (typeof slot === 'string' ? slot : path(slot)) + s
     })
-  return { instructions: render(paths(parts)), parts, render }
+  return {
+    instructions: render(paths(parts)),
+    parts,
+    render,
+  }
 }
 
 // Adds a hidden `then` that sends the question alone under `input`, so the object stays a plain question.

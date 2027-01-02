@@ -9,7 +9,11 @@ import {
   readPullRequestDiagram,
 } from '../src/pull-request-diagram.ts'
 
-const provenance = { repository: 'wolfstar-project/example', baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40) }
+const provenance = {
+  repository: 'wolfstar-project/example',
+  baseSha: 'a'.repeat(40),
+  headSha: 'b'.repeat(40),
+}
 
 function document(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -18,13 +22,38 @@ function document(overrides: Record<string, unknown> = {}): string {
     title: 'Stale cache reads',
     summary: 'The handler serves the last good value when a recompute fails.',
     lenses: ['architecture'],
-    provenance: { repo: { owner: 'wrong', name: 'wrong' }, base: { sha: 'not-a-sha' }, head: { sha: 'not-a-sha' } },
+    provenance: {
+      repo: { owner: 'wrong', name: 'wrong' },
+      base: { sha: 'not-a-sha' },
+      head: { sha: 'not-a-sha' },
+    },
     lanes: [{ id: 'server', label: 'Server', order: 1 }],
     nodes: [
-      { id: 'handler', label: 'skill-related', kind: 'route', delta: 'modified', lane: 'server' },
-      { id: 'cache', label: 'readThroughCache', kind: 'function', delta: 'added', lane: 'server' },
+      {
+        id: 'handler',
+        label: 'skill-related',
+        kind: 'route',
+        delta: 'modified',
+        lane: 'server',
+      },
+      {
+        id: 'cache',
+        label: 'readThroughCache',
+        kind: 'function',
+        delta: 'added',
+        lane: 'server',
+      },
     ],
-    edges: [{ id: 'handler-cache', from: 'handler', to: 'cache', kind: 'call', delta: 'added', emphasis: 'hero' }],
+    edges: [
+      {
+        id: 'handler-cache',
+        from: 'handler',
+        to: 'cache',
+        kind: 'call',
+        delta: 'added',
+        emphasis: 'hero',
+      },
+    ],
     flows: [],
     stats: {},
     views: [
@@ -60,7 +89,17 @@ describe('drawPullRequestDiagram', () => {
 
   it('names the broken reference instead of drawing a document that lies', () => {
     const drawn = drawPullRequestDiagram(
-      document({ edges: [{ id: 'e', from: 'handler', to: 'missing', kind: 'call', delta: 'added' }] }),
+      document({
+        edges: [
+          {
+            id: 'e',
+            from: 'handler',
+            to: 'missing',
+            kind: 'call',
+            delta: 'added',
+          },
+        ],
+      }),
       provenance,
     )
 
@@ -81,7 +120,13 @@ describe('drawPullRequestDiagram', () => {
       document({
         lenses: ['data-flow'],
         views: [
-          { id: 'data-flow', title: 'Data flow', lens: 'data-flow', summary: 'How data moves.', defaultOpen: true },
+          {
+            id: 'data-flow',
+            title: 'Data flow',
+            lens: 'data-flow',
+            summary: 'How data moves.',
+            defaultOpen: true,
+          },
         ],
       }),
       provenance,
@@ -107,7 +152,10 @@ describe('readPullRequestDiagram', () => {
     })
 
     writeFileSync(join(worktree, '.pr-lens', 'graph.json'), '[]')
-    expect(await readPullRequestDiagram(worktree, provenance)).toEqual({ _tag: 'Invalid', reason: expect.any(String) })
+    expect(await readPullRequestDiagram(worktree, provenance)).toEqual({
+      _tag: 'Invalid',
+      reason: expect.any(String),
+    })
   })
 })
 

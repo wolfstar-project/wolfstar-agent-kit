@@ -1,5 +1,6 @@
 import type { AgentProviderName } from '../../../src/agent-provider.ts'
 import type { GitHubRateLimitHold } from '../../../src/github-rate-limit.ts'
+import type { PulldBridgeProvider, PulldBridgeStatus } from '../../../src/pulld-bridge-status.ts'
 import type { CronExpression } from '../../../src/routine-schedule.ts'
 import type {
   AgentStartState,
@@ -45,7 +46,6 @@ export type SystemChipState =
   | ({ _tag: 'DesktopUpdateRequired' } & SystemChipCounts)
   | ({ _tag: 'GitHubRateLimited'; incidents: number } & SystemChipCounts)
   | ({ _tag: 'Incident'; incidents: number } & SystemChipCounts)
-  | ({ _tag: 'RepairRecovery'; repairs: number } & SystemChipCounts)
 
 const cannotStartReasons: Record<Exclude<AgentStartState['_tag'], 'Available'>, string> = {
   Paused: 'Paused',
@@ -97,8 +97,6 @@ export function systemChipState(
       ...counts,
     }
   if (snapshot.incidents.length > 0) return { _tag: 'Incident', incidents: snapshot.incidents.length, ...counts }
-  if (snapshot.repairRecoveryCandidates.length > 0)
-    return { _tag: 'RepairRecovery', repairs: snapshot.repairRecoveryCandidates.length, ...counts }
   if (snapshot.agentStart._tag !== 'Available') {
     const reason =
       snapshot.agentStart._tag === 'RestartRequested' && snapshot.restartRequest?.operation._tag === 'Update'
@@ -113,27 +111,30 @@ export function systemChipState(
 
 /** Connection alone cannot confirm that the desktop can accept this Service's work. */
 export function desktopPresentation(desktop: DashboardSnapshot['desktop'], fresh: boolean) {
-  if (!fresh)
+  if (!fresh) {
     return {
       label: 'Unavailable',
       tone: 'warning' as const,
       detail: 'Reload Service data before changing desktop settings.',
       report: null,
     }
-  if (!desktop?.connected || desktop.report === null)
+  }
+  if (!desktop?.connected || desktop.report === null) {
     return {
       label: 'Disconnected',
       tone: 'warning' as const,
       detail: 'Desktop takes no new work until it reconnects.',
       report: null,
     }
-  if (!desktop.current)
+  }
+  if (!desktop.current) {
     return {
       label: 'Update required',
       tone: 'warning' as const,
       detail: 'Desktop takes no new work until its protocol matches the Service.',
       report: null,
     }
+  }
   return {
     label: desktop.report.agents + desktop.report.actions > 0 ? 'Helping Hogwild' : 'Idle',
     tone: 'neutral' as const,
@@ -179,7 +180,7 @@ export interface CapacityRow {
 
 export function capacityRow(entry: ProviderCapacityStatus): CapacityRow {
   const name = providerLabels[entry.provider]
-  if (entry.capacity._tag === 'Unavailable')
+  if (entry.capacity._tag === 'Unavailable') {
     return {
       provider: entry.provider,
       name,
@@ -190,7 +191,8 @@ export function capacityRow(entry: ProviderCapacityStatus): CapacityRow {
       remainingPercent: null,
       reservePercent: entry.reservePercent,
     }
-  if (entry.capacity._tag === 'Unpublished')
+  }
+  if (entry.capacity._tag === 'Unpublished') {
     return {
       provider: entry.provider,
       name,
@@ -201,6 +203,7 @@ export function capacityRow(entry: ProviderCapacityStatus): CapacityRow {
       remainingPercent: null,
       reservePercent: entry.reservePercent,
     }
+  }
   const remaining = Math.max(0, Math.round((100 - entry.capacity.usedPercent) * 10) / 10)
   const reserveReached = !hasSpendableCapacity(entry.capacity, entry.reservePercent)
   return {
@@ -279,15 +282,20 @@ export type RestartNotice =
 export function restartNotice(request: RestartRequest | null): RestartNotice | undefined {
   if (request === null || request._tag === 'Completed') return undefined
   const updating = request.operation._tag === 'Update'
-  if (request._tag === 'Requested')
+  if (request._tag === 'Requested') {
     return {
       _tag: 'Requested',
       text: updating
         ? `${request.source === 'schedule' ? 'Scheduled update' : 'Update'} requested. Active work finishes first.`
         : 'Restart requested. Active work finishes first.',
     }
-  if (request._tag === 'Restarting')
-    return { _tag: 'Restarting', text: updating ? 'Starting the updated service.' : 'Restarting.' }
+  }
+  if (request._tag === 'Restarting') {
+    return {
+      _tag: 'Restarting',
+      text: updating ? 'Starting the updated service.' : 'Restarting.',
+    }
+  }
   return { _tag: 'ActionRequired', text: `${updating ? 'Update' : 'Restart'} did not complete: ${request.reason}` }
 }
 
@@ -302,7 +310,14 @@ export interface ServiceUpdatePresentation {
 
 export function serviceUpdatePresentation(status: ServiceUpdateStatus): ServiceUpdatePresentation {
   const deployedCommit = status.deployedCommit.slice(0, 7)
-  if (status._tag === 'Checking') return { label: 'Checking', tone: 'neutral', deployedCommit, checkedAt: null }
+  if (status._tag === 'Checking') {
+    return {
+      label: 'Checking',
+      tone: 'neutral',
+      deployedCommit,
+      checkedAt: null,
+    }
+  }
   if (status._tag === 'Unavailable') {
     return {
       label: 'Check failed',
@@ -439,6 +454,93 @@ export function batchRow(batch: Batch): BatchRow {
         pullRequestNumber: unit.state._tag === 'Published' ? unit.state.pullRequestNumber : null,
       }
     }),
+  }
+}
+
+export interface PulldBridgeProviderRow {
+  id: string
+  kind: string
+  label: string
+  ready: boolean
+  tone: 'success' | 'warning'
+  statusLabel: string
+  detail: string | null
+}
+
+export interface PulldBridgePresentation {
+  label: string
+  tone: 'success' | 'warning'
+  relayHost: string
+  connectedBridges: number | null
+  activeJobs: number | null
+  providers: PulldBridgeProviderRow[]
+  detail: string | null
+  checkedAt: string
+}
+
+const bridgeProviderLabels: Record<string, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  agy: 'Antigravity',
+  ollama: 'Ollama',
+}
+
+function formatBridgeProviders(providers: PulldBridgeProvider[]): PulldBridgeProviderRow[] {
+  return providers.map((provider) => ({
+    id: provider.id,
+    kind: provider.kind,
+    label: bridgeProviderLabels[provider.kind] ?? provider.kind,
+    ready: provider.ready,
+    tone: provider.ready ? 'success' : 'warning',
+    statusLabel: provider.ready ? 'Ready' : 'Login needed',
+    detail: provider.detail ?? null,
+  }))
+}
+
+function relayHostname(relayUrl: string): string {
+  try {
+    return new URL(relayUrl).host
+  } catch {
+    return relayUrl
+  }
+}
+
+export function pulldBridgePresentation(status: PulldBridgeStatus | undefined): PulldBridgePresentation | null {
+  if (status === undefined) return null
+  const relayHost = relayHostname(status.relayUrl)
+  if (status._tag === 'Connected') {
+    return {
+      label: 'Connected',
+      tone: 'success',
+      relayHost,
+      connectedBridges: status.connectedWorkers,
+      activeJobs: status.activeJobs,
+      providers: formatBridgeProviders(status.providers),
+      detail: null,
+      checkedAt: status.checkedAt,
+    }
+  }
+  if (status._tag === 'NoWorkers') {
+    return {
+      label: 'No bridges',
+      tone: 'warning',
+      relayHost,
+      connectedBridges: 0,
+      activeJobs: status.activeJobs,
+      providers: formatBridgeProviders(status.providers),
+      detail: 'No local bridge is connected to the relay. Check pulld-bridge.service on Hogwild.',
+      checkedAt: status.checkedAt,
+    }
+  }
+  return {
+    label: 'Unavailable',
+    tone: 'warning',
+    relayHost,
+    connectedBridges: null,
+    activeJobs: null,
+    providers: [],
+    detail: status.reason,
+    checkedAt: status.checkedAt,
   }
 }
 

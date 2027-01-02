@@ -130,7 +130,10 @@ async function exportDesktopHistory(git: Git, path: string, against: string | un
   // prerequisite, because the caller promised the receiver holds it.
   if (shared || against !== undefined) {
     await git(['bundle', 'create', path, 'HEAD', ...exclude])
-    return { _tag: 'Incremental', bundle: (await readFile(path)).toString('base64') }
+    return {
+      _tag: 'Incremental',
+      bundle: (await readFile(path)).toString('base64'),
+    }
   }
   // Only the refs this checkout actually has. A repository mid-clone, or one
   // that never tracked origin, still has to produce a bundle the desktop can
@@ -139,7 +142,10 @@ async function exportDesktopHistory(git: Git, path: string, against: string | un
     .split('\n')
     .filter(Boolean)
   await git(['bundle', 'create', path, 'HEAD', ...refs])
-  return { _tag: 'Whole', bundle: (await readFile(path)).toString('base64') }
+  return {
+    _tag: 'Whole',
+    bundle: (await readFile(path)).toString('base64'),
+  }
 }
 
 /** Only repository files cross hosts. Credentials and dependency directories stay local. */
@@ -161,7 +167,13 @@ export async function exportDesktopWorktree(
   const origin = await git(['remote', 'get-url', 'origin'])
   const history = await exportDesktopHistory(git, join(temporary, 'repository.bundle'), against)
   const files = await desktopFiles(workspace, signal)
-  const worktree = { head, origin, history, patch: await git(['diff', '--binary', 'HEAD']), files }
+  const worktree = {
+    head,
+    origin,
+    history,
+    patch: await git(['diff', '--binary', 'HEAD']),
+    files,
+  }
   const refusal = desktopWorktreeRefusal(worktree, limits)
   if (refusal !== null)
     throw new Error(`The desktop cannot run a turn for ${origin}. ${refusal}`, { cause: 'desktop-unsupported' })
@@ -175,7 +187,11 @@ async function desktopFiles(workspace: string, signal?: AbortSignal): Promise<De
   for (const path of paths) {
     const absolute = await regularDesktopFile(workspace, path)
     const data = await readFile(absolute)
-    files.push({ path, data: data.toString('base64'), mode: (await lstat(absolute)).mode & 0o777 })
+    files.push({
+      path,
+      data: data.toString('base64'),
+      mode: (await lstat(absolute)).mode & 0o777,
+    })
   }
   const diagrams = join(workspace, '.pr-lens')
   const stat = await lstat(diagrams).catch((error: NodeJS.ErrnoException) => {
@@ -205,7 +221,11 @@ async function desktopFiles(workspace: string, signal?: AbortSignal): Promise<De
     if (!collector.isFile() || collector.size > 64 * 1024 || (collector.mode & 0o077) !== 0)
       throw new Error('The collector snapshot must be a private, bounded file.')
     const absolute = await regularDesktopFile(workspace, collectorPath)
-    files.push({ path: collectorPath, data: (await readFile(absolute)).toString('base64'), mode: 0o600 })
+    files.push({
+      path: collectorPath,
+      data: (await readFile(absolute)).toString('base64'),
+      mode: 0o600,
+    })
   }
   return files.sort((left, right) => left.path.localeCompare(right.path))
 }
@@ -494,8 +514,9 @@ export async function prepareDesktopWorktree(
       if (!isDesktopBranch(name) || worktrees.has(name) || (name !== branch && (await held(directory, name)))) continue
       await desktopCommand('git', ['branch', '-D', name], control, signal)
     }
-    if (!worktrees.has(branch))
+    if (!worktrees.has(branch)) {
       await worktrunk(['switch', '--create', branch, '--base', snapshot.head], control, signal)
+    }
     const current = (await list()).find((item) => item.branch === branch)
     if (current === undefined) throw new Error('Worktrunk did not create the desktop Worktree.')
     const workspace = current.path

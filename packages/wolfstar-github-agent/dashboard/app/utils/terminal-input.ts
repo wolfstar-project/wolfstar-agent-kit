@@ -35,15 +35,25 @@ function parseInput(value: unknown): TerminalResult<Input> {
   if (!record(value)) return { _tag: 'Err', reason: 'InvalidRequest' }
   if (value.type === 'Text' || value.type === 'Paste') {
     if (!bytes(value.text, 65536)) return { _tag: 'Err', reason: 'SizeLimit' }
-    return { _tag: 'Ok', value: { type: value.type, text: value.text } }
+    return {
+      _tag: 'Ok',
+      value: { type: value.type, text: value.text },
+    }
   }
   if (value.type === 'Resize') {
     if (!integer(value.cols, 2, 500) || !integer(value.rows, 2, 200) || value.cols * value.rows > 20_000)
       return { _tag: 'Err', reason: 'SizeLimit' }
-    return { _tag: 'Ok', value: { type: 'Resize', cols: value.cols, rows: value.rows } }
+    return {
+      _tag: 'Ok',
+      value: { type: 'Resize', cols: value.cols, rows: value.rows },
+    }
   }
-  if (value.type === 'Focus' && typeof value.focused === 'boolean')
-    return { _tag: 'Ok', value: { type: 'Focus', focused: value.focused } }
+  if (value.type === 'Focus' && typeof value.focused === 'boolean') {
+    return {
+      _tag: 'Ok',
+      value: { type: 'Focus', focused: value.focused },
+    }
+  }
   if (
     value.type === 'Mouse' &&
     typeof value.action === 'string' &&
@@ -88,7 +98,10 @@ function parseInput(value: unknown): TerminalResult<Input> {
     if (event.composing !== undefined) parsed.composing = event.composing as boolean
     if (event.unshiftedCodepoint !== undefined) parsed.unshiftedCodepoint = event.unshiftedCodepoint as number
     if (event.utf8 !== undefined) parsed.utf8 = event.utf8 as string
-    return { _tag: 'Ok', value: { type: 'Key', event: parsed } }
+    return {
+      _tag: 'Ok',
+      value: { type: 'Key', event: parsed },
+    }
   }
   return { _tag: 'Err', reason: 'InvalidRequest' }
 }
@@ -118,7 +131,12 @@ export function createTerminalInputChannel(options: {
       if (state._tag !== 'Observer' && state.pending.size > 0) unconfirmed = true
       state =
         writer && writer.viewId === options.viewId
-          ? { _tag: 'Ready', writer: { ...writer }, sequence: 0, pending: new Set() }
+          ? {
+              _tag: 'Ready',
+              writer: { ...writer },
+              sequence: 0,
+              pending: new Set(),
+            }
           : state._tag === 'Observer'
             ? state
             : { ...state, _tag: 'Detached' }

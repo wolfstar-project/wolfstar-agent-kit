@@ -23,7 +23,9 @@ describe('task scheduler', () => {
       onError: (error) => errors.push(error),
       permits: createAgentPermitPool(1),
       store,
-      worker: { run: vi.fn() },
+      worker: {
+        run: vi.fn(),
+      },
       workerId: 'worker-1',
     })
     await scheduler.runNow()
@@ -35,7 +37,9 @@ describe('task scheduler', () => {
 
   it('does not claim new work while agents are paused', async () => {
     const claim = vi.fn(() => null)
-    const worker = { run: vi.fn() }
+    const worker = {
+      run: vi.fn(),
+    }
     const scheduler = createTaskScheduler({
       canClaim: () => false,
       claim,
@@ -81,7 +85,14 @@ describe('task scheduler', () => {
           Promise.resolve(
             ok({
               _tag: 'Publish',
-              usage: { _tag: 'Available', input: 70, cachedInput: 30, cacheWrite: 0, output: 11, reasoning: 3 },
+              usage: {
+                _tag: 'Available',
+                input: 70,
+                cachedInput: 30,
+                cacheWrite: 0,
+                output: 11,
+                reasoning: 3,
+              },
               publication: {
                 _tag: 'UpdatePullRequest',
                 taskKind: 'resolve_conflict',
@@ -137,7 +148,9 @@ describe('task scheduler', () => {
       },
       permits: createAgentPermitPool(1),
       store,
-      worker: { run: () => Promise.resolve(ok({ _tag: 'Superseded', reason: 'The conflict resolved itself.' })) },
+      worker: {
+        run: () => Promise.resolve(ok({ _tag: 'Superseded', reason: 'The conflict resolved itself.' })),
+      },
       workerId: 'worker-1',
     })
 
@@ -169,7 +182,9 @@ describe('task scheduler', () => {
       },
       permits: createAgentPermitPool(1),
       store,
-      worker: { run: () => Promise.resolve(ok({ _tag: 'Completed', evidence: 'GitHub reports pull request #9.' })) },
+      worker: {
+        run: () => Promise.resolve(ok({ _tag: 'Completed', evidence: 'GitHub reports pull request #9.' })),
+      },
       workerId: 'worker-1',
     })
 
@@ -200,7 +215,9 @@ describe('task scheduler', () => {
       onError: (error) => errors.push(error),
       permits: createAgentPermitPool(1),
       store,
-      worker: { run: () => Promise.reject(new Error('Codex process exited.')) },
+      worker: {
+        run: () => Promise.reject(new Error('Codex process exited.')),
+      },
       workerId: 'worker-1',
     })
 

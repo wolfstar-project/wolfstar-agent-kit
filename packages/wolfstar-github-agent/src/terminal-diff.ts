@@ -34,7 +34,12 @@ export interface TerminalFileDiff {
 const execute = promisify(execFile)
 const MAX_BYTES = 2 * 1024 * 1024
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
-const environment = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat' }
+const environment = {
+  ...process.env,
+  GIT_OPTIONAL_LOCKS: '0',
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_PAGER: 'cat',
+}
 const safeConfig = ['-c', 'core.fsmonitor=false', '-c', 'diff.external=', '-c', 'core.pager=cat']
 
 function code(cause: unknown): unknown {
@@ -127,7 +132,12 @@ export async function listTerminalDiff(
       for (const entry of entries) {
         const path = entry.slice(3)
         if (!safePath(path)) return err('InvalidRequest')
-        files.push({ path, status: entry.slice(0, 2).trim(), stamp: await stamp(root, path), blob: null })
+        files.push({
+          path,
+          status: entry.slice(0, 2).trim(),
+          stamp: await stamp(root, path),
+          blob: null,
+        })
         if (files.length > 500) return err('TooLarge')
       }
     } else {
@@ -149,11 +159,22 @@ export async function listTerminalDiff(
           source._tag === 'Staged' && entries[index] !== 'D'
             ? (await git(root, ['rev-parse', '--verify', `:${path}`])).toString('utf8').trim()
             : null
-        files.push({ path, status: entries[index] ?? '', stamp: null, blob })
+        files.push({
+          path,
+          status: entries[index] ?? '',
+          stamp: null,
+          blob,
+        })
         if (files.length > 500) return err('TooLarge')
       }
     }
-    return ok({ id: hash(JSON.stringify({ root, base, source, files })), root, base, source, files })
+    return ok({
+      id: hash(JSON.stringify({ root, base, source, files })),
+      root,
+      base,
+      source,
+      files,
+    })
   })
 }
 

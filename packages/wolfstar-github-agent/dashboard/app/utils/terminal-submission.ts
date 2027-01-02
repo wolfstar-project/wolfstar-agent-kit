@@ -18,7 +18,14 @@ export function beginTerminalSubmission(
     if (result.reason === 'DeliveryUnknown') return { _tag: 'Unknown', text }
     return pasted ? { _tag: 'Pasted', text, enter } : { _tag: 'Editing' }
   }
-  return { _tag: 'Pending', phase: text && !pasted ? 'Paste' : 'Enter', text, enter, lease, sequence: result.value }
+  return {
+    _tag: 'Pending',
+    phase: text && !pasted ? 'Paste' : 'Enter',
+    text,
+    enter,
+    lease,
+    sequence: result.value,
+  }
 }
 
 export function advanceTerminalSubmission(
@@ -28,8 +35,13 @@ export function advanceTerminalSubmission(
 ): { state: TerminalSubmission; send?: TerminalInput } {
   if (state._tag !== 'Pending' || state.sequence !== sequence || state.lease !== lease) return { state }
   return state.phase === 'Paste'
-    ? { state: { _tag: 'Pasted', text: state.text, enter: state.enter }, send: state.enter }
-    : { state: { _tag: 'Acknowledged', text: state.text } }
+    ? {
+        state: { _tag: 'Pasted', text: state.text, enter: state.enter },
+        send: state.enter,
+      }
+    : {
+        state: { _tag: 'Acknowledged', text: state.text },
+      }
 }
 
 /** A confirmed paste cannot be submitted after its process has ended. Keep the draft editable. */

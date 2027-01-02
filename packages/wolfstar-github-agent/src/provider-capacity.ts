@@ -64,7 +64,11 @@ export function weeklyCodexCapacity(result: unknown): ProviderCapacity {
     const resets = (exhausted.length > 0 ? exhausted : windows)
       .map((candidate) => candidate.resetsAt)
       .filter((value): value is number => typeof value === 'number')
-    return { _tag: 'Available', usedPercent: 100, resetsAt: new Date(Math.min(...resets) * 1_000).toISOString() }
+    return {
+      _tag: 'Available',
+      usedPercent: 100,
+      resetsAt: new Date(Math.min(...resets) * 1_000).toISOString(),
+    }
   }
 
   return {
@@ -270,7 +274,10 @@ export async function readZaiCapacity(options: ZaiCapacityOptions = {}): Promise
     // Never let the key reach a log. The status or the socket error code is
     // enough to tell a rate limit from a DNS failure, which one bare "could
     // not be read" hid for a whole afternoon of stalled Tasks.
-    return { _tag: 'Unavailable', reason: zaiFailureReason(error) }
+    return {
+      _tag: 'Unavailable',
+      reason: zaiFailureReason(error),
+    }
   } finally {
     clearTimeout(timeout)
   }
@@ -376,12 +383,18 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
     next: ProviderCapacity,
   ): { capacity: ProviderCapacity; failed: boolean } => {
     if (next._tag !== 'Unavailable') {
-      lastGood.set(provider, { capacity: next, at: now() })
+      lastGood.set(provider, {
+        capacity: next,
+        at: now(),
+      })
       return { capacity: next, failed: false }
     }
     const previous = lastGood.get(provider)
     const fresh = previous !== undefined && now() - previous.at <= staleMilliseconds
-    return { capacity: fresh ? previous.capacity : next, failed: true }
+    return {
+      capacity: fresh ? previous.capacity : next,
+      failed: true,
+    }
   }
 
   const refresh = (): Promise<void> => {

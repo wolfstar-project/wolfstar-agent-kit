@@ -72,11 +72,21 @@ export function createRepositoryHandoffStore(database: DatabaseSync) {
       const inserted = append.get(repository, senderKey, requestId, JSON.stringify(content), at) as
         | HandoffRow
         | undefined
-      if (inserted !== undefined) return { _tag: 'Posted', handoff: decode(inserted), inserted: true }
+      if (inserted !== undefined) {
+        return {
+          _tag: 'Posted',
+          handoff: decode(inserted),
+          inserted: true,
+        }
+      }
       const prior = byRequest.get(repository, senderKey, requestId) as HandoffRow | undefined
       if (prior === undefined) throw new Error('The Journal could not read the existing Handoff.')
       return isDeepStrictEqual(JSON.parse(prior.content), content)
-        ? { _tag: 'Posted', handoff: decode(prior), inserted: false }
+        ? {
+            _tag: 'Posted',
+            handoff: decode(prior),
+            inserted: false,
+          }
         : { _tag: 'RequestConflict' }
     },
   }

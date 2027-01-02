@@ -89,7 +89,7 @@ export async function initializeTerminalStorage(directory: string, bootId: strin
     authSecret: string
   }
   if (typeof host.hostId !== 'string' || typeof host.authSecret !== 'string')
-    throw new Error('Invalid terminal host storage')
+    throw new TypeError('Invalid terminal host storage')
   return { ...host, bootId }
 }
 export function terminalIdentity(hostId: string, launch: TerminalLaunch) {

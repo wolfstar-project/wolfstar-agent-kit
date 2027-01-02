@@ -37,7 +37,6 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
     runTurn: (request) =>
       (async function* () {
         request.signal.throwIfAborted()
-        if (request.toolPolicy !== undefined) throw new Error('A desktop session cannot execute a maintenance Review.')
         const environment = workspaceEnvironment(options.environment, request.workspace)
         const publicShim = join(options.environment.HOME ?? '', '.local/share/wolfstar-agent-kit/github-bin')
         // Interactive sessions inherit the desktop's normal GitHub credentials.
@@ -94,15 +93,12 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
         const isAgy = options.provider === 'agy'
         const model = `${request.model}${request.reasoningEffort === undefined ? '' : `#${request.reasoningEffort}`}`
         const args = isAgy
-          ? agyArguments(
-              {
-                model: request.model,
-                reasoningEffort: request.reasoningEffort,
-                outputSchema: undefined,
-                sessionId: request.sessionId,
-              },
-              false,
-            )
+          ? agyArguments({
+              model: request.model,
+              reasoningEffort: request.reasoningEffort,
+              outputSchema: undefined,
+              sessionId: request.sessionId,
+            })
           : [
               'run',
               '--standalone',
@@ -152,8 +148,16 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
           stop()
         })
         if (request.signal.aborted) stop()
-        if (isAgy) child.stdin?.write(`${JSON.stringify({ event: 'user', message: { content: request.prompt } })}\n`)
-        else child.stdin?.end(request.prompt)
+        if (isAgy) {
+          child.stdin?.write(
+            `${JSON.stringify({
+              event: 'user',
+              message: { content: request.prompt },
+            })}\n`,
+          )
+        } else {
+          child.stdin?.end(request.prompt)
+        }
         let completed = false
         let answered = false
         let failed = false
@@ -253,7 +257,7 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
           if (request.signal.aborted) request.signal.throwIfAborted()
           // V2 reconciles text before a successful exit even when its final step event arrives late.
           if (exit.code !== 0 || pipeError !== undefined || (!completed && !answered)) {
-            if (!failed)
+            if (!failed) {
               yield {
                 _tag: 'Failed',
                 reason: agentProviderFailureReason(
@@ -263,6 +267,7 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
                     (stderr.trim() || `Exited with status ${exit.code ?? 'unknown'} before completing the turn.`),
                 ),
               }
+            }
           } else if (!failed) {
             yield { _tag: 'TurnCompleted' }
           }

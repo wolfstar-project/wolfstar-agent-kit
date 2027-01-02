@@ -214,7 +214,10 @@ function integer(value: unknown, min: number, max: number): value is number {
 }
 export function parseTerminalJson(input: string): TerminalResult<unknown> {
   try {
-    return { _tag: 'Ok', value: JSON.parse(input) }
+    return {
+      _tag: 'Ok',
+      value: JSON.parse(input),
+    }
   } catch (cause) {
     if (cause instanceof SyntaxError) return { _tag: 'Err', reason: 'InvalidRequest' }
     throw cause
@@ -250,12 +253,21 @@ export function parseTerminalStart(
   const launch = parseTerminalLaunch(value)
   if (launch._tag === 'Err') return launch
   if (!record(value)) return { _tag: 'Err', reason: 'InvalidRequest' }
-  return { _tag: 'Ok', value: { _tag: value.mode === 'Force' ? 'ManualOverride' : 'Regular', launch: launch.value } }
+  return {
+    _tag: 'Ok',
+    value: {
+      _tag: value.mode === 'Force' ? 'ManualOverride' : 'Regular',
+      launch: launch.value,
+    },
+  }
 }
 export function parseTerminalForce(value: unknown): TerminalResult<{ requestId: string }> {
   if (!record(value) || !text(value.requestId, 128) || /[\r\n]/.test(value.requestId))
     return { _tag: 'Err', reason: 'InvalidRequest' }
-  return { _tag: 'Ok', value: { requestId: value.requestId } }
+  return {
+    _tag: 'Ok',
+    value: { requestId: value.requestId },
+  }
 }
 export function parseTerminalClientMessage(value: unknown): TerminalResult<TerminalClientMessage> {
   if (!record(value)) return { _tag: 'Err', reason: 'InvalidRequest' }
@@ -272,10 +284,18 @@ export function parseTerminalClientMessage(value: unknown): TerminalResult<Termi
       },
     }
   }
-  if (value.type === 'AcquireWriter' || value.type === 'ReleaseWriter')
-    return { _tag: 'Ok', value: { type: value.type } }
-  if (value.type === 'RenewWriter' && text(value.lease, 128))
-    return { _tag: 'Ok', value: { type: 'RenewWriter', lease: value.lease } }
+  if (value.type === 'AcquireWriter' || value.type === 'ReleaseWriter') {
+    return {
+      _tag: 'Ok',
+      value: { type: value.type },
+    }
+  }
+  if (value.type === 'RenewWriter' && text(value.lease, 128)) {
+    return {
+      _tag: 'Ok',
+      value: { type: 'RenewWriter', lease: value.lease },
+    }
+  }
   if (
     value.type === 'History' &&
     text(value.requestId, 128) &&
@@ -356,7 +376,10 @@ export function parseTerminalClientMessage(value: unknown): TerminalResult<Termi
     if (event.composing !== undefined) parsed.composing = event.composing as boolean
     if (event.unshiftedCodepoint !== undefined) parsed.unshiftedCodepoint = event.unshiftedCodepoint as number
     if (event.utf8 !== undefined) parsed.utf8 = event.utf8 as string
-    return { _tag: 'Ok', value: { type: 'Key', ...authority, event: parsed } }
+    return {
+      _tag: 'Ok',
+      value: { type: 'Key', ...authority, event: parsed },
+    }
   }
   if (
     value.type === 'Mouse' &&

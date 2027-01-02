@@ -7,7 +7,7 @@ import {
 } from '../src/failure.ts'
 import { replaceServiceIncidents } from '../src/service.ts'
 import { openJournalStore } from '../src/store.ts'
-import { pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 function createStore() {
   const store = openJournalStore(':memory:', true, CODEX_AGENT_PROFILE)
@@ -63,20 +63,22 @@ describe('incident log', () => {
     store.close()
   })
 
-  it.each(['review', 'conflict'] as const)('keeps memory recovery bounded during %s observations', (kind) => {
+  it('keeps memory recovery bounded during conflict observations', () => {
     const store = createStore()
     const at = (second: number) => new Date(Date.parse('2026-08-18T00:00:00Z') + second * 1000).toISOString()
     store.syncRepositories([repositoryMapping()], at(0))
-    const subject = pullRequestItem({ mergeState: kind === 'review' ? 'clean' : 'conflicting' })
+    const subject = pullRequestItem({ mergeState: 'conflicting' })
     const observe = (second: number) =>
-      store.recordObservation({ externalId: `memory-${second}`, observedAt: at(second), source: 'poll', subject })
-    const claim = (second: number) =>
-      kind === 'review'
-        ? store.claimNextAdversarialReviewTask('worker', at(second), 600_000)
-        : store.claimNextConflictTask('worker', at(second), 600_000)
+      store.recordObservation({
+        externalId: `memory-${second}`,
+        observedAt: at(second),
+        source: 'poll',
+        subject,
+      })
+    const claim = (second: number) => store.claimNextConflictTask('worker', at(second), 600_000)
     observe(1)
     const task = claim(2)!
-    const fail = kind === 'review' ? store.failWorkerTask : store.failTask
+    const fail = store.failTask
     expect(
       fail({
         taskId: task.id,
@@ -90,7 +92,10 @@ describe('incident log', () => {
     expect(claim(5)).toBeNull()
     observe(63)
     const retry = claim(64)!
-    expect(retry).toMatchObject({ id: task.id, state: { fence: task.state.fence + 1 } })
+    expect(retry).toMatchObject({
+      id: task.id,
+      state: { fence: task.state.fence + 1 },
+    })
     expect(
       fail({
         taskId: retry.id,
@@ -106,7 +111,12 @@ describe('incident log', () => {
     expect(store.restoreOutageRecoveryBudget(at(1003))).toBe(0)
     expect(store.retryRecoverableWorkerFailures(at(1004))).toBe(0)
     expect(claim(1005)).toBeNull()
-    expect(store.listIncidents()).toMatchObject([{ kind: 'resource_limit', recovery: { _tag: 'Exhausted' } }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        kind: 'resource_limit',
+        recovery: { _tag: 'Exhausted' },
+      },
+    ])
     store.close()
   })
 
@@ -281,13 +291,13 @@ describe('incident log', () => {
       externalId: 'incident-pr',
       observedAt: '2026-08-18T00:01:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
 
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:01:0${attempt}.000Z`
-      const task = store.claimNextAdversarialReviewTask(`worker-${attempt}`, at, 10_000)
-      if (task === null) throw new Error(`Expected review attempt ${attempt}.`)
+      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      if (task === null) throw new Error(`Expected triage attempt ${attempt}.`)
       store.failWorkerTask({
         taskId: task.id,
         workerId: task.state.workerId,
@@ -302,7 +312,7 @@ describe('incident log', () => {
     expect(incidents[0]).toMatchObject({
       scope: { _tag: 'Task', repository: 'wolfstar-project/example', itemNumber: 24 },
       kind: 'github_access',
-      operation: 'adversarial_review',
+      operation: 'issue_triage',
       severity: 'warning',
     })
     expect(incidents[0]?.recovery._tag).toBe('Retrying')
@@ -312,16 +322,16 @@ describe('incident log', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'attention-pr',
+      externalId: 'attention-issue',
       observedAt: '2026-08-18T00:01:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
 
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:01:0${attempt}.000Z`
-      const task = store.claimNextAdversarialReviewTask(`worker-${attempt}`, at, 10_000)
-      if (task === null) throw new Error(`Expected review attempt ${attempt}.`)
+      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      if (task === null) throw new Error(`Expected triage attempt ${attempt}.`)
       store.failWorkerTask({
         taskId: task.id,
         workerId: task.state.workerId,
@@ -338,17 +348,17 @@ describe('incident log', () => {
     })
   })
 
-  it('names the pull request whose review spent its whole Context budget', () => {
+  it('names the item whose worker spent its whole Context budget', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'runaway-pr',
+      externalId: 'runaway-issue',
       observedAt: '2026-08-18T00:01:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
-    const task = store.claimNextAdversarialReviewTask('worker-1', '2026-08-18T00:01:01.000Z', 10_000)
-    if (task === null) throw new Error('Expected one review task.')
+    const task = store.claimNextIssueTriageTask('worker-1', '2026-08-18T00:01:01.000Z', 10_000)
+    if (task === null) throw new Error('Expected one triage task.')
 
     const outcome = store.failWorkerTask({
       taskId: task.id,
@@ -369,7 +379,7 @@ describe('incident log', () => {
     expect(incidents[0]).toMatchObject({
       scope: { _tag: 'Task', repository: 'wolfstar-project/example', itemNumber: 24 },
       kind: 'context_budget',
-      operation: 'adversarial_review',
+      operation: 'issue_triage',
       severity: 'error',
       recovery: { _tag: 'ActionRequired' },
     })
@@ -380,15 +390,15 @@ describe('incident log', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'recovering-pr',
+      externalId: 'recovering-issue',
       observedAt: '2026-08-18T00:01:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:01:0${attempt}.000Z`
-      const failing = store.claimNextAdversarialReviewTask(`worker-${attempt}`, at, 10_000)
-      if (failing === null) throw new Error(`Expected review attempt ${attempt}.`)
+      const failing = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      if (failing === null) throw new Error(`Expected triage attempt ${attempt}.`)
       store.failWorkerTask({
         taskId: failing.id,
         workerId: failing.state.workerId,
@@ -400,14 +410,14 @@ describe('incident log', () => {
     expect(store.listIncidents()).toHaveLength(1)
 
     expect(store.retryRecoverableWorkerFailures('2026-08-18T00:01:05.000Z')).toBe(1)
-    const recovered = store.claimNextAdversarialReviewTask('worker-4', '2026-08-18T00:01:06.000Z', 10_000)
-    if (recovered === null) throw new Error('Expected the recovered review.')
+    const recovered = store.claimNextIssueTriageTask('worker-4', '2026-08-18T00:01:06.000Z', 10_000)
+    if (recovered === null) throw new Error('Expected the recovered triage.')
     store.completeWorkerTask({
       taskId: recovered.id,
       workerId: recovered.state.workerId,
       fence: recovered.state.fence,
       at: '2026-08-18T00:01:07.000Z',
-      evidence: 'attempt-1',
+      evidence: JSON.stringify({ _tag: 'NEEDS_INFO' }),
     })
 
     expect(store.listIncidents()).toEqual([])
@@ -433,14 +443,19 @@ describe('incident log', () => {
 
 describe('recoverable failure budget', () => {
   it.each(["Git fetch failed: fatal: couldn't find remote ref refs/pull/24/head", 'fetch failed'])(
-    'preserves Review recovery deadlines across unchanged polls: %s',
+    'preserves worker recovery deadlines across unchanged polls: %s',
     (reason) => {
       const store = createStore()
       const at = (second: number) => new Date(Date.parse('2026-11-13T00:00:00Z') + second * 1000).toISOString()
-      const subject = pullRequestItem({ mergeState: 'clean' })
+      const subject = issueItem({ number: 24, author: 'wolfstar-project' })
       const observe = (second: number) =>
-        store.recordObservation({ externalId: `recovery-${second}`, observedAt: at(second), source: 'poll', subject })
-      const claim = (second: number) => store.claimNextAdversarialReviewTask('worker', at(second), 60_000)
+        store.recordObservation({
+          externalId: `recovery-${second}`,
+          observedAt: at(second),
+          source: 'poll',
+          subject,
+        })
+      const claim = (second: number) => store.claimNextIssueTriageTask('worker', at(second), 60_000)
       const exhaustAttempts = (second: number) => {
         for (let attempt = 0; attempt < 3; attempt++) {
           const task = claim(second + attempt)!
@@ -470,9 +485,12 @@ describe('recoverable failure budget', () => {
               observe(early)
               expect(claim(early)).toBeNull()
             }
-            expect(store.listIncidents()[0]?.recovery).toMatchObject({ _tag: 'Retrying', nextAttemptAt: at(deadline) })
+            expect(store.listIncidents()[0]?.recovery).toMatchObject({
+              _tag: 'Retrying',
+              nextAttemptAt: at(deadline),
+            })
           }
-          observe(deadline)
+          expect(store.retryRecoverableWorkerFailures(at(deadline))).toBe(1)
           exhaustAttempts(deadline + 1)
           failedAt = deadline + 3
         }
@@ -490,10 +508,10 @@ describe('recoverable failure budget', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'budget-pr',
+      externalId: 'budget-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
 
     let recoveries = 0
@@ -501,7 +519,7 @@ describe('recoverable failure budget', () => {
     for (let round = 0; round < 12; round += 1) {
       const at = new Date(Date.parse('2026-08-18T00:00:00.000Z') + round * 60 * 60_000).toISOString()
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const task = store.claimNextAdversarialReviewTask(`worker-${round}-${attempt}`, at, 10_000)
+        const task = store.claimNextIssueTriageTask(`worker-${round}-${attempt}`, at, 10_000)
         if (task === null) break
         store.failWorkerTask({
           taskId: task.id,
@@ -522,13 +540,13 @@ describe('recoverable failure budget', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'policy-pr',
+      externalId: 'policy-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
-    const task = store.claimNextAdversarialReviewTask('worker-1', '2026-08-18T00:00:01.000Z', 10_000)
-    if (task === null) throw new Error('Expected the review Task.')
+    const task = store.claimNextIssueTriageTask('worker-1', '2026-08-18T00:00:01.000Z', 10_000)
+    if (task === null) throw new Error('Expected the triage Task.')
 
     // One attempt settles it. Two more would read the same policy, refuse
     // again, and spend one whole agent turn each time.
@@ -541,7 +559,7 @@ describe('recoverable failure budget', () => {
         reason: 'Repository policy does not authorize an automated review comment.',
       }),
     ).toBe('Failed')
-    expect(store.claimNextAdversarialReviewTask('worker-2', '2026-08-18T00:00:03.000Z', 10_000)).toBeNull()
+    expect(store.claimNextIssueTriageTask('worker-2', '2026-08-18T00:00:03.000Z', 10_000)).toBeNull()
     expect(store.retryRecoverableWorkerFailures('2026-08-18T01:00:00.000Z')).toBe(0)
   })
 })
@@ -630,7 +648,7 @@ describe('recovery budget after a GitHub outage', () => {
     for (let round = 0; round < 12; round += 1) {
       const at = new Date(Date.parse('2026-08-18T00:00:00.000Z') + round * 60 * 60_000).toISOString()
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const task = store.claimNextAdversarialReviewTask(`worker-${round}-${attempt}`, at, 10_000)
+        const task = store.claimNextIssueTriageTask(`worker-${round}-${attempt}`, at, 10_000)
         if (task === null) break
         store.failWorkerTask({
           taskId: task.id,
@@ -648,10 +666,10 @@ describe('recovery budget after a GitHub outage', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'outage-pr',
+      externalId: 'outage-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     exhaust(store, reason)
     return store
@@ -661,16 +679,16 @@ describe('recovery budget after a GitHub outage', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'provider-outage-pr',
+      externalId: 'provider-outage-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     for (let round = 0; round <= recoveries; round += 1) {
       const at = new Date(Date.parse('2026-08-18T00:00:00.000Z') + round * 2 * 60 * 60_000).toISOString()
       if (round > 0) expect(store.retryRecoverableWorkerFailures(at)).toBe(1)
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const task = store.claimNextAdversarialReviewTask(`provider-${round}-${attempt}`, at, 10_000)
+        const task = store.claimNextIssueTriageTask(`provider-${round}-${attempt}`, at, 10_000)
         if (task === null) throw new Error(`Expected provider recovery ${round}, attempt ${attempt}.`)
         store.failWorkerTask({
           taskId: task.id,
@@ -775,16 +793,16 @@ describe('recovery budget after a GitHub outage', () => {
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     for (const number of [24, 25]) {
       store.recordObservation({
-        externalId: `provider-outage-pr-${number}`,
+        externalId: `provider-outage-issue-${number}`,
         observedAt: '2026-08-18T00:00:00.000Z',
         source: 'poll',
-        subject: pullRequestItem({ number, mergeState: 'clean' }),
+        subject: issueItem({ number, author: 'wolfstar-project' }),
       })
     }
 
     for (let attempt = 1; attempt <= 6; attempt += 1) {
       const at = `2026-08-18T00:00:0${attempt}.000Z`
-      const task = store.claimNextAdversarialReviewTask(`provider-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueTriageTask(`provider-${attempt}`, at, 10_000)
       if (task === null) throw new Error(`Expected provider failure ${attempt}.`)
       store.failWorkerTask({
         taskId: task.id,
@@ -820,12 +838,12 @@ describe('recovery budget after a GitHub outage', () => {
     expect(store.listIncidents()[0]?.recovery).toEqual(expect.objectContaining({ _tag: 'Retrying' }))
 
     store.recordObservation({
-      externalId: 'healthy-provider-pr',
+      externalId: 'healthy-provider-issue',
       observedAt: '2026-08-18T10:00:01.000Z',
       source: 'poll',
-      subject: pullRequestItem({ number: 25, mergeState: 'clean' }),
+      subject: issueItem({ number: 25, author: 'wolfstar-project' }),
     })
-    const healthy = store.claimNextAdversarialReviewTask('healthy-provider', '2026-08-18T10:00:02.000Z', 10_000)
+    const healthy = store.claimNextIssueTriageTask('healthy-provider', '2026-08-18T10:00:02.000Z', 10_000)
     if (healthy === null) throw new Error('Expected a Review Task for the healthy Agent provider.')
     expect(
       store.completeWorkerTask({
@@ -833,7 +851,7 @@ describe('recovery budget after a GitHub outage', () => {
         workerId: healthy.state.workerId,
         fence: healthy.state.fence,
         at: '2026-08-18T10:00:03.000Z',
-        evidence: 'The Agent provider completed a Review.',
+        evidence: JSON.stringify({ _tag: 'NEEDS_INFO' }),
       }),
     ).toBe(true)
 
@@ -869,7 +887,12 @@ describe('stale task incidents', () => {
       ['A new upload failed.', '2026-08-18T00:00:03.000Z'],
     ] as const) {
       store.recordIncident({
-        scope: { _tag: 'Task', taskId: task.id, repository: task.repository, itemNumber: task.pullRequestNumber },
+        scope: {
+          _tag: 'Task',
+          taskId: task.id,
+          repository: task.repository,
+          itemNumber: task.pullRequestNumber,
+        },
         kind: 'unknown',
         severity: 'error',
         operation: 'resolve_conflict',
@@ -895,7 +918,12 @@ describe('stale task incidents', () => {
     for (const repository of [retired.github, active.github]) {
       for (const scope of [
         { _tag: 'Repository', repository } as const,
-        { _tag: 'Task', repository, taskId: `retained:${repository}`, itemNumber: 24 } as const,
+        {
+          _tag: 'Task',
+          repository,
+          taskId: `retained:${repository}`,
+          itemNumber: 24,
+        } as const,
       ]) {
         store.recordIncident({
           scope,
@@ -917,7 +945,12 @@ describe('stale task incidents', () => {
     expect(store.resolveStaleTaskIncidents('2026-08-18T00:00:03.000Z')).toBe(1)
     expect(store.listIncidents().map((incident) => incident.scope)).toEqual([
       { _tag: 'Repository', repository: active.github },
-      { _tag: 'Task', repository: active.github, taskId: `retained:${active.github}`, itemNumber: 24 },
+      {
+        _tag: 'Task',
+        repository: active.github,
+        taskId: `retained:${active.github}`,
+        itemNumber: 24,
+      },
     ])
     expect(store.resolveStaleTaskIncidents('2026-08-18T00:00:04.000Z')).toBe(0)
     store.close()
@@ -927,19 +960,15 @@ describe('stale task incidents', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'legacy-provider-incident-pr',
+      externalId: 'legacy-provider-incident-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     const reason = 'The opencode session failed: Unexpected server error.'
     let taskId = ''
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextAdversarialReviewTask(
-        `provider-${attempt}`,
-        `2026-08-18T00:00:0${attempt}.000Z`,
-        10_000,
-      )
+      const task = store.claimNextIssueTriageTask(`provider-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
       if (task === null) throw new Error(`Expected provider failure attempt ${attempt}.`)
       taskId = task.id
       store.failWorkerTask({
@@ -951,10 +980,15 @@ describe('stale task incidents', () => {
       })
     }
     store.recordIncident({
-      scope: { _tag: 'Task', taskId, repository: 'wolfstar-project/example', itemNumber: 24 },
+      scope: {
+        _tag: 'Task',
+        taskId,
+        repository: 'wolfstar-project/example',
+        itemNumber: 24,
+      },
       kind: 'agent_provider',
       severity: 'error',
-      operation: 'adversarial_review',
+      operation: 'issue_triage',
       message: reason,
       recovery: { _tag: 'Exhausted' },
       at: '2026-08-18T00:00:04.000Z',
@@ -969,18 +1003,14 @@ describe('stale task incidents', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'missing-incident-pr',
+      externalId: 'missing-incident-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     let taskId = ''
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextAdversarialReviewTask(
-        `worker-${attempt}`,
-        `2026-08-18T00:00:0${attempt}.000Z`,
-        10_000,
-      )
+      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
       if (task === null) throw new Error(`Expected failure attempt ${attempt}.`)
       taskId = task.id
       store.failWorkerTask({
@@ -992,7 +1022,12 @@ describe('stale task incidents', () => {
       })
     }
     store.resolveIncidents(
-      { _tag: 'Task', taskId, repository: 'wolfstar-project/example', itemNumber: 24 },
+      {
+        _tag: 'Task',
+        taskId,
+        repository: 'wolfstar-project/example',
+        itemNumber: 24,
+      },
       '2026-08-18T00:00:04.000Z',
     )
     expect(store.listIncidents()).toEqual([])
@@ -1011,18 +1046,14 @@ describe('stale task incidents', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'old-incident-pr',
+      externalId: 'old-incident-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     let taskId = ''
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextAdversarialReviewTask(
-        `worker-${attempt}`,
-        `2026-08-18T00:00:0${attempt}.000Z`,
-        10_000,
-      )
+      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
       if (task === null) throw new Error(`Expected failure attempt ${attempt}.`)
       taskId = task.id
       store.failWorkerTask({
@@ -1034,10 +1065,15 @@ describe('stale task incidents', () => {
       })
     }
     store.recordIncident({
-      scope: { _tag: 'Task', taskId, repository: 'wolfstar-project/example', itemNumber: 24 },
+      scope: {
+        _tag: 'Task',
+        taskId,
+        repository: 'wolfstar-project/example',
+        itemNumber: 24,
+      },
       kind: 'policy',
       severity: 'error',
-      operation: 'adversarial_review',
+      operation: 'issue_triage',
       message: 'An old failure.',
       recovery: { _tag: 'ActionRequired' },
       at: '2026-08-18T00:00:04.000Z',
@@ -1053,17 +1089,13 @@ describe('stale task incidents', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'changed-failure-pr',
+      externalId: 'changed-failure-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextAdversarialReviewTask(
-        `worker-a-${attempt}`,
-        `2026-08-18T00:00:0${attempt}.000Z`,
-        10_000,
-      )
+      const task = store.claimNextIssueTriageTask(`worker-a-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
       if (task === null) throw new Error(`Expected first failure attempt ${attempt}.`)
       store.failWorkerTask({
         taskId: task.id,
@@ -1075,11 +1107,7 @@ describe('stale task incidents', () => {
     }
     expect(store.retryRecoverableWorkerFailures('2026-08-18T00:00:05.000Z')).toBe(1)
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextAdversarialReviewTask(
-        `worker-b-${attempt}`,
-        `2026-08-18T01:00:0${attempt}.000Z`,
-        10_000,
-      )
+      const task = store.claimNextIssueTriageTask(`worker-b-${attempt}`, `2026-08-18T01:00:0${attempt}.000Z`, 10_000)
       if (task === null) throw new Error(`Expected second failure attempt ${attempt}.`)
       store.failWorkerTask({
         taskId: task.id,
@@ -1112,15 +1140,15 @@ describe('stale task incidents', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'superseded-pr',
+      externalId: 'superseded-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:00:0${attempt}.000Z`
-      const task = store.claimNextAdversarialReviewTask(`worker-${attempt}`, at, 10_000)
-      if (task === null) throw new Error(`Expected review attempt ${attempt}.`)
+      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      if (task === null) throw new Error(`Expected triage attempt ${attempt}.`)
       store.failWorkerTask({
         taskId: task.id,
         workerId: task.state.workerId,
@@ -1132,12 +1160,17 @@ describe('stale task incidents', () => {
     store.retryRecoverableWorkerFailures('2026-08-18T00:00:05.000Z')
     expect(store.listIncidents()).toHaveLength(1)
 
-    // A new head commit replaces the queued review.
+    // Updated issue state replaces the queued triage.
     store.recordObservation({
-      externalId: 'superseded-pr-2',
+      externalId: 'superseded-issue-2',
       observedAt: '2026-08-18T00:01:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean', headSha: 'def456' }),
+      subject: issueItem({
+        number: 24,
+        author: 'wolfstar-project',
+        title: 'Updated issue title.',
+        updatedAt: '2026-08-18T00:01:00.000Z',
+      }),
     })
 
     expect(store.listIncidents()).toEqual([])
@@ -1147,15 +1180,15 @@ describe('stale task incidents', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'stale-pr',
+      externalId: 'stale-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:00:0${attempt}.000Z`
-      const task = store.claimNextAdversarialReviewTask(`worker-${attempt}`, at, 10_000)
-      if (task === null) throw new Error(`Expected review attempt ${attempt}.`)
+      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      if (task === null) throw new Error(`Expected triage attempt ${attempt}.`)
       store.failWorkerTask({
         taskId: task.id,
         workerId: task.state.workerId,
@@ -1171,19 +1204,19 @@ describe('stale task incidents', () => {
     expect(store.listIncidents()).toHaveLength(1)
   })
 
-  it('shows an exhausted transient non-provider review as ActionRequired, not retrying', () => {
+  it('shows an exhausted transient non-provider worker task as ActionRequired, not retrying', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'exhausted-result-pr',
+      externalId: 'exhausted-result-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     for (let round = 0; round < 12; round += 1) {
       const at = new Date(Date.parse('2026-08-18T00:00:00.000Z') + round * 60 * 60_000).toISOString()
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const task = store.claimNextAdversarialReviewTask(`worker-${round}-${attempt}`, at, 10_000)
+        const task = store.claimNextIssueTriageTask(`worker-${round}-${attempt}`, at, 10_000)
         if (task === null) break
         store.failWorkerTask({
           taskId: task.id,
@@ -1207,16 +1240,16 @@ describe('stale task incidents', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'service-incident-pr',
+      externalId: 'service-incident-issue',
       observedAt: '2026-08-18T00:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     const reason = 'The opencode session failed: Unexpected server error.'
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:00:0${attempt}.000Z`
-      const task = store.claimNextAdversarialReviewTask(`provider-${attempt}`, at, 10_000)
-      if (task === null) throw new Error(`Expected review attempt ${attempt}.`)
+      const task = store.claimNextIssueTriageTask(`provider-${attempt}`, at, 10_000)
+      if (task === null) throw new Error(`Expected triage attempt ${attempt}.`)
       store.failWorkerTask({
         taskId: task.id,
         workerId: task.state.workerId,
@@ -1225,15 +1258,25 @@ describe('stale task incidents', () => {
         reason,
       })
     }
-    expect(store.listIncidents()).toMatchObject([{ scope: { _tag: 'Service' }, kind: 'agent_provider' }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        scope: { _tag: 'Service' },
+        kind: 'agent_provider',
+      },
+    ])
 
-    // A new head commit moves the failing review off the current revision, so
+    // Updated issue state moves the failing triage off the current revision, so
     // no work still depends on this shared provider Incident.
     store.recordObservation({
-      externalId: 'service-incident-pr-new-head',
+      externalId: 'service-incident-issue-updated',
       observedAt: '2026-08-18T01:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean', headSha: 'def456' }),
+      subject: issueItem({
+        number: 24,
+        author: 'wolfstar-project',
+        title: 'Updated issue title.',
+        updatedAt: '2026-08-18T01:00:00.000Z',
+      }),
     })
 
     expect(store.resolveStaleTaskIncidents('2026-08-18T01:00:01.000Z')).toBe(1)
@@ -1260,7 +1303,12 @@ describe('explicit Incident resolution', () => {
       evidence: 'Verified merged fix abc123.',
       at: '2026-10-12T01:00:00.000Z',
     }
-    expect(store.resolveIncident({ ...request, incidentId: 'a'.repeat(64) })).toEqual({
+    expect(
+      store.resolveIncident({
+        ...request,
+        incidentId: 'a'.repeat(64),
+      }),
+    ).toEqual({
       _tag: 'Err',
       error: { _tag: 'NotFound' },
     })
@@ -1268,8 +1316,14 @@ describe('explicit Incident resolution', () => {
       _tag: 'Err',
       error: { _tag: 'Changed' },
     })
-    expect(store.resolveIncident(request)).toEqual({ _tag: 'Ok', value: { _tag: 'Resolved' } })
-    expect(store.resolveIncident(request)).toEqual({ _tag: 'Ok', value: { _tag: 'AlreadyResolved' } })
+    expect(store.resolveIncident(request)).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Resolved' },
+    })
+    expect(store.resolveIncident(request)).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'AlreadyResolved' },
+    })
     expect(store.resolveIncident({ ...request, evidence: 'Different evidence.' })).toEqual({
       _tag: 'Err',
       error: { _tag: 'Changed' },
@@ -1279,7 +1333,10 @@ describe('explicit Incident resolution', () => {
       { entityId: incident.id, event: 'resolved', reason: request.evidence },
     ])
     store.recordIncident({ ...input, at: '2026-10-12T02:00:00.000Z' })
-    expect(store.resolveIncident(request)).toEqual({ _tag: 'Err', error: { _tag: 'Changed' } })
+    expect(store.resolveIncident(request)).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'Changed' },
+    })
     expect(store.listIncidents()[0]?.occurrences).toBe(2)
     store.close()
   })
@@ -1292,15 +1349,20 @@ describe('explicit Incident resolution', () => {
       externalId: 'resolution-task',
       observedAt: at,
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
-    const task = store.claimNextAdversarialReviewTask('worker', at, 10000)
-    if (task === null) throw new Error('Expected Review Task.')
+    const task = store.claimNextIssueTriageTask('worker', at, 10000)
+    if (task === null) throw new Error('Expected triage Task.')
     const incident = store.recordIncident({
-      scope: { _tag: 'Task', taskId: task.id, repository: 'wolfstar-project/example', itemNumber: 24 },
+      scope: {
+        _tag: 'Task',
+        taskId: task.id,
+        repository: 'wolfstar-project/example',
+        itemNumber: 24,
+      },
       kind: 'unknown',
       severity: 'error',
-      operation: 'adversarial_review',
+      operation: 'issue_triage',
       message: 'Retained failure',
       recovery: { _tag: 'ActionRequired' },
       at,
@@ -1313,7 +1375,10 @@ describe('explicit Incident resolution', () => {
         evidence: 'Verified fix.',
         at,
       }),
-    ).toEqual({ _tag: 'Err', error: { _tag: 'TaskActive' } })
+    ).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'TaskActive' },
+    })
     expect(store.getDashboardSnapshot(at).tasks).toEqual(before)
     expect(store.listIncidents()).toEqual([incident])
     store.close()
@@ -1329,11 +1394,11 @@ describe('resolved Incident recovery history', () => {
       externalId: 'failed-resolution',
       observedAt: at,
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: issueItem({ number: 24, author: 'wolfstar-project' }),
     })
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextAdversarialReviewTask(`worker-${attempt}`, at, 10000)
-      if (task === null) throw new Error('Expected Review Task.')
+      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10000)
+      if (task === null) throw new Error('Expected triage Task.')
       store.failWorkerTask({
         taskId: task.id,
         workerId: task.state.workerId,
@@ -1351,7 +1416,10 @@ describe('resolved Incident recovery history', () => {
       evidence: 'Verified merged fix.',
       at: '2026-10-12T01:00:00.000Z',
     }
-    expect(store.resolveIncident(request)).toEqual({ _tag: 'Ok', value: { _tag: 'Resolved' } })
+    expect(store.resolveIncident(request)).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Resolved' },
+    })
     store.resolveStaleTaskIncidents('2026-10-12T02:00:00.000Z')
     expect(store.listIncidents()).toEqual([])
     expect(store.getDashboardSnapshot(at).tasks).toEqual(before)

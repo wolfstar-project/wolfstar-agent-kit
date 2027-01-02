@@ -47,7 +47,20 @@ function approvals(value: unknown) {
     // Mutable refs cannot authorize code execution during worktree creation.
     const archive = /^https:\/\/codeload\.github\.com\/[^/]+\/[^/]+\/tar\.gz\/[a-f\d]{40}$/.test(spec)
     const git = /^git\+(https:\/\/[^#]+|file:\/\/[^#]+)#[a-f\d]{40}$/.exec(spec)
-    return archive || git ? [{ name, spec, git: git ? { repo: git[1]!, revision: spec.slice(-40) } : undefined }] : []
+    return archive || git
+      ? [
+          {
+            name,
+            spec,
+            git: git
+              ? {
+                  repo: git[1]!,
+                  revision: spec.slice(-40),
+                }
+              : undefined,
+          },
+        ]
+      : []
   })
 }
 
@@ -60,7 +73,11 @@ export async function installWorktreeDependencies(primary: string, branch: strin
     const packageManager = `pnpm@${pnpm(primary, ['--version'], true).trim()}`
     writeFileSync(
       join(preparation, 'package.json'),
-      JSON.stringify({ private: true, packageManager, scripts: { executable: 'node -p "process.env.npm_execpath"' } }),
+      JSON.stringify({
+        private: true,
+        packageManager,
+        scripts: { executable: 'node -p "process.env.npm_execpath"' },
+      }),
     )
     const executable = resolveExecutable(pnpm(preparation, ['--silent', 'run', 'executable'], true).trim())
     if (!executable) throw new Error('The trusted pnpm executable is missing.')
@@ -101,13 +118,18 @@ export async function installWorktreeDependencies(primary: string, branch: strin
       }
       // Install build tools without granting their lifecycle scripts permission.
       install(source, ['install', '--ignore-scripts', '--ignore-pnpmfile', '--reporter=append-only'])
-      for (const phase of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack'])
+      for (const phase of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack']) {
         install(source, ['--config.ignore-pnpmfile=true', 'run', '--if-present', phase])
+      }
 
       // A separate script-free install supplies pnpm's exact virtual store identity.
       writeFileSync(
         join(preparation, 'package.json'),
-        JSON.stringify({ private: true, packageManager, dependencies: { [approval.name]: approval.spec } }),
+        JSON.stringify({
+          private: true,
+          packageManager,
+          dependencies: { [approval.name]: approval.spec },
+        }),
       )
       install(preparation, [
         'install',

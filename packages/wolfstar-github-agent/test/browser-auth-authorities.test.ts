@@ -18,7 +18,11 @@ it('disables only configured public password access and preserves its final Pass
     id: 'fixture-key',
     label: 'Passkey',
     created: 1,
-    credential: { id: 'fixture-key', publicKey: new Uint8Array([1]), counter: 0 },
+    credential: {
+      id: 'fixture-key',
+      publicKey: new Uint8Array([1]),
+      counter: 0,
+    },
   })
   store.close()
   const authorities = createBrowserAuthorities({
@@ -33,7 +37,9 @@ it('disables only configured public password access and preserves its final Pass
   try {
     const publicAuth = authorities.public!
     const session = await publicAuth.handle(
-      new Request(`${publicOrigin}/api/browser-auth/session`, { headers: { host: 'agent.example.com' } }),
+      new Request(`${publicOrigin}/api/browser-auth/session`, {
+        headers: { host: 'agent.example.com' },
+      }),
     )
     expect(await session?.json()).toMatchObject({ bootstrapKind: 'passkey', passkeys: true })
     const bootstrap = (authority: typeof publicAuth) =>
@@ -52,7 +58,9 @@ it('disables only configured public password access and preserves its final Pass
       dashboardPassword: 'fixture',
       browserAuth: authorities,
       now: () => new Date(),
-      store: { getDashboardSnapshot: () => dashboardSnapshot() } as never,
+      store: {
+        getDashboardSnapshot: () => dashboardSnapshot(),
+      } as never,
     })
     const authorization = `Basic ${Buffer.from('agent:fixture').toString('base64')}`
     for (const path of ['/api/state', '/api/events']) {
@@ -130,7 +138,10 @@ it('identifies both configured private and public browser authorities as a Dashb
           headers: { host: new URL(authority.origin).host },
         }),
       )
-      expect(await response?.json()).toMatchObject({ surface: { _tag: 'Dashboard' }, authenticated: false })
+      expect(await response?.json()).toMatchObject({
+        surface: { _tag: 'Dashboard' },
+        authenticated: false,
+      })
     }
   } finally {
     authorities.close()
@@ -154,8 +165,12 @@ it('retains configured private terminals while refusing their discovery on publi
           headers: { host: new URL(authority.origin).host },
         }),
       ))!.json()
-    expect(await session(authorities.private)).toMatchObject({ surface: { _tag: 'TerminalHost' } })
-    expect(await session(authorities.public!)).toMatchObject({ surface: { _tag: 'Dashboard' } })
+    expect(await session(authorities.private)).toMatchObject({
+      surface: { _tag: 'TerminalHost' },
+    })
+    expect(await session(authorities.public!)).toMatchObject({
+      surface: { _tag: 'Dashboard' },
+    })
   } finally {
     authorities.close()
     rmSync(directory, { recursive: true })

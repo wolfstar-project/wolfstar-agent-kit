@@ -169,7 +169,11 @@ export function createTerminalServer(options: {
         new Request(`${canonical.origin}${url.pathname}`, {
           method: request.method ?? 'GET',
           headers: requestHeaders(request),
-          ...(decoded?._tag === 'Ok' ? { body: JSON.stringify(decoded.value) } : {}),
+          ...(decoded?._tag === 'Ok'
+            ? {
+                body: JSON.stringify(decoded.value),
+              }
+            : {}),
         }),
       )
       if (result) {
@@ -390,7 +394,10 @@ export function createTerminalServer(options: {
           if (parsed.value.type === 'Attach') {
             if (attached || parsed.value.generation !== intent.session.generation) {
               websocket.send(
-                JSON.stringify({ type: 'Failure', reason: attached ? 'InvalidRequest' : 'StaleGeneration' }),
+                JSON.stringify({
+                  type: 'Failure',
+                  reason: attached ? 'InvalidRequest' : 'StaleGeneration',
+                }),
               )
               return
             }

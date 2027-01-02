@@ -242,7 +242,9 @@ function isPrivateLine(line: string, privateHosts: readonly string[]): boolean {
   if (PRIVATE_PATH.test(line)) return true
   const linked = [...line.matchAll(URL_HOST)].map((match) => match[1]!)
   if (linked.some((host) => !host.includes('.') || isPrivateHost(host, privateHosts))) return true
-  if ([...line.matchAll(IPV4)].some((match) => isPrivateAddress(match[1]!))) return true
+  if ([...line.matchAll(IPV4)].some((match) => isPrivateAddress(match[1]!))) {
+    return true
+  }
   return [...line.matchAll(BARE_HOST)].some((match) => isPrivateHost(match[1]!, privateHosts))
 }
 
@@ -320,7 +322,16 @@ export function parseRunLogEntry(text: string | null): RunLogEntry | null {
       ) {
         return null
       }
-      return { _tag: 'Scanned', found, fresh, known, outsideScope, oversized: limit, fingerprints, verdict }
+      return {
+        _tag: 'Scanned',
+        found,
+        fresh,
+        known,
+        outsideScope,
+        oversized: limit,
+        fingerprints,
+        verdict,
+      }
     }
     default:
       return null

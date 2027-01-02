@@ -16,8 +16,18 @@ it('prunes expired terminal output while retaining live snapshots', async () => 
   const sessionId = 'session'
   await mkdir(join(directory, 'sessions', sessionId), { recursive: true })
   writeTerminalHistory(directory, sessionId, [
-    { id: 'expired', generation: 'generation', expiresAt: 100, lines: ['expired terminal output'] },
-    { id: 'live', generation: 'generation', expiresAt: 200, lines: ['live terminal output'] },
+    {
+      id: 'expired',
+      generation: 'generation',
+      expiresAt: 100,
+      lines: ['expired terminal output'],
+    },
+    {
+      id: 'live',
+      generation: 'generation',
+      expiresAt: 200,
+      lines: ['live terminal output'],
+    },
   ])
 
   expect(
@@ -36,7 +46,12 @@ it('prunes expired terminal output while retaining live snapshots', async () => 
     snapshots: Array<{ id: string }>
   }
   expect(persisted.snapshots).toEqual([
-    { id: 'live', generation: 'generation', expiresAt: 200, lines: ['live terminal output'] },
+    {
+      id: 'live',
+      generation: 'generation',
+      expiresAt: 200,
+      lines: ['live terminal output'],
+    },
   ])
 })
 
@@ -46,7 +61,12 @@ it('deletes an archive when every terminal snapshot expires', async () => {
   const sessionId = 'session'
   await mkdir(join(directory, 'sessions', sessionId), { recursive: true })
   writeTerminalHistory(directory, sessionId, [
-    { id: 'expired', generation: 'generation', expiresAt: 100, lines: ['expired terminal output'] },
+    {
+      id: 'expired',
+      generation: 'generation',
+      expiresAt: 100,
+      lines: ['expired terminal output'],
+    },
   ])
 
   expect(

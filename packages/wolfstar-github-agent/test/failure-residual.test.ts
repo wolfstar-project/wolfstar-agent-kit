@@ -23,7 +23,14 @@ function infraAnswer(confidence: number): ClassificationSource {
         _tag: 'Ok' as const,
         value: {
           model: 'jev-1.13.0',
-          answers: { cause: { type: 'choice', choice: 'Infrastructure', confidence, probabilities: {} } },
+          answers: {
+            cause: {
+              type: 'choice',
+              choice: 'Infrastructure',
+              confidence,
+              probabilities: {},
+            },
+          },
           usage: { input_tokens: 10, output_tokens: 0 },
         } as SystemOneResult<Q>,
       }),
@@ -37,7 +44,14 @@ function repairableAnswer(): ClassificationSource {
         _tag: 'Ok' as const,
         value: {
           model: 'jev-1.13.0',
-          answers: { cause: { type: 'choice', choice: 'Repairable', confidence: 0.9, probabilities: {} } },
+          answers: {
+            cause: {
+              type: 'choice',
+              choice: 'Repairable',
+              confidence: 0.9,
+              probabilities: {},
+            },
+          },
           usage: { input_tokens: 10, output_tokens: 0 },
         } as SystemOneResult<Q>,
       }),
@@ -46,7 +60,11 @@ function repairableAnswer(): ClassificationSource {
 
 function classificationFailure(): ClassificationSource {
   return {
-    classify: () => Promise.resolve({ _tag: 'Err' as const, error: { _tag: 'Unavailable' as const, message: 'down' } }),
+    classify: () =>
+      Promise.resolve({
+        _tag: 'Err' as const,
+        error: { _tag: 'Unavailable' as const, message: 'down' },
+      }),
   }
 }
 
@@ -56,11 +74,17 @@ describe('check failure residual classification', () => {
     const classification: ClassificationSource = {
       classify: () => {
         asked = true
-        return Promise.resolve({ _tag: 'Err' as const, error: { _tag: 'Unavailable' as const, message: 'unused' } })
+        return Promise.resolve({
+          _tag: 'Err' as const,
+          error: { _tag: 'Unavailable' as const, message: 'unused' },
+        })
       },
     }
     const classified = await classifyCheckFailureWithResidual({
-      signal: { ...signal, logTail: ['##[error]The runner has received a shutdown signal'] },
+      signal: {
+        ...signal,
+        logTail: ['##[error]The runner has received a shutdown signal'],
+      },
       classification,
     })
     expect(classified._tag).toBe('Infrastructure')
@@ -69,19 +93,31 @@ describe('check failure residual classification', () => {
 
   it('moves an unnamed check to infrastructure only on a confident answer', async () => {
     await expect(
-      classifyCheckFailureWithResidual({ signal, classification: infraAnswer(CHECK_INFRASTRUCTURE_CONFIDENCE_FLOOR) }),
+      classifyCheckFailureWithResidual({
+        signal,
+        classification: infraAnswer(CHECK_INFRASTRUCTURE_CONFIDENCE_FLOOR),
+      }),
     ).resolves.toMatchObject({ _tag: 'Infrastructure' })
-    await expect(classifyCheckFailureWithResidual({ signal, classification: infraAnswer(0.7) })).resolves.toEqual({
-      _tag: 'Repairable',
-    })
+    await expect(
+      classifyCheckFailureWithResidual({
+        signal,
+        classification: infraAnswer(0.7),
+      }),
+    ).resolves.toEqual({ _tag: 'Repairable' })
   })
 
   it('keeps the repair when the service says repairable or fails', async () => {
-    await expect(classifyCheckFailureWithResidual({ signal, classification: repairableAnswer() })).resolves.toEqual({
-      _tag: 'Repairable',
-    })
     await expect(
-      classifyCheckFailureWithResidual({ signal, classification: classificationFailure() }),
+      classifyCheckFailureWithResidual({
+        signal,
+        classification: repairableAnswer(),
+      }),
+    ).resolves.toEqual({ _tag: 'Repairable' })
+    await expect(
+      classifyCheckFailureWithResidual({
+        signal,
+        classification: classificationFailure(),
+      }),
     ).resolves.toEqual({ _tag: 'Repairable' })
     await expect(classifyCheckFailureWithResidual({ signal, classification: null })).resolves.toEqual({
       _tag: 'Repairable',
@@ -93,11 +129,17 @@ describe('check failure residual classification', () => {
     const classification: ClassificationSource = {
       classify: () => {
         asked = true
-        return Promise.resolve({ _tag: 'Err' as const, error: { _tag: 'Aborted' as const } })
+        return Promise.resolve({
+          _tag: 'Err' as const,
+          error: { _tag: 'Aborted' as const },
+        })
       },
     }
     await expect(
-      classifyCheckFailureWithResidual({ signal: { ...signal, logTail: [] }, classification }),
+      classifyCheckFailureWithResidual({
+        signal: { ...signal, logTail: [] },
+        classification,
+      }),
     ).resolves.toMatchObject({ _tag: 'Indeterminate' })
     expect(asked).toBe(false)
   })
@@ -130,7 +172,14 @@ describe('check failure residual classification', () => {
           _tag: 'Ok' as const,
           value: {
             model: 'jev-1.13.0',
-            answers: { cause: { type: 'choice', choice: 'Infrastructure', confidence: 5, probabilities: {} } },
+            answers: {
+              cause: {
+                type: 'choice',
+                choice: 'Infrastructure',
+                confidence: 5,
+                probabilities: {},
+              },
+            },
             usage: { input_tokens: 0, output_tokens: 0 },
           } as unknown as SystemOneResult<Q>,
         }),

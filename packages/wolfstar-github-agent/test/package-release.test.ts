@@ -49,7 +49,16 @@ describe('package releases', () => {
       .concat(after.split('\n').map((line) => `+${line}`))
       .join('\n')
     expect(
-      planPackageRelease({ ...input, files: [{ filename: 'src/index.ts', patch, source: { before, after } }] }),
+      planPackageRelease({
+        ...input,
+        files: [
+          {
+            filename: 'src/index.ts',
+            patch,
+            source: { before, after },
+          },
+        ],
+      }),
     ).toMatchObject({ _tag: 'Unavailable', reason: 'A public API changed. Check compatibility before releasing.' })
   })
   it('offers a patch when a function adds an optional trailing parameter', () => {
@@ -61,7 +70,13 @@ describe('package releases', () => {
     expect(
       planPackageRelease({
         ...input,
-        files: [{ filename: 'src/runtime/server/utils/negotiation-response.ts', patch, source: { before, after } }],
+        files: [
+          {
+            filename: 'src/runtime/server/utils/negotiation-response.ts',
+            patch,
+            source: { before, after },
+          },
+        ],
       }),
     ).toMatchObject({ _tag: 'Available', bump: 'patch', version: '1.2.4' })
   })
@@ -118,30 +133,55 @@ describe('package releases', () => {
   it('offers patch for compatible fixes and minor for features', () => {
     expect(planPackageRelease(input)).toMatchObject({ _tag: 'Available', bump: 'patch', version: '1.2.4' })
     expect(
-      planPackageRelease({ ...input, title: 'feat(parser): add streaming', commits: ['feat(parser): add streaming'] }),
+      planPackageRelease({
+        ...input,
+        title: 'feat(parser): add streaming',
+        commits: ['feat(parser): add streaming'],
+      }),
     ).toMatchObject({ _tag: 'Available', bump: 'minor', version: '1.3.0' })
   })
   it.each([
     { title: 'docs: explain setup' },
     { title: 'chore: refresh tooling' },
-    { commits: ['fix: handle input', 'feat: add streaming'] },
-    { commits: ['unclassified change'] },
-    { files: [{ filename: 'src/index.ts', patch: '-export function oldApi() {}' }] },
+    {
+      commits: ['fix: handle input', 'feat: add streaming'],
+    },
+    {
+      commits: ['unclassified change'],
+    },
+    {
+      files: [{ filename: 'src/index.ts', patch: '-export function oldApi() {}' }],
+    },
     { merged: false },
     { sourceIncluded: false },
     { complete: false },
     { previousVersion: '1.2.3-beta.1' },
     { currentVersion: '2.0.0' },
   ])('hides an unsafe or irrelevant action: %j', (change) => {
-    expect(planPackageRelease({ ...input, ...change })._tag).toBe('Unavailable')
+    expect(
+      planPackageRelease({
+        ...input,
+        ...change,
+      })._tag,
+    ).toBe('Unavailable')
   })
   it.each([
     { title: 'feat!: remove option' },
     { body: 'BREAKING CHANGE: remove option' },
-    { commits: ['feat!: require Nuxt 4.6', 'fix: handle input'] },
-    { previousVersion: '0.2.0', commits: ['feat!: remove option'] },
+    {
+      commits: ['feat!: require Nuxt 4.6', 'fix: handle input'],
+    },
+    {
+      previousVersion: '0.2.0',
+      commits: ['feat!: remove option'],
+    },
   ])('explains that annotated breaking changes need a manual major release: %j', (change) => {
-    expect(planPackageRelease({ ...input, ...change })).toMatchObject({
+    expect(
+      planPackageRelease({
+        ...input,
+        ...change,
+      }),
+    ).toMatchObject({
       _tag: 'ManualMajor',
       reason:
         'This release includes breaking changes. Run a manual major release. Automatic releases support patch and minor only.',
@@ -164,8 +204,14 @@ describe('package releases', () => {
       repository: { full_name: 'wolfstar-project/example' },
       issue: { number: 12, pull_request: {} },
       sender: { login: 'wolfstar-project' },
-      comment: { id: 99, user: { login: 'wolfstar-github-agent[bot]' }, body: before.replace('- [ ]', '- [x]') },
-      changes: { body: { from: before } },
+      comment: {
+        id: 99,
+        user: { login: 'wolfstar-github-agent[bot]' },
+        body: before.replace('- [ ]', '- [x]'),
+      },
+      changes: {
+        body: { from: before },
+      },
     }
     expect(releaseRequest('issue_comment', payload)).toMatchObject({
       commentId: 99,
@@ -188,15 +234,25 @@ it.each(['do release', 'do release patch', 'do release minor'])('parses a new te
     repository: { full_name: 'wolfstar-project/example' },
     issue: { number: 24, pull_request: {} },
     sender: { login: 'wolfstar-project' },
-    comment: { id: 100, user: { login: 'wolfstar-project' }, body },
+    comment: {
+      id: 100,
+      user: { login: 'wolfstar-project' },
+      body,
+    },
   }
   expect(packageReleaseCommand('issue_comment', payload)?.bump).toBe(body.split(' ')[2] ?? 'auto')
   expect(packageReleaseCommand('issue_comment', { ...payload, action: 'edited' })).toBeNull()
   expect(
-    packageReleaseCommand('issue_comment', { ...payload, comment: { ...payload.comment, body: 'do release major' } }),
+    packageReleaseCommand('issue_comment', {
+      ...payload,
+      comment: { ...payload.comment, body: 'do release major' },
+    }),
   ).toBeNull()
   expect(
-    packageReleaseCommand('issue_comment', { ...payload, comment: { ...payload.comment, body: '> do release' } }),
+    packageReleaseCommand('issue_comment', {
+      ...payload,
+      comment: { ...payload.comment, body: '> do release' },
+    }),
   ).toBeNull()
 })
 
@@ -207,8 +263,14 @@ it.each(['x', 'X'])('accepts clearing a pre-merge selection marked %s', (mark) =
     repository: { full_name: 'wolfstar-project/example' },
     issue: { number: 12, pull_request: {} },
     sender: { login: 'wolfstar-project' },
-    comment: { id: 99, user: { login: 'wolfstar-github-agent[bot]' }, body: before.replace(`[${mark}]`, '[ ]') },
-    changes: { body: { from: before } },
+    comment: {
+      id: 99,
+      user: { login: 'wolfstar-github-agent[bot]' },
+      body: before.replace(`[${mark}]`, '[ ]'),
+    },
+    changes: {
+      body: { from: before },
+    },
   }
   expect(releaseRequest('issue_comment', payload)).toMatchObject({ selected: false, before })
   expect(
@@ -227,8 +289,14 @@ describe('release note approval', () => {
     repository: { full_name: 'wolfstar-project/example' },
     issue: { number: 24, pull_request: {} },
     sender: { login: sender },
-    comment: { id: 99, user: { login: 'wolfstar-github-agent[bot]' }, body: to },
-    changes: { body: { from } },
+    comment: {
+      id: 99,
+      user: { login: 'wolfstar-github-agent[bot]' },
+      body: to,
+    },
+    changes: {
+      body: { from },
+    },
   })
   const ticked = before.replace(/^- \[ \] Add this draft/m, '- [x] Add this draft')
 

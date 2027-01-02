@@ -1,17 +1,14 @@
 import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
-import type { AutoMergePolicy } from './auto-merge.ts'
 import type { PullRequestPurpose } from './baseline-repair-state.ts'
 import type { DesktopBroker } from './desktop-broker.ts'
-import type { FindingScope } from './finding-scope.ts'
 import type { GitHubRateLimitHold } from './github-rate-limit.ts'
 import type { AgentSlotLimits, HostCapacity } from './host-capacity.ts'
 import type { ReservationObservation } from './merge-reservation-observation.ts'
-import type { MergeRisk, MergeRiskPolicy } from './merge-risk.ts'
 import type { PackageReleaseConfig, PackageReleaseDefaults } from './package-release.ts'
 import type { PaybackPricing } from './payback.ts'
-import type { RepairRecoveryCandidate } from './repair-recovery.ts'
-import type { PriorAutomatedReview } from './review-comment.ts'
+import type { PulldBridgeStatus } from './pulld-bridge-status.ts'
 import type { RoutineName } from './routines/index.ts'
+import type { AutoMergePolicy, CustomPresetConfig, MergeRiskPolicy, ReviewPolicy } from './scoring-policy.ts'
 import type { CompletionTask } from './take-ownership-store.ts'
 import type { TrustedContributor } from './trusted-contributors.ts'
 
@@ -99,6 +96,8 @@ export interface RepositoryMapping {
   takeOwnership: TakeOwnershipConfig
   /** Which pull requests Auto merge may take here. Labelled unless the configuration widens it. */
   autoMerge: RepositoryAutoMergeScope
+  /** Resolved review preset and risk policy for this repository. Defaults to `balanced`. */
+  reviewPolicy: ReviewPolicy
 }
 
 export interface ExternalRepositoryWatch {
@@ -247,6 +246,10 @@ export interface AgentConfig {
   issueCutoff: string
   externalRepositories: ExternalRepositoryWatch[]
   releaseDefaults?: PackageReleaseDefaults
+  /** Optional named custom presets declared at the top level of config.yml. */
+  presets?: Record<string, CustomPresetConfig>
+  /** Optional service-wide ReviewPolicy inherited by repositories without their own preset or triangle. */
+  reviewPolicy?: ReviewPolicy
   repositories: RepositoryMapping[]
 }
 
@@ -330,7 +333,6 @@ export interface GitHubPullRequestItem extends GitHubItemBase {
    * observed before the controller recorded it.
    */
   controllerOwned?: boolean
-  priorAutomatedReview: PriorAutomatedReview
 }
 
 export type GitHubItem = GitHubIssueItem | GitHubPullRequestItem
@@ -446,12 +448,6 @@ export type ReviewFinding =
         identity: string
         location: { path: string; line: number | null }
         proof: string
-        /**
-         * Whether this pull request added the finding's line, computed by the
-         * controller from the reviewed diff. Absent means unknown, which
-         * covers every run recorded before it existed.
-         */
-        scope?: FindingScope
       }
     }
   | {
@@ -504,11 +500,13 @@ export type AgentFeedback =
   | { _tag: 'Useful'; reason: string | null; updatedAt: string }
   | { _tag: 'Noisy'; reason: string; updatedAt: string }
   | { _tag: 'Wrong'; reason: string; updatedAt: string }
+  | { _tag: 'WrongDirection'; reason: string; updatedAt: string }
 
 export type AgentFeedbackInput =
   | { _tag: 'Useful'; reason: string | null }
   | { _tag: 'Noisy'; reason: string }
   | { _tag: 'Wrong'; reason: string }
+  | { _tag: 'WrongDirection'; reason: string }
 
 /** One Agent feedback signal with the Review evidence needed to improve a skill. */
 export interface AgentFeedbackSignal {
@@ -555,14 +553,6 @@ export interface ReviewRun {
   publications: ReviewPublication[]
   /**
    * What this Review concluded about merging without a person.
-   *
-   * It sits on the Review run rather than on the Review outcome, because an
-   * outcome is derived from the Review gates without judgement and Merge risk
-   * is not a gate. Absent or null covers every run recorded before this
-   * existed, and every repository that never asked for it. A reader must treat
-   * both as no verdict, never as a Contained one.
-   */
-  mergeRisk?: MergeRiskRecord | null
   /**
    * The Reasoning effort this Review answered at.
    *
@@ -580,18 +570,6 @@ export interface ReviewRun {
   checked?: string | null
   /** The largest part this Review did not exercise. Null when it skipped nothing. */
   notChecked?: string | null
-}
-
-/**
- * The two independent answers and what they combined to.
- *
- * All three are kept, because a wrong verdict has to be attributable. A drifting
- * Agent claim and a mis-set repository policy need different fixes.
- */
-export interface MergeRiskRecord {
-  floor: MergeRisk
-  claim: MergeRisk
-  combined: MergeRisk
 }
 
 /** One explicit answer for every successfully completed Review Task. */
@@ -617,10 +595,8 @@ export type ReviewDesiredOutcome = 'READY' | 'PENDING' | 'BLOCKED' | 'WAITING' |
 
 export interface RecordReviewRunInput extends Omit<
   ReviewRun,
-  'baseRef' | 'feedback' | 'gatePublication' | 'mergeRisk' | 'outcome' | 'publications' | 'usage'
+  'baseRef' | 'feedback' | 'gatePublication' | 'outcome' | 'publications' | 'usage'
 > {
-  /** Absent for a repository that never asked for Merge risk. */
-  mergeRisk?: MergeRiskRecord | null
   confidence?: number
   /** Trusted repository policy used by this Review. */
   policyDigest?: string
@@ -1919,6 +1895,8 @@ export interface DashboardSnapshot {
   maxOpenPullRequests: number
   /** Classification service facts, present when the configuration enables it. */
   classification?: { model: string; gatewayId: string }
+  /** Live Pulld Bridge Relay health, present when a relay URL is configured on this host. */
+  pulldBridge?: PulldBridgeStatus
   /** Pull request triage decisions over the last 24 hours. */
   triageDecisions: { reviewRequired: number; reviewSkipped: number; couldNotDecide: number }
   /** Pull requests the Agent decided needed no Review, newest first. */
@@ -1939,8 +1917,6 @@ export interface DashboardSnapshot {
   providerCircuits: ProviderCircuit[]
   agents: DashboardAgent[]
   incidents: Incident[]
-  /** Failed retained Repairs available for inspection. Apply rechecks current authority. */
-  repairRecoveryCandidates: RepairRecoveryCandidate[]
   queue: QueueEntry[]
   repositories: RepositoryStatus[]
   items: ItemSummary[]

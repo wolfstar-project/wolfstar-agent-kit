@@ -41,8 +41,14 @@ async function fixture() {
     targets: [
       {
         ...request.targets[0],
-        before: { url, dataResources: [{ url: resource }] },
-        after: { url, dataResources: [{ url: resource }] },
+        before: {
+          url,
+          dataResources: [{ url: resource }],
+        },
+        after: {
+          url,
+          dataResources: [{ url: resource }],
+        },
       },
     ],
   }
@@ -78,7 +84,9 @@ async function fixture() {
           'first-contentful-paint': { numericValue: (side === 'before' ? 3000 : 2000) + jitter },
           'total-blocking-time': { numericValue: 100 },
           'cumulative-layout-shift': { numericValue: 0.05 },
-          'total-byte-weight': { numericValue: side === 'before' ? 900_000 : 800_000 },
+          'total-byte-weight': {
+            numericValue: side === 'before' ? 900_000 : 800_000,
+          },
           'network-requests': {
             details: {
               items: [
@@ -113,7 +121,13 @@ async function fixture() {
     update(report)
     await writeFile(join(directory, 'target-0', side, `sample-${sample}.json`), JSON.stringify(report), { mode: 0o600 })
   }
-  return { directory, request, manifest, reports, change }
+  return {
+    directory,
+    request,
+    manifest,
+    reports,
+    change,
+  }
 }
 
 it('accepts six comparable cold reports with a measured target benefit and records changing HTML', async () => {
@@ -240,7 +254,12 @@ it('parses returned evidence at a boundary and rejects malformed accepted claims
   const result = await readVitalsComparison(request, directory)
   expect(parseVitalsComparisonResult(JSON.parse(JSON.stringify(result)))).toEqual(result)
   expect(() =>
-    parseVitalsComparisonResult({ _tag: 'Accepted', requestId: request.id, reason: 'Trust me.', comparisons: [] }),
+    parseVitalsComparisonResult({
+      _tag: 'Accepted',
+      requestId: request.id,
+      reason: 'Trust me.',
+      comparisons: [],
+    }),
   ).toThrow()
   expect(() => vitalsEvidenceDirectory({ ...request, taskId: '../other' }, '/home/agent')).toThrow()
 })
@@ -288,7 +307,9 @@ it('does not create evidence through a symlinked preparation parent', async () =
   const outcome = await execute(
     process.execPath,
     ['--experimental-strip-types', source, 'prepare', JSON.stringify(request)],
-    { env: { ...process.env, HOME: directory } },
+    {
+      env: { ...process.env, HOME: directory },
+    },
   )
     .then(() => ({ _tag: 'Created' as const }))
     .catch((error: { code: number }) => ({ _tag: 'Rejected' as const, code: error.code }))
@@ -300,9 +321,13 @@ it('creates one fresh fixed evidence directory and refuses to reuse it', async (
   const { directory, request } = await fixture()
   const source = fileURLToPath(new URL('../src/vitals-comparison.ts', import.meta.url))
   const args = ['--experimental-strip-types', source, 'prepare', JSON.stringify(request)]
-  const options = { env: { ...process.env, HOME: directory } }
+  const options = {
+    env: { ...process.env, HOME: directory },
+  }
   const outcome = await execute(process.execPath, args, options)
-  expect(JSON.parse(outcome.stdout)).toEqual({ directory: vitalsEvidenceDirectory(request, directory) })
+  expect(JSON.parse(outcome.stdout)).toEqual({
+    directory: vitalsEvidenceDirectory(request, directory),
+  })
   await expect(execute(process.execPath, args, options)).rejects.toMatchObject({ code: 1 })
 })
 
@@ -312,7 +337,10 @@ it.each([
   ['cls', 'cumulative-layout-shift', 0.4, 0.1],
 ] as const)('applies the %s metric threshold without changing the target', async (metric, audit, before, after) => {
   const { directory, request, manifest, change } = await fixture()
-  const current = { ...request, targets: [{ ...request.targets[0]!, metric }] }
+  const current = {
+    ...request,
+    targets: [{ ...request.targets[0]!, metric }],
+  }
   manifest.targets[0]!.metric = metric
   await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 })
   for (const sample of [1, 2, 3]) {

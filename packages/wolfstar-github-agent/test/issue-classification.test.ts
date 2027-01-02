@@ -41,9 +41,26 @@ function answered<Q extends Questions>(answers: RouteAnswers) {
     value: {
       model: 'jev-1.13.0',
       answers: {
-        route: { type: 'choice', choice: answers.route, confidence: answers.routeConfidence, probabilities: {} },
-        difficulty: { type: 'score', score: answers.difficulty ?? 1, confidence: 0.9, legend: {}, probabilities: {} },
-        impact: { type: 'score', score: answers.impact ?? 2, confidence: 0.9, legend: {}, probabilities: {} },
+        route: {
+          type: 'choice',
+          choice: answers.route,
+          confidence: answers.routeConfidence,
+          probabilities: {},
+        },
+        difficulty: {
+          type: 'score',
+          score: answers.difficulty ?? 1,
+          confidence: 0.9,
+          legend: {},
+          probabilities: {},
+        },
+        impact: {
+          type: 'score',
+          score: answers.impact ?? 2,
+          confidence: 0.9,
+          legend: {},
+          probabilities: {},
+        },
         hasReproduction: { type: 'noul', noul: answers.hasReproduction ?? 0.8 },
         needsCodebaseReview: { type: 'noul', noul: answers.needsCodebaseReview ?? 0.1 },
       },
@@ -100,27 +117,44 @@ function controller(input: {
 
 describe('issue triage classification', () => {
   it('keeps the Agent turn when no band is configured', async () => {
-    const harness = controller({ answers: { route: 'NEEDS_INFO', routeConfidence: 0.99 }, band: null })
+    const harness = controller({
+      answers: { route: 'NEEDS_INFO', routeConfidence: 0.99 },
+      band: null,
+    })
     await expect(harness.decision()).resolves.toMatchObject({ _tag: 'AgentTriage' })
   })
 
   it('routes a confident needs-info report without the Agent', async () => {
-    const harness = controller({ answers: { route: 'NEEDS_INFO', routeConfidence: 0.95 }, band: 0.9 })
+    const harness = controller({
+      answers: { route: 'NEEDS_INFO', routeConfidence: 0.95 },
+      band: 0.9,
+    })
     const decision = await harness.decision()
     expect(decision).toMatchObject({
       _tag: 'Routed',
       confidence: 0.95,
-      result: { _tag: 'NEEDS_INFO', difficulty: 2, impact: 3, hasReproduction: true },
+      result: {
+        _tag: 'NEEDS_INFO',
+        difficulty: 2,
+        impact: 3,
+        hasReproduction: true,
+      },
     })
     if (decision._tag === 'Routed') expect(decision.title).toBe('Button does nothing')
   })
 
   it('keeps the Agent turn below the band, for ready work, and when the codebase must be read', async () => {
     await expect(
-      controller({ answers: { route: 'NEEDS_INFO', routeConfidence: 0.7 }, band: 0.9 }).decision(),
+      controller({
+        answers: { route: 'NEEDS_INFO', routeConfidence: 0.7 },
+        band: 0.9,
+      }).decision(),
     ).resolves.toMatchObject({ _tag: 'AgentTriage' })
     await expect(
-      controller({ answers: { route: 'AGENT_TRIAGE', routeConfidence: 0.99 }, band: 0.9 }).decision(),
+      controller({
+        answers: { route: 'AGENT_TRIAGE', routeConfidence: 0.99 },
+        band: 0.9,
+      }).decision(),
     ).resolves.toMatchObject({ _tag: 'AgentTriage' })
     await expect(
       controller({
@@ -133,7 +167,11 @@ describe('issue triage classification', () => {
   it('asks no classification while both the triage band and the Discussion route are off', async () => {
     const calls = { count: 0 }
     await expect(
-      controller({ answers: { route: 'DISCUSSION', routeConfidence: 0.99 }, band: null, calls }).decision(),
+      controller({
+        answers: { route: 'DISCUSSION', routeConfidence: 0.99 },
+        band: null,
+        calls,
+      }).decision(),
     ).resolves.toMatchObject({ _tag: 'AgentTriage' })
     expect(calls.count).toBe(0)
   })
@@ -173,7 +211,10 @@ describe('issue triage classification', () => {
         discussion: { _tag: mode, band: 0.9 },
         comments,
       }).decision()
-      expect(decision).toMatchObject({ _tag: 'AgentTriage', reading: { route: 'NEEDS_INFO', skipsTriage: false } })
+      expect(decision).toMatchObject({
+        _tag: 'AgentTriage',
+        reading: { route: 'NEEDS_INFO', skipsTriage: false },
+      })
       expect(comments).toEqual([])
     }
   })
@@ -235,7 +276,13 @@ describe('issue triage classification', () => {
       github: {
         getIssueTriageSnapshot: () =>
           Promise.resolve(
-            ok({ body: '', comments: [], state: 'open' as const, title: 't', updatedAt: '2026-09-18T00:00:00.000Z' }),
+            ok({
+              body: '',
+              comments: [],
+              state: 'open' as const,
+              title: 't',
+              updatedAt: '2026-09-18T00:00:00.000Z',
+            }),
           ),
         stampAgentLabel: (_repository, _number, state) => {
           labels.push(state)
@@ -266,7 +313,13 @@ describe('issue triage classification', () => {
       github: {
         getIssueTriageSnapshot: () =>
           Promise.resolve(
-            ok({ body: '', comments: [], state: 'open' as const, title: 't', updatedAt: '2026-09-18T00:00:00.000Z' }),
+            ok({
+              body: '',
+              comments: [],
+              state: 'open' as const,
+              title: 't',
+              updatedAt: '2026-09-18T00:00:00.000Z',
+            }),
           ),
         stampAgentLabel: (_repository, _number, state) => {
           labels.push(state)
@@ -305,14 +358,22 @@ describe('issue triage classification in the journal', () => {
         confidence: 0.95,
         title: 'Button does nothing',
         body: 'Steps: open the app.',
-        result: routedResult({ route: 'NEEDS_INFO', difficulty: 2, impact: 3, hasReproduction: true }),
+        result: routedResult({
+          route: 'NEEDS_INFO',
+          difficulty: 2,
+          impact: 3,
+          hasReproduction: true,
+        }),
       },
     })
     if (inserted._tag !== 'Inserted') throw new Error('Expected one inserted Revision.')
 
     expect(store.claimNextIssueTriageTask('triager-1', '2026-09-18T00:02:00.000Z', 60_000)).toBeNull()
     const run = store.getLatestIssueTriageRun(issue.repository, issue.number, inserted.revisionId)
-    expect(run).toMatchObject({ result: { _tag: 'NEEDS_INFO', difficulty: 2 }, confidence: 0.95 })
+    expect(run).toMatchObject({
+      result: { _tag: 'NEEDS_INFO', difficulty: 2 },
+      confidence: 0.95,
+    })
   })
 
   it('records a live Discussion decision and never queues the triage Task', () => {
@@ -346,7 +407,12 @@ describe('issue triage classification in the journal', () => {
       confidence: 0.94,
     })
     expect(store.listWorkflowEvents({ stream: 'issue_triage_status' })).toMatchObject([
-      { event: 'discussion_live', itemNumber: issue.number, revisionId: inserted.revisionId, to: 'DISCUSSION' },
+      {
+        event: 'discussion_live',
+        itemNumber: issue.number,
+        revisionId: inserted.revisionId,
+        to: 'DISCUSSION',
+      },
     ])
   })
 
@@ -386,7 +452,12 @@ describe('issue triage classification in the journal', () => {
     expect(store.claimNextIssueTriageTask('triager-1', '2026-09-18T00:03:00.000Z', 60_000)).not.toBeNull()
     const events = store.listWorkflowEvents({ stream: 'issue_triage_status' })
     expect(events).toMatchObject([
-      { event: 'discussion_shadow', repository: issue.repository, itemNumber: issue.number, to: 'DISCUSSION' },
+      {
+        event: 'discussion_shadow',
+        repository: issue.repository,
+        itemNumber: issue.number,
+        to: 'DISCUSSION',
+      },
     ])
     expect(JSON.parse(events[0]?.reason ?? 'null')).toEqual({
       confidence: 0.93,
@@ -400,7 +471,12 @@ describe('issue triage classification in the journal', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping({ issueWork: true })], '2026-09-18T00:00:00.000Z')
     const issue = issueItem()
-    const settled = routedResult({ route: 'NEEDS_INFO', difficulty: 2, impact: 3, hasReproduction: true })
+    const settled = routedResult({
+      route: 'NEEDS_INFO',
+      difficulty: 2,
+      impact: 3,
+      hasReproduction: true,
+    })
     const inserted = store.recordObservation({
       externalId: 'issue-routed-rebuild',
       observedAt: '2026-09-18T00:01:00.000Z',
@@ -457,7 +533,12 @@ describe('issue triage classification in the journal', () => {
     if (first._tag !== 'Inserted') throw new Error('Expected one inserted Revision.')
     expect(store.claimNextIssueTriageTask('triager-1', '2026-09-18T00:01:30.000Z', 60_000)).not.toBeNull()
 
-    const settled = routedResult({ route: 'NEEDS_INFO', difficulty: 2, impact: 3, hasReproduction: true })
+    const settled = routedResult({
+      route: 'NEEDS_INFO',
+      difficulty: 2,
+      impact: 3,
+      hasReproduction: true,
+    })
     const second = store.recordObservation({
       externalId: 'issue-routed-later',
       observedAt: '2026-09-18T00:02:00.000Z',

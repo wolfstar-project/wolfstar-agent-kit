@@ -51,7 +51,10 @@ function scanning(answer: unknown, capture?: { prompts: string[]; requests?: Age
           if (object.items !== undefined) pending.push(object.items)
         }
         yield { _tag: 'SessionStarted', sessionId: 'session-1' }
-        yield { _tag: 'Message', text: JSON.stringify(answer) }
+        yield {
+          _tag: 'Message',
+          text: JSON.stringify(answer),
+        }
         yield { _tag: 'TurnCompleted' }
       })()
     },
@@ -67,7 +70,9 @@ function workerFor(
   runtime?: AgentRuntimeSource,
 ) {
   return createRoutineScanWorker({
-    github: { getIssue: async (_repository, number) => ok(issueItem({ number })) },
+    github: {
+      getIssue: async (_repository, number) => ok(issueItem({ number })),
+    },
     serviceEvidence: store,
     writeCheckinEvidence: async (input) => {
       writtenEvidence?.push(input)
@@ -75,7 +80,11 @@ function workerFor(
     githubEvidence: {
       collect: async () => ({
         observedAt: now().toISOString(),
-        issues: { _tag: 'Available', entries: [{ number: 7, title: 'Private controller issue' }], truncated: false },
+        issues: {
+          _tag: 'Available',
+          entries: [{ number: 7, title: 'Private controller issue' }],
+          truncated: false,
+        },
         pullRequests: { _tag: 'Available', entries: [], truncated: false },
         workflowRuns: { _tag: 'Unavailable', reason: 'Controller cannot read Actions' },
         deployments: { _tag: 'Available', entries: [], truncated: false },
@@ -85,14 +94,22 @@ function workerFor(
       }),
     },
     ...(activityLog === undefined ? {} : { activityLog }),
-    logger: { error: () => undefined, info: () => undefined },
+    logger: {
+      error: () => undefined,
+      info: () => undefined,
+    },
     ...(maximumChangedFiles === undefined ? {} : { maximumChangedFiles }),
     now,
     runtime: runtime ?? (() => ({ profile: CODEX_AGENT_PROFILE, provider })),
     store,
     workspaces: {
       prepareRoutine: async () =>
-        ok({ path: '/tmp/routine', baseSha: 'abc123', headSha: 'abc123', defaultBranchSha: 'abc123' }),
+        ok({
+          path: '/tmp/routine',
+          baseSha: 'abc123',
+          headSha: 'abc123',
+          defaultBranchSha: 'abc123',
+        }),
     },
   })
 }
@@ -102,7 +119,15 @@ function seed(store: ReturnType<typeof openJournalStore>, name: ClaimedRoutineRu
   store.syncRoutines({
     repository: 'wolfstar-project/example',
     specSha: 'abc123',
-    entries: [{ name, crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+    entries: [
+      {
+        name,
+        crons: ['0 7 * * *'],
+        timeZone: 'UTC',
+        mode: 'propose',
+        enabled: true,
+      },
+    ],
     at: '2026-08-27T00:00:00.000Z',
   })
   store.openRoutineRun({
@@ -144,14 +169,24 @@ describe('building the scan prompt', () => {
         }
         const provider = scanning(answers[name], capture)
         const worker = createRoutineScanWorker({
-          github: { getIssue: async (_repository, number) => ok(issueItem({ number })) },
+          github: {
+            getIssue: async (_repository, number) => ok(issueItem({ number })),
+          },
           now,
           store,
-          logger: { error: () => undefined, info: () => undefined },
+          logger: {
+            error: () => undefined,
+            info: () => undefined,
+          },
           runtime: () => ({ profile: CODEX_AGENT_PROFILE, provider }),
           workspaces: {
             prepareRoutine: async () =>
-              ok({ path: '/tmp/routine', baseSha: 'abc123', headSha: 'abc123', defaultBranchSha: 'abc123' }),
+              ok({
+                path: '/tmp/routine',
+                baseSha: 'abc123',
+                headSha: 'abc123',
+                defaultBranchSha: 'abc123',
+              }),
           },
           writeCheckinEvidence: async () => undefined,
           githubEvidence: {
@@ -264,7 +299,13 @@ describe('building the scan prompt', () => {
       const capture = { prompts: [] as string[] }
       const result = await workerFor(
         store,
-        scanning({ report: 'One repeat, one new.', candidates: [candidate, fresh] }, capture),
+        scanning(
+          {
+            report: 'One repeat, one new.',
+            candidates: [candidate, fresh],
+          },
+          capture,
+        ),
       ).run(task, new AbortController().signal)
 
       expect(result._tag).toBe('Ok')
@@ -297,11 +338,16 @@ describe('building the scan prompt', () => {
       })
       const result = await workerFor(
         store,
-        scanning({ report: 'One defect, listed twice.', candidates: [candidate, candidate] }),
+        scanning({
+          report: 'One defect, listed twice.',
+          candidates: [candidate, candidate],
+        }),
       ).run(task, new AbortController().signal)
       expect(result).toMatchObject({
         _tag: 'Ok',
-        value: { evidence: expect.stringContaining('| 2 found | 1 new | 0 already known |') },
+        value: {
+          evidence: expect.stringContaining('| 2 found | 1 new | 0 already known |'),
+        },
       })
       store.completeRoutineRun({
         taskId: task.id,
@@ -320,61 +366,6 @@ describe('building the scan prompt', () => {
     } finally {
       store.close()
     }
-  })
-
-  it('keeps Agent feedback proposals inside one skill and its replay', () => {
-    expect(
-      getRoutine('agent-feedback').selectCandidates([
-        { ...candidate, target: 'src/controller.ts' },
-        {
-          ...candidate,
-          estimatedChangedFiles: 3,
-          fingerprint: 'skill-a',
-          target: 'wolfstar-agent-kit/skills/adversarial-review/SKILL.md',
-        },
-        {
-          ...candidate,
-          estimatedChangedFiles: 3,
-          fingerprint: 'skill-b',
-          target: 'wolfstar-agent-kit/skills/pr-triage/SKILL.md',
-        },
-      ]),
-    ).toEqual([
-      {
-        ...candidate,
-        estimatedChangedFiles: 3,
-        fingerprint: 'skill-a',
-        target: 'wolfstar-agent-kit/skills/adversarial-review/SKILL.md',
-      },
-    ])
-  })
-
-  it('passes explicit signals to the Agent feedback skill as evidence', () => {
-    const prompt = routineScanPrompt({
-      mode: 'propose',
-      name: 'agent-feedback',
-      priorCandidates: [],
-      repository: 'wolfstar-project/wolfstar-agent-kit',
-      feedback: [
-        {
-          reviewRunId: 'review-1',
-          repository: 'wolfstar-project/example',
-          pullRequestNumber: 24,
-          headSha: 'abc123',
-          completedAt: '2026-08-29T00:00:00.000Z',
-          durationMs: 2_000,
-          reviewRunsForHead: 1,
-          usage: { _tag: 'Unavailable' },
-          outcome: { _tag: 'Ready' },
-          findings: [],
-          feedback: { _tag: 'Wrong', reason: 'The finding did not reproduce.', updatedAt: '2026-08-29T00:01:00.000Z' },
-        },
-      ],
-    })
-
-    expect(prompt).toContain('wolfstar-agent-kit/skills/agent-feedback/SKILL.md')
-    expect(prompt).toContain('The finding did not reproduce.')
-    expect(prompt).toContain('controller defect')
   })
 
   it('lets a proposing Sentry Routine close verified fixes and persist its ledger', () => {
@@ -534,7 +525,12 @@ describe('running one scan', () => {
       state: 'Completed',
       attempts: 1,
     },
-    { outcome: 'blocked', report: 'Registry authentication failed.', state: 'Failed', attempts: 3 },
+    {
+      outcome: 'blocked',
+      report: 'Registry authentication failed.',
+      state: 'Failed',
+      attempts: 3,
+    },
   ])(
     'settles dependency $outcome after $attempts attempts and publishes its reason',
     async ({ outcome, report, state, attempts }) => {
@@ -609,10 +605,13 @@ describe('running one scan', () => {
       seed(store, 'ci-review')
       store.setRepositoryWritesEnabled('wolfstar-project/example', true)
       const report = `${'x'.repeat(20_000)}Final warning requires repair.`
-      const result = await workerFor(store, scanning({ report, candidates: [candidate] })).run(
-        claimStoredRun(store),
-        new AbortController().signal,
-      )
+      const result = await workerFor(
+        store,
+        scanning({
+          report,
+          candidates: [candidate],
+        }),
+      ).run(claimStoredRun(store), new AbortController().signal)
 
       expect(result).toEqual({
         _tag: 'Err',
@@ -661,10 +660,13 @@ describe('running one scan', () => {
       store.setRepositoryWritesEnabled('wolfstar-project/example', true)
       const report = 'Run 42 succeeded but emitted a deprecated API warning in the build step.'
       const task = claimStoredRun(store)
-      const result = await workerFor(store, scanning({ report, candidates: [candidate] })).run(
-        task,
-        new AbortController().signal,
-      )
+      const result = await workerFor(
+        store,
+        scanning({
+          report,
+          candidates: [candidate],
+        }),
+      ).run(task, new AbortController().signal)
       expect(result._tag).toBe('Ok')
       store.completeRoutineRun({
         taskId: task.id,
@@ -734,7 +736,12 @@ describe('running one scan', () => {
         new AbortController().signal,
       )
 
-      expect(result).toMatchObject({ _tag: 'Ok', value: { evidence: expect.stringContaining('0 code proposals') } })
+      expect(result).toMatchObject({
+        _tag: 'Ok',
+        value: {
+          evidence: expect.stringContaining('0 code proposals'),
+        },
+      })
       store.completeRoutineRun({
         taskId: task.id,
         workerId: task.state.workerId,
@@ -757,10 +764,13 @@ describe('running one scan', () => {
       seed(store, 'sentry-checkin')
       store.setRepositoryWritesEnabled('wolfstar-project/example', true)
 
-      const result = await workerFor(store, scanning({ report, candidates: [candidate] })).run(
-        claimStoredRun(store),
-        new AbortController().signal,
-      )
+      const result = await workerFor(
+        store,
+        scanning({
+          report,
+          candidates: [candidate],
+        }),
+      ).run(claimStoredRun(store), new AbortController().signal)
 
       expect(result).toEqual({ _tag: 'Err', error: 'The Sentry Routine answered without its issue report.' })
       expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)).toBeNull()
@@ -777,7 +787,10 @@ describe('running one scan', () => {
       store.setRepositoryWritesEnabled('wolfstar-project/example', true)
       const result = await workerFor(
         store,
-        scanning({ report: 'GREEN. Everything passed.', candidates: [candidate] }),
+        scanning({
+          report: 'GREEN. Everything passed.',
+          candidates: [candidate],
+        }),
       ).run(claimStoredRun(store), new AbortController().signal)
       expect(result).toEqual({ _tag: 'Err', error: 'The daily check-in Routine answered without its verdict.' })
       expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)).toBeNull()
@@ -826,42 +839,15 @@ describe('running one scan', () => {
       store.setRepositoryWritesEnabled('wolfstar-project/example', true)
       const result = await workerFor(
         store,
-        scanning({ report, candidates: [candidate], verdict: { severity: 'GREEN', coverage: 'complete' } }),
+        scanning({
+          report,
+          candidates: [candidate],
+          verdict: { severity: 'GREEN', coverage: 'complete' },
+        }),
       ).run(claimStoredRun(store), new AbortController().signal)
       expect(result).toEqual({ _tag: 'Err', error: 'The daily check-in Routine answered without its report.' })
       expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)).toBeNull()
       expect(store.claimNextCandidateIssue('controller-1', now().toISOString(), 60_000)).toBeNull()
-    } finally {
-      store.close()
-    }
-  })
-
-  it('refuses the global Agent feedback Routine in another repository', async () => {
-    const store = openJournalStore(':memory:')
-    try {
-      store.syncRepositories([repositoryMapping()], '2026-08-27T00:00:00.000Z')
-      store.syncRoutines({
-        repository: 'wolfstar-project/example',
-        specSha: 'abc123',
-        entries: [{ name: 'agent-feedback', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
-        at: '2026-08-27T00:00:00.000Z',
-      })
-      store.openRoutineRun({
-        routineId: 'wolfstar-project/example:agent-feedback',
-        scheduledFor: '2026-08-27T07:00:00.000Z',
-        specSha: 'abc123',
-        at: '2026-08-27T07:00:05.000Z',
-      })
-
-      const result = await workerFor(store, scanning({ candidates: [] })).run(
-        claimStoredRun(store),
-        new AbortController().signal,
-      )
-
-      expect(result).toEqual({
-        _tag: 'Err',
-        error: 'The Agent feedback Routine only runs in wolfstar-project/wolfstar-agent-kit.',
-      })
     } finally {
       store.close()
     }
@@ -879,8 +865,16 @@ describe('running one scan', () => {
           (async function* (): AsyncIterable<AgentEvent> {
             yield { _tag: 'SessionStarted', sessionId: 'session-1' }
             yield { _tag: 'Reasoning', text: 'Checking the repository.' }
-            yield { _tag: 'CommandCompleted', command: 'pnpm test', output: 'passed', exitCode: 0 }
-            yield { _tag: 'Message', text: JSON.stringify({ candidates: [] }) }
+            yield {
+              _tag: 'CommandCompleted',
+              command: 'pnpm test',
+              output: 'passed',
+              exitCode: 0,
+            }
+            yield {
+              _tag: 'Message',
+              text: JSON.stringify({ candidates: [] }),
+            }
             yield { _tag: 'TurnCompleted' }
           })(),
       }
@@ -889,8 +883,18 @@ describe('running one scan', () => {
 
       expect(result).toMatchObject({ _tag: 'Ok' })
       expect(activityLog.read(task.id)).toEqual([
-        { _tag: 'Reasoning', at: now().toISOString(), text: 'Checking the repository.' },
-        { _tag: 'Command', at: now().toISOString(), command: 'pnpm test', output: 'passed', exitCode: 0 },
+        {
+          _tag: 'Reasoning',
+          at: now().toISOString(),
+          text: 'Checking the repository.',
+        },
+        {
+          _tag: 'Command',
+          at: now().toISOString(),
+          command: 'pnpm test',
+          output: 'passed',
+          exitCode: 0,
+        },
       ])
       expect(store.listRoutineRuns(task.routineId)[0]).toMatchObject({
         progress: { percent: 85, label: 'Preparing the Routine result' },
@@ -904,10 +908,12 @@ describe('running one scan', () => {
     const store = openJournalStore(':memory:')
     try {
       seed(store)
-      const result = await workerFor(store, scanning({ candidates: [candidate] })).run(
-        claimStoredRun(store),
-        new AbortController().signal,
-      )
+      const result = await workerFor(
+        store,
+        scanning({
+          candidates: [candidate],
+        }),
+      ).run(claimStoredRun(store), new AbortController().signal)
 
       expect(result).toMatchObject({ _tag: 'Ok' })
       expect(store.listCandidates('wolfstar-project/example:pr-triage')).toMatchObject([
@@ -930,7 +936,11 @@ describe('running one scan', () => {
       const oversized = { ...candidate, fingerprint: 'src/big.ts#rewrite', estimatedChangedFiles: 40 }
       const result = await workerFor(
         store,
-        scanning({ report: 'One defect found.', verdict: null, candidates: [candidate, oversized] }),
+        scanning({
+          report: 'One defect found.',
+          verdict: null,
+          candidates: [candidate, oversized],
+        }),
         5,
       ).run(task, new AbortController().signal)
       expect(result).toMatchObject({ _tag: 'Ok' })
@@ -953,48 +963,13 @@ describe('running one scan', () => {
           fingerprints: [candidate.fingerprint],
           verdict: null,
         },
-        reported: [{ title: 'Fixture title', issue: { _tag: 'Requested' } }],
+        reported: [
+          {
+            title: 'Fixture title',
+            issue: { _tag: 'Requested' },
+          },
+        ],
       })
-    } finally {
-      store.close()
-    }
-  })
-
-  it('writes nothing when Agent feedback has nothing to check', async () => {
-    const store = openJournalStore(':memory:')
-    const repository = 'wolfstar-project/wolfstar-agent-kit'
-    try {
-      store.syncRepositories([repositoryMapping({ github: repository })], now().toISOString())
-      store.setRepositoryWritesEnabled(repository, true)
-      store.syncRoutines({
-        repository,
-        specSha: 'abc123',
-        entries: [{ name: 'agent-feedback', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
-        at: now().toISOString(),
-      })
-      store.openRoutineRun({
-        routineId: `${repository}:agent-feedback`,
-        scheduledFor: now().toISOString(),
-        specSha: 'abc123',
-        at: now().toISOString(),
-      })
-      const capture = { prompts: [] as string[] }
-      const task = claimStoredRun(store)
-      const result = await workerFor(store, scanning({ candidates: [] }, capture)).run(
-        task,
-        new AbortController().signal,
-      )
-      store.completeRoutineRun({
-        taskId: task.id,
-        workerId: task.state.workerId,
-        fence: task.state.fence,
-        at: now().toISOString(),
-        evidence: 'settled',
-      })
-
-      expect(result).toMatchObject({ _tag: 'Ok', value: { evidence: expect.stringContaining('0 signals') } })
-      expect(capture.prompts).toEqual([])
-      expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)).toBeNull()
     } finally {
       store.close()
     }
@@ -1008,7 +983,15 @@ describe('running one scan', () => {
       store.syncRoutines({
         repository: 'wolfstar-project/example',
         specSha: 'abc123',
-        entries: [{ name: 'daily-checkin', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+        entries: [
+          {
+            name: 'daily-checkin',
+            crons: ['0 7 * * *'],
+            timeZone: 'UTC',
+            mode: 'propose',
+            enabled: true,
+          },
+        ],
         at: '2026-08-27T00:00:00.000Z',
       })
       store.openRoutineRun({
@@ -1061,10 +1044,12 @@ describe('running one scan', () => {
       }
       const numbered = { ...candidate, fingerprint: 'src/answer.ts#main', title: 42 }
 
-      const result = await workerFor(store, scanning({ candidates: [untitled, numbered] })).run(
-        claimStoredRun(store),
-        new AbortController().signal,
-      )
+      const result = await workerFor(
+        store,
+        scanning({
+          candidates: [untitled, numbered],
+        }),
+      ).run(claimStoredRun(store), new AbortController().signal)
 
       expect(result).toMatchObject({ _tag: 'Ok' })
       expect(store.listCandidates('wolfstar-project/example:pr-triage')).toMatchObject([
@@ -1099,7 +1084,12 @@ describe('running one scan', () => {
     const store = openJournalStore(':memory:')
     try {
       seed(store)
-      const worker = workerFor(store, scanning({ candidates: [candidate] }))
+      const worker = workerFor(
+        store,
+        scanning({
+          candidates: [candidate],
+        }),
+      )
       const firstTask = claimStoredRun(store)
       await worker.run(firstTask, new AbortController().signal)
       store.completeRoutineRun({
@@ -1138,7 +1128,12 @@ describe('running one scan', () => {
         at: '2026-08-27T07:05:00.000Z',
       })
 
-      await workerFor(store, scanning({ candidates: [candidate] })).run(task, new AbortController().signal)
+      await workerFor(
+        store,
+        scanning({
+          candidates: [candidate],
+        }),
+      ).run(task, new AbortController().signal)
 
       store.setRepositoryWritesEnabled(task.repository, true)
       expect(store.claimNextCandidateIssue('controller-1', '2026-08-27T07:06:00.000Z', 60_000)).toMatchObject({
@@ -1154,10 +1149,15 @@ describe('running one scan', () => {
     try {
       seed(store)
       const capture = { prompts: [] as string[] }
-      await workerFor(store, scanning({ candidates: [candidate] }, capture)).run(
-        claimStoredRun(store),
-        new AbortController().signal,
-      )
+      await workerFor(
+        store,
+        scanning(
+          {
+            candidates: [candidate],
+          },
+          capture,
+        ),
+      ).run(claimStoredRun(store), new AbortController().signal)
 
       expect(capture.prompts[0]).toContain('Nothing has been rejected yet.')
     } finally {
@@ -1248,7 +1248,15 @@ describe('running one scan', () => {
       store.syncRoutines({
         repository: 'wolfstar-project/example',
         specSha: 'abc123',
-        entries: [{ name: 'daily-checkin', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+        entries: [
+          {
+            name: 'daily-checkin',
+            crons: ['0 7 * * *'],
+            timeZone: 'UTC',
+            mode: 'propose',
+            enabled: true,
+          },
+        ],
         at: '2026-08-27T00:00:00.000Z',
       })
       store.openRoutineRun({
@@ -1305,9 +1313,12 @@ describe('running one scan', () => {
         findRoutineTrackingIssue: async () => ok(null),
         findIssueCommentByMarker: async () => ok(null),
       }
-      await createRoutineReportController({ github, now, store, workerId: 'reporter' }).publishPending(
-        new AbortController().signal,
-      )
+      await createRoutineReportController({
+        github,
+        now,
+        store,
+        workerId: 'reporter',
+      }).publishPending(new AbortController().signal)
 
       expect(calls.issues).toEqual(['[BLOCKED] Daily check-in: wolfstar-project/example'])
       expect(calls.comments[0]).toContain('Failed. The scan agent answered with something other than JSON.')
@@ -1339,7 +1350,10 @@ describe('claiming a Routine run', () => {
       const first = store.claimNextRoutineRun('worker-1', '2026-08-27T07:05:00.000Z', 60_000)
       const second = store.claimNextRoutineRun('worker-2', '2026-08-27T07:05:01.000Z', 60_000)
 
-      expect(first).toMatchObject({ name: 'pr-triage', state: { _tag: 'Running', workerId: 'worker-1' } })
+      expect(first).toMatchObject({
+        name: 'pr-triage',
+        state: { _tag: 'Running', workerId: 'worker-1' },
+      })
       expect(second).toBeNull()
     } finally {
       store.close()
@@ -1401,7 +1415,10 @@ describe('claiming a Routine run', () => {
       expect(outcome).toBe('Failed')
       expect(
         store.getDashboardSnapshot('2026-08-27T07:06:00.000Z').routineRuns.find((run) => run.id === claimed.id),
-      ).toMatchObject({ state: { _tag: 'Failed', reason }, attempts: 1 })
+      ).toMatchObject({
+        state: { _tag: 'Failed', reason },
+        attempts: 1,
+      })
       expect(store.claimNextRoutineRun('worker-2', '2026-08-27T07:06:00.000Z', 60_000)).toBeNull()
       expect(store.claimNextRoutineRun('worker-2', '2026-08-28T07:06:00.000Z', 60_000)).toBeNull()
       expect(store.claimNextRoutineReport('reporter', '2026-08-28T07:06:00.000Z', 60_000)?.body).toContain(reason)
@@ -1447,7 +1464,15 @@ describe('claiming a Routine run', () => {
       store.syncRoutines({
         repository: 'wolfstar-project/example',
         specSha: 'abc123',
-        entries: [{ name: 'pr-triage', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: false }],
+        entries: [
+          {
+            name: 'pr-triage',
+            crons: ['0 7 * * *'],
+            timeZone: 'UTC',
+            mode: 'propose',
+            enabled: false,
+          },
+        ],
         at: '2026-08-27T07:01:00.000Z',
       })
 
@@ -1468,7 +1493,15 @@ describe('agent retro scan publication', () => {
       store.syncRoutines({
         repository,
         specSha: 'abc123',
-        entries: [{ name: 'agent-retro', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+        entries: [
+          {
+            name: 'agent-retro',
+            crons: ['0 7 * * *'],
+            timeZone: 'UTC',
+            mode: 'propose',
+            enabled: true,
+          },
+        ],
         at: now().toISOString(),
       })
       store.openRoutineRun({
@@ -1546,12 +1579,24 @@ describe('trial report scan', () => {
       const capture = { prompts: [] as string[] }
       const report = '### 2. Stop repeating an unchanged Action required Task\n\nParked.'
       const task = claimStoredRun(store)
-      const result = await workerFor(store, scanning({ report, verdict: null, candidates: [candidate] }, capture)).run(
-        task,
-        new AbortController().signal,
-      )
+      const result = await workerFor(
+        store,
+        scanning(
+          {
+            report,
+            verdict: null,
+            candidates: [candidate],
+          },
+          capture,
+        ),
+      ).run(task, new AbortController().signal)
 
-      expect(result).toMatchObject({ _tag: 'Ok', value: { evidence: expect.stringContaining('0 issues requested') } })
+      expect(result).toMatchObject({
+        _tag: 'Ok',
+        value: {
+          evidence: expect.stringContaining('0 issues requested'),
+        },
+      })
       store.completeRoutineRun({
         taskId: task.id,
         workerId: task.state.workerId,
@@ -1560,7 +1605,7 @@ describe('trial report scan', () => {
         evidence: result._tag === 'Ok' ? result.value.evidence : '',
       })
       expect(capture.prompts[0]).toContain('"id":"daily-checkin-when-changed"')
-      expect(capture.prompts[0]).toContain('"id":"path-rule-shadow"')
+      expect(capture.prompts[0]).toContain('"id":"retro-follow-through"')
       expect(capture.prompts[0]).not.toContain('Private controller issue')
       expect(store.listCandidates(`${repository}:trial-report`)).toEqual([])
       expect(store.claimNextCandidateIssue('publisher', now().toISOString(), 60_000)).toBeNull()
@@ -1574,7 +1619,6 @@ describe('trial report scan', () => {
     expect(
       getRoutine('trial-report').prepare('wolfstar-project/example', {
         listAgentFeedback: () => [],
-        listImplicitSignals: () => [],
       })._tag,
     ).toBe('Err')
   })
@@ -1645,7 +1689,12 @@ describe('running a daily check-in only when the site changed', () => {
     for (let attempt = 0; attempt < 3; attempt++) {
       const at = new Date(Date.parse(scheduledFor) + (attempt + 1) * 60_000).toISOString()
       const claim = claimStoredRun(store, at)
-      const lease = { taskId: claim.id, workerId: claim.state.workerId, fence: claim.state.fence, at }
+      const lease = {
+        taskId: claim.id,
+        workerId: claim.state.workerId,
+        fence: claim.state.fence,
+        at,
+      }
       if (state === 'Completed') {
         store.completeRoutineRun({
           ...lease,
@@ -1676,10 +1725,15 @@ describe('running a daily check-in only when the site changed', () => {
     capture: { prompts: string[]; requests: AgentTurnRequest[]; prepared: number },
   ) {
     return createRoutineScanWorker({
-      github: { getIssue: async (_repository, number) => ok(issueItem({ number })) },
+      github: {
+        getIssue: async (_repository, number) => ok(issueItem({ number })),
+      },
       writeCheckinEvidence: async () => undefined,
       githubEvidence: { collect },
-      logger: { error: () => undefined, info: () => undefined },
+      logger: {
+        error: () => undefined,
+        info: () => undefined,
+      },
       now,
       runtime: () => ({
         profile: CODEX_AGENT_PROFILE,
@@ -1696,7 +1750,12 @@ describe('running a daily check-in only when the site changed', () => {
       workspaces: {
         prepareRoutine: async () => {
           capture.prepared += 1
-          return ok({ path: '/tmp/routine', baseSha: 'abc123', headSha: 'abc123', defaultBranchSha: 'abc123' })
+          return ok({
+            path: '/tmp/routine',
+            baseSha: 'abc123',
+            headSha: 'abc123',
+            defaultBranchSha: 'abc123',
+          })
         },
       },
     })
@@ -1741,7 +1800,11 @@ describe('running a daily check-in only when the site changed', () => {
       sync(store, 'def456')
       open(store, today, 'def456')
 
-      expect(await check(store)).toMatchObject({ result: { _tag: 'Ok' }, turns: 1, prepared: 1 })
+      expect(await check(store)).toMatchObject({
+        result: { _tag: 'Ok' },
+        turns: 1,
+        prepared: 1,
+      })
     } finally {
       store.close()
     }
@@ -1755,7 +1818,10 @@ describe('running a daily check-in only when the site changed', () => {
       settle(store, yesterday, 'def456', 'Failed')
       open(store, today, 'def456')
 
-      expect(await check(store)).toMatchObject({ result: { _tag: 'Ok' }, turns: 1 })
+      expect(await check(store)).toMatchObject({
+        result: { _tag: 'Ok' },
+        turns: 1,
+      })
     } finally {
       store.close()
     }
@@ -1766,7 +1832,10 @@ describe('running a daily check-in only when the site changed', () => {
     try {
       open(store, today, 'abc123')
 
-      expect(await check(store)).toMatchObject({ result: { _tag: 'Ok' }, turns: 1 })
+      expect(await check(store)).toMatchObject({
+        result: { _tag: 'Ok' },
+        turns: 1,
+      })
     } finally {
       store.close()
     }
@@ -1778,7 +1847,10 @@ describe('running a daily check-in only when the site changed', () => {
       settle(store, yesterday, 'abc123', 'Completed')
       open(store, today, 'abc123')
 
-      expect(await check(store)).toMatchObject({ result: { _tag: 'Ok' }, turns: 1 })
+      expect(await check(store)).toMatchObject({
+        result: { _tag: 'Ok' },
+        turns: 1,
+      })
     } finally {
       store.close()
     }
@@ -1790,7 +1862,10 @@ describe('running a daily check-in only when the site changed', () => {
       settle(store, yesterday, 'abc123', 'Completed')
       open(store, '2026-08-27T07:03:00.000Z', 'abc123')
 
-      expect(await check(store)).toMatchObject({ result: { _tag: 'Ok' }, turns: 1 })
+      expect(await check(store)).toMatchObject({
+        result: { _tag: 'Ok' },
+        turns: 1,
+      })
     } finally {
       store.close()
     }
@@ -1808,28 +1883,53 @@ describe('running a daily check-in only when the site changed', () => {
     created_at: createdAt,
     updated_at: createdAt,
   })
-  const codeRun = { ...deployRun('2026-08-26T12:00:00Z'), id: 8, name: 'Code', path: '.github/workflows/code.yml' }
+  const codeRun = {
+    ...deployRun('2026-08-26T12:00:00Z'),
+    id: 8,
+    name: 'Code',
+    path: '.github/workflows/code.yml',
+  }
 
   it.each([
     {
       case: 'a deploy after the last completed run',
-      runs: { _tag: 'Available', entries: [codeRun, deployRun('2026-08-26T12:00:00Z')], truncated: false },
+      runs: {
+        _tag: 'Available',
+        entries: [codeRun, deployRun('2026-08-26T12:00:00Z')],
+        truncated: false,
+      },
       turns: 1,
     },
-    { case: 'a deploy evidence read failure', runs: { _tag: 'Unavailable', reason: 'GitHub answered 502.' }, turns: 1 },
+    {
+      case: 'a deploy evidence read failure',
+      runs: { _tag: 'Unavailable', reason: 'GitHub answered 502.' },
+      turns: 1,
+    },
     {
       case: 'a truncated run list without the deploy workflow',
-      runs: { _tag: 'Available', entries: [codeRun], truncated: true },
+      runs: {
+        _tag: 'Available',
+        entries: [codeRun],
+        truncated: true,
+      },
       turns: 1,
     },
     {
       case: 'a deploy before the last completed run',
-      runs: { _tag: 'Available', entries: [codeRun, deployRun('2026-08-25T12:00:00Z')], truncated: false },
+      runs: {
+        _tag: 'Available',
+        entries: [codeRun, deployRun('2026-08-25T12:00:00Z')],
+        truncated: false,
+      },
       turns: 0,
     },
     {
       case: 'a deploy workflow that never ran on the default branch',
-      runs: { _tag: 'Available', entries: [codeRun], truncated: false },
+      runs: {
+        _tag: 'Available',
+        entries: [codeRun],
+        truncated: false,
+      },
       turns: 0,
     },
   ] satisfies Array<{ case: string; runs: RoutineGitHubEvidence['workflowRuns']; turns: number }>)(
@@ -1842,7 +1942,7 @@ describe('running a daily check-in only when the site changed', () => {
 
         const checked = await check(store, withRuns(runs))
         expect(checked.turns).toBe(turns)
-        if (turns === 0)
+        if (turns === 0) {
           expect(checked.result).toMatchObject({
             _tag: 'Ok',
             value: {
@@ -1851,6 +1951,7 @@ describe('running a daily check-in only when the site changed', () => {
               ),
             },
           })
+        }
       } finally {
         store.close()
       }
@@ -1868,7 +1969,12 @@ describe('running a daily check-in only when the site changed', () => {
           ? ok({
               total_count: 1,
               workflows: [
-                { id: 5, state: 'active', name: 'Deploy to Prod', path: '.github/workflows/deploy-prod.yml' },
+                {
+                  id: 5,
+                  state: 'active',
+                  name: 'Deploy to Prod',
+                  path: '.github/workflows/deploy-prod.yml',
+                },
               ],
             })
           : ok(path.includes('/actions/workflows/5/runs?') ? { workflow_runs: runs } : [])
@@ -1882,7 +1988,10 @@ describe('running a daily check-in only when the site changed', () => {
             ...(workflowBranch === undefined ? {} : { workflowBranch }),
           }),
         ),
-      ).toMatchObject({ result: { _tag: 'Ok' }, turns: 1 })
+      ).toMatchObject({
+        result: { _tag: 'Ok' },
+        turns: 1,
+      })
     } finally {
       store.close()
     }
@@ -1920,11 +2029,17 @@ describe('running a daily check-in only when the site changed', () => {
 
       expect(store.listRoutineRuns(routineId).map((run) => ({ state: run.state, usage: run.usage }))).toEqual([
         {
-          state: { _tag: 'Completed', evidence: expect.stringContaining(`| unchanged since run ${second} |`) },
+          state: {
+            _tag: 'Completed',
+            evidence: expect.stringContaining(`| unchanged since run ${second} |`),
+          },
           usage: { _tag: 'Unavailable' },
         },
         {
-          state: { _tag: 'Completed', evidence: expect.stringContaining(`| unchanged since run ${first} |`) },
+          state: {
+            _tag: 'Completed',
+            evidence: expect.stringContaining(`| unchanged since run ${first} |`),
+          },
           usage: { _tag: 'Unavailable' },
         },
         {
@@ -1939,7 +2054,11 @@ describe('running a daily check-in only when the site changed', () => {
       expect(capture.requests).toHaveLength(1)
       expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)?.runId).toBe(first)
 
-      runs = { _tag: 'Available', entries: [deployRun('2026-08-26T12:00:00Z')], truncated: false }
+      runs = {
+        _tag: 'Available',
+        entries: [deployRun('2026-08-26T12:00:00Z')],
+        truncated: false,
+      }
       open(store, today, 'abc123')
       await scheduler.runNow()
       expect(capture.requests).toHaveLength(2)

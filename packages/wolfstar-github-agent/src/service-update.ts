@@ -38,8 +38,18 @@ export function createServiceUpdateSource(options: {
         const checkedAt = options.now().toISOString()
         status =
           latestCommit === options.deployedCommit
-            ? { _tag: 'Current', deployedCommit: options.deployedCommit, latestCommit, checkedAt }
-            : { _tag: 'Available', deployedCommit: options.deployedCommit, latestCommit, checkedAt }
+            ? {
+                _tag: 'Current',
+                deployedCommit: options.deployedCommit,
+                latestCommit,
+                checkedAt,
+              }
+            : {
+                _tag: 'Available',
+                deployedCommit: options.deployedCommit,
+                latestCommit,
+                checkedAt,
+              }
       })
       .catch((error: unknown) => {
         options.onError(error)

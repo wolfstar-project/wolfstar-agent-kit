@@ -53,7 +53,12 @@ nativeTest('stops a worker at its memory budget and preserves the controller pro
 
 nativeTest('shares one Task budget across its server and client processes', async () => {
   const taskId = randomUUID()
-  const input = { binary: '/usr/bin/cat', args: ['/proc/self/cgroup'], memoryGiB: 1, taskId }
+  const input = {
+    binary: '/usr/bin/cat',
+    args: ['/proc/self/cgroup'],
+    memoryGiB: 1,
+    taskId,
+  }
   const [server, client] = await Promise.all([workerMemoryCommand(input), workerMemoryCommand(input)])
   try {
     const [first, second] = await Promise.all([
@@ -72,7 +77,12 @@ nativeTest('shares one Task budget across its server and client processes', asyn
 })
 
 nativeTest('preserves a shared reservation during release and acquire overlap', async () => {
-  const input = { binary: '/usr/bin/cat', args: ['/proc/self/cgroup'], memoryGiB: 0.125, taskId: randomUUID() }
+  const input = {
+    binary: '/usr/bin/cat',
+    args: ['/proc/self/cgroup'],
+    memoryGiB: 0.125,
+    taskId: randomUUID(),
+  }
   const old = await workerMemoryCommand(input)
   const oldGroup = (await execute(old.binary, old.args)).stdout.trim()
   const closing = old.release()
@@ -126,7 +136,12 @@ it('keeps a replacement bounded while the old systemd stop waits', async () => {
       return { stdout: '' }
     },
   })
-  const input = { binary: '/usr/bin/true', args: [], memoryGiB: 1, taskId: 'same-task' }
+  const input = {
+    binary: '/usr/bin/true',
+    args: [],
+    memoryGiB: 1,
+    taskId: 'same-task',
+  }
   const old = await command(input)
   const closing = old.release()
   await stopStarted
@@ -164,10 +179,17 @@ it('reacquires a bounded Task after cached OOM release overtakes acquisition', a
       const unit = args[action === 'set-property' ? 3 : 2]!
       if (action === 'set-property') active.set(unit, args[4]!)
       if (action === 'revert') active.delete(unit)
-      return { stdout: action === 'show' ? `/user.slice/test/${unit}\n` : '' }
+      return {
+        stdout: action === 'show' ? `/user.slice/test/${unit}\n` : '',
+      }
     },
   })
-  const input = { binary: '/usr/bin/true', args: [], memoryGiB: 1, taskId: 'same-task' }
+  const input = {
+    binary: '/usr/bin/true',
+    args: [],
+    memoryGiB: 1,
+    taskId: 'same-task',
+  }
   const old = await command(input)
   expect(await old.memoryExceeded()).toBe(true)
   const closing = old.release()

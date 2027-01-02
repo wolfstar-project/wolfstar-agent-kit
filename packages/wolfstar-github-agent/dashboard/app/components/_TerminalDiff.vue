@@ -93,7 +93,13 @@ function cleanRenderer(): void {
 function endpoint(query: Record<string, string>): string {
   if (target._tag === 'Session')
     return `/api/terminal/sessions/${encodeURIComponent(target.sessionId)}/diff?${new URLSearchParams(query)}`
-  return `${terminalHost.controllerPath('/api/items/pull-request-diff')}?${new URLSearchParams({ ...query, repository: target.repository, number: String(target.number), base: target.base, head: target.head })}`
+  return `${terminalHost.controllerPath('/api/items/pull-request-diff')}?${new URLSearchParams({
+    ...query,
+    repository: target.repository,
+    number: String(target.number),
+    base: target.base,
+    head: target.head,
+  })}`
 }
 async function read(url: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(url, { signal, credentials: 'same-origin', cache: 'no-store' })
@@ -189,7 +195,9 @@ async function reload(): Promise<void> {
   selectedPath.value = ''
   const request = new AbortController()
   listRequest = request
-  const query: Record<string, string> = { source: source.value._tag.toLowerCase() }
+  const query: Record<string, string> = {
+    source: source.value._tag.toLowerCase(),
+  }
   if (source.value._tag === 'Comparison') {
     query.base = source.value.base
     query.head = source.value.head

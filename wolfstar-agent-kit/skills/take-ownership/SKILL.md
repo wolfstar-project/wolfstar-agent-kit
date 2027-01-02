@@ -54,10 +54,10 @@ Verify the intended Chrome profile and the target site's signed-in identity.
 Delegate detailed permissions, review gates, worktree isolation, and publication to those contracts.
 Use [completion](references/completion.md) for the closure ledger and cleanup proof.
 
-If `wolfstar-github-agent` already controls the repository, resume its existing worker. Do not start another watcher.
-Interactive submitting Agents may subscribe with [pull request watching](../pr/references/pull-request-watch.md).
-That CLI reads the existing observer. It does not create another scheduler or GitHub polling loop.
-When the CLI returns `Merged`, continue Completion for that exact target without waiting for Wolfstar to repeat the merge.
+Verify CI, `pulld / review`, and deploy workflows directly through GitHub Actions and pull request state.
+When `wolfstar-github-agent` tracks the repository with `take_ownership` enabled, you may register completion or watch merge state with [pull request watching](../pr/references/pull-request-watch.md).
+Do not require `wolfstar-github-agent` registration when `take_ownership` is disabled or the repository is untracked.
+When the watch returns `Merged`, continue Completion for that exact target without waiting for Wolfstar to repeat the merge.
 
 ## Start ownership
 
@@ -82,22 +82,15 @@ Pass that evidence to mutation authority. Ownership and completion requests alon
 
 ## Complete and review
 
-Complete local work with the relevant domain skills and verification.
+Complete local work with the relevant domain Skills and `check` verification.
 
-Use `pr` when code needs review. Use `adversarial-review` before deciding readiness.
+Use `pr` to open or update the pull request, wait for CI and `pulld / review`, and address blocking findings.
+Leave collapsed Pulld follow-ups untouched unless the user requests them.
 
-Restart readiness after the remote head changes.
+Restart CI and `pulld / review` checks whenever the remote head changes.
+Never reuse CI or review evidence from an older commit.
 
-If `pr` uses the capacity fallback, finish the independent assessment and current-head CI.
-That fallback stops the exact-head Service Review and cancels its queued Task.
-Report the assessment, stopped Service Review, and outstanding human decision. End the interactive wait.
-Do not await the cancelled Task or request another Review for that stopped head.
-An independent assessment does not satisfy the `READY` merge gate or grant merge authority.
-Retain ownership of the target for the human decision or a new head.
 Do not report `VERIFIED` before all applicable delivery and smoke stages complete.
-
-If an active Service Review or Repair Task still owns the work, hand off to that durable Task.
-Name its exact state and next action. Never edit while its Repair Task is active.
 
 ## Land and follow
 

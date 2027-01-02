@@ -47,7 +47,12 @@ function conflictTask(repository = repositoryMapping(), pullRequest = pullReques
     repository: repository.github,
     pullRequestNumber: pullRequest.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running' as const, workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+    state: {
+      _tag: 'Running' as const,
+      workerId: 'worker-1',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: repository,
     pullRequest,
@@ -59,7 +64,10 @@ function conflictWorkerOptions(
   current: ReturnType<typeof pullRequestItem>,
 ) {
   return {
-    github: { getPullRequest: () => Promise.resolve(ok(current)), isBranchProtected: () => Promise.resolve(ok(false)) },
+    github: {
+      getPullRequest: () => Promise.resolve(ok(current)),
+      isBranchProtected: () => Promise.resolve(ok(false)),
+    },
     now: () => new Date('2026-08-13T01:00:00.000Z'),
     store: {
       getWorkerSession: () => 'stale-session',
@@ -197,7 +205,10 @@ describe('conflict worker', () => {
     const options = conflictWorkerOptions(repository, current)
     const worker = createConflictWorker({
       ...options,
-      github: { ...options.github, isBranchProtected: () => Promise.resolve(ok(true)) },
+      github: {
+        ...options.github,
+        isBranchProtected: () => Promise.resolve(ok(true)),
+      },
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(resolved), capture)),
     })
     expect(await worker.run(conflictTask(repository, current), new AbortController().signal)).toEqual(
@@ -240,7 +251,14 @@ describe('conflict worker', () => {
       ...options,
       validateMapping: () =>
         Promise.resolve(
-          ok(++validations === 1 ? repository : { ...repository, writablePullRequestHeadPrefixes: ['feat/'] }),
+          ok(
+            ++validations === 1
+              ? repository
+              : {
+                  ...repository,
+                  writablePullRequestHeadPrefixes: ['feat/'],
+                },
+          ),
         ),
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(resolved), capture)),
       worktrees: {
@@ -597,7 +615,12 @@ describe('conflict worker', () => {
         ...options.worktrees,
         prepare: () =>
           Promise.resolve(
-            ok({ _tag: 'CleanMerge' as const, headSha: current.headSha, baseSha: 'current-base', baseRef: 'main' }),
+            ok({
+              _tag: 'CleanMerge' as const,
+              headSha: current.headSha,
+              baseSha: 'current-base',
+              baseRef: 'main',
+            }),
           ),
       },
     })
@@ -806,7 +829,12 @@ describe('conflict worker with a failing check outside the merge', () => {
       { command: 'pnpm vitest run test/parser.test.ts', outcome: 'passed', details: 'Passed.' },
       { command: renderCheck, outcome: 'failed', details: 'test/render.test.ts:41 imports a removed export.' },
     ],
-    failures: [{ command: renderCheck, paths: ['test/render.test.ts:41', './src/render.ts'] }],
+    failures: [
+      {
+        command: renderCheck,
+        paths: ['test/render.test.ts:41', './src/render.ts'],
+      },
+    ],
   }
 
   async function run(response: unknown) {
@@ -872,7 +900,12 @@ describe('conflict worker with a failing check outside the merge', () => {
       _tag: 'MergedWithFailingChecks',
       commitSha: 'commit',
       baseRef: 'main',
-      failures: [{ command: renderCheck, paths: ['test/render.test.ts', 'src/render.ts'] }],
+      failures: [
+        {
+          command: renderCheck,
+          paths: ['test/render.test.ts', 'src/render.ts'],
+        },
+      ],
     })
   })
 
@@ -889,7 +922,12 @@ describe('conflict worker with a failing check outside the merge', () => {
   ])('stops like blocked when a failing check needs %s the merge touched', async (_name, named, reported) => {
     const { attempts, result } = await run({
       ...withFailures,
-      failures: [{ command: renderCheck, paths: ['test/render.test.ts', named] }],
+      failures: [
+        {
+          command: renderCheck,
+          paths: ['test/render.test.ts', named],
+        },
+      ],
     })
 
     expect(result).toEqual(
@@ -903,7 +941,15 @@ describe('conflict worker with a failing check outside the merge', () => {
     expect(attempts).toEqual([])
   })
 
-  it.each([[], [{ command: renderCheck, paths: ['test/render.test.ts'] }]])(
+  it.each([
+    [],
+    [
+      {
+        command: renderCheck,
+        paths: ['test/render.test.ts'],
+      },
+    ],
+  ])(
     'still stops when a required check could not start beside a failing one, with failures %j',
     async (...failures) => {
       const { attempts, result } = await run({
@@ -950,7 +996,12 @@ describe('conflict worker with a failing check outside the merge', () => {
   })
 
   it.each([
-    ['no check failed', { checks: [{ command: renderCheck, outcome: 'passed', details: 'Passed.' }] }],
+    [
+      'no check failed',
+      {
+        checks: [{ command: renderCheck, outcome: 'passed', details: 'Passed.' }],
+      },
+    ],
     [
       'a check could not start',
       {
@@ -962,26 +1013,63 @@ describe('conflict worker with a failing check outside the merge', () => {
     ],
     [
       'an unavailable check is named',
-      { unavailableCheck: { command: 'pnpm typecheck', error: 'tsc: command not found' } },
+      {
+        unavailableCheck: { command: 'pnpm typecheck', error: 'tsc: command not found' },
+      },
     ],
     ['a failed check has no failure entry', { failures: [] }],
     [
       'a failure entry names a passing check',
-      { failures: [{ command: 'pnpm vitest run test/parser.test.ts', paths: ['src/other.ts'] }] },
+      {
+        failures: [
+          {
+            command: 'pnpm vitest run test/parser.test.ts',
+            paths: ['src/other.ts'],
+          },
+        ],
+      },
     ],
-    ['a failure names no path', { failures: [{ command: renderCheck, paths: [] }] }],
+    [
+      'a failure names no path',
+      {
+        failures: [{ command: renderCheck, paths: [] }],
+      },
+    ],
     [
       'a failure names an absolute path',
-      { failures: [{ command: renderCheck, paths: ['/srv/checkout/test/render.test.ts'] }] },
+      {
+        failures: [
+          {
+            command: renderCheck,
+            paths: ['/srv/checkout/test/render.test.ts'],
+          },
+        ],
+      },
     ],
-    ['a failure names a parent path', { failures: [{ command: renderCheck, paths: ['../render.test.ts'] }] }],
+    [
+      'a failure names a parent path',
+      {
+        failures: [
+          {
+            command: renderCheck,
+            paths: ['../render.test.ts'],
+          },
+        ],
+      },
+    ],
     ['the commit message is empty', { commitMessage: ' ' }],
     [
       'a resolved merge lists failures',
-      { outcome: 'resolved', checks: [{ command: renderCheck, outcome: 'passed', details: 'Passed.' }] },
+      {
+        outcome: 'resolved',
+        checks: [{ command: renderCheck, outcome: 'passed', details: 'Passed.' }],
+      },
     ],
   ])('rejects the result before verification or commit when %s', async (_name, change) => {
-    const { attempts, result } = await run({ ...withFailures, ...change })
+    const { attempts, result } = await run({
+      ...withFailures,
+      ...change,
+    })
 
     expect(result).toEqual(err('The agent returned an invalid conflict resolution result.'))
     expect(attempts).toEqual([])

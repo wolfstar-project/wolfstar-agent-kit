@@ -62,7 +62,13 @@ describe('stats bars', () => {
 
   it('totals a day from its four outcomes', () => {
     expect(
-      dayTotal({ date: '2026-08-01', fixCommits: 2, conflictResolutions: 1, openedPullRequests: 0, reviewFindings: 3 }),
+      dayTotal({
+        date: '2026-08-01',
+        fixCommits: 2,
+        conflictResolutions: 1,
+        openedPullRequests: 0,
+        reviewFindings: 3,
+      }),
     ).toBe(6)
   })
 
@@ -75,8 +81,20 @@ describe('stats bars', () => {
       reviewFindings: { value: 9, previous: 2 },
     }
     const days = [
-      { date: '2026-08-01', fixCommits: 2, conflictResolutions: 0, openedPullRequests: 0, reviewFindings: 3 },
-      { date: '2026-08-02', fixCommits: 2, conflictResolutions: 0, openedPullRequests: 1, reviewFindings: 6 },
+      {
+        date: '2026-08-01',
+        fixCommits: 2,
+        conflictResolutions: 0,
+        openedPullRequests: 0,
+        reviewFindings: 3,
+      },
+      {
+        date: '2026-08-02',
+        fixCommits: 2,
+        conflictResolutions: 0,
+        openedPullRequests: 1,
+        reviewFindings: 6,
+      },
     ]
     const strip = outcomeStats(summary, days)
 
@@ -169,7 +187,9 @@ describe('stats work rows', () => {
       generatedAt: '2026-08-30T00:00:00.000Z',
       range: { from: '2026-08-01T00:00:00.000Z', to: '2026-08-31T00:00:00.000Z', timeZone: 'UTC' },
       previousRange: { from: '2026-07-02T00:00:00.000Z', to: '2026-08-01T00:00:00.000Z' },
-      coverage: { pullRequestTriage: { _tag: 'Complete' } },
+      coverage: {
+        pullRequestTriage: { _tag: 'Complete' },
+      },
       summary: {
         changedPullRequests: { value: 0, previous: 2 },
         conflictResolutions: { value: 0, previous: 0 },
@@ -182,6 +202,11 @@ describe('stats work rows', () => {
       repositories: [],
     }
     expect(hasStatsResults(empty)).toBe(false)
-    expect(hasStatsResults({ ...empty, work: [task] })).toBe(true)
+    expect(
+      hasStatsResults({
+        ...empty,
+        work: [task],
+      }),
+    ).toBe(true)
   })
 })

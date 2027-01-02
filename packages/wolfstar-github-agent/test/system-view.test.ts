@@ -13,6 +13,7 @@ import {
   hostPauseScalingNote,
   memoryUtilizationTone,
   nextRoutineInstant,
+  pulldBridgePresentation,
   restartNotice,
   retryDeadline,
   serviceUpdatePresentation,
@@ -26,7 +27,13 @@ it('withholds desktop activity when its connected protocol cannot accept work', 
     current: false,
     protocol: 11,
     seenAt: 0,
-    report: { protocol: 10, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 },
+    report: {
+      protocol: 10,
+      memoryGiB: 16,
+      reservedGiB: 0,
+      agents: 0,
+      actions: 0,
+    },
   }
   expect(desktopPresentation(desktop, true)).toMatchObject({ label: 'Update required', tone: 'warning', report: null })
   expect(desktopPresentation({ ...desktop, current: true }, false)).toMatchObject({
@@ -47,7 +54,13 @@ it('warns about an incompatible desktop while Hogwild can still start work', () 
       current: false,
       protocol: 11,
       seenAt: 0,
-      report: { protocol: 10, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 },
+      report: {
+        protocol: 10,
+        memoryGiB: 16,
+        reservedGiB: 0,
+        agents: 0,
+        actions: 0,
+      },
     },
   })
   expect(systemChipState(snapshot, new Date(snapshot.generatedAt))).toMatchObject({ _tag: 'DesktopUpdateRequired' })
@@ -110,7 +123,12 @@ function activeAgent(overrides: Partial<ActiveAgent> = {}): ActiveAgent {
     updatedAt: '2026-08-14T11:59:30.000Z',
     progress: { percent: 50, label: 'Working' },
     activity: [],
-    state: { _tag: 'Working', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-14T12:30:00.000Z' },
+    state: {
+      _tag: 'Working',
+      workerId: 'worker-1',
+      fence: 1,
+      leaseExpiresAt: '2026-08-14T12:30:00.000Z',
+    },
     ...overrides,
   }
 }
@@ -175,41 +193,33 @@ describe('documentTitle', () => {
 
 describe('systemChipState', () => {
   it('keeps operation-based recovery out of the Action required state', () => {
-    const snapshot = dashboardSnapshot({ incidents: [incident({ recovery: { _tag: 'OnNextOperation' } })] })
+    const snapshot = dashboardSnapshot({
+      incidents: [
+        incident({
+          recovery: { _tag: 'OnNextOperation' },
+        }),
+      ],
+    })
     expect(systemState(snapshot)).toEqual({ label: 'Retrying', tone: 'warning' })
   })
   it('withholds live counts after the last confirmed update expires', () => {
-    const snapshot = dashboardSnapshot({ agentStart: { _tag: 'Available' }, agents: [activeAgent()] })
+    const snapshot = dashboardSnapshot({
+      agentStart: { _tag: 'Available' },
+      agents: [activeAgent()],
+    })
     expect(systemChipState(snapshot, new Date('2026-08-13T01:01:31Z'))).toEqual({
       _tag: 'Unavailable',
       lastUpdatedAt: snapshot.generatedAt,
     })
   })
 
-  it('shows retained Repair recovery after its Incident has cleared', () => {
-    const snapshot = dashboardSnapshot({
-      agentStart: { _tag: 'Available' },
-      repairRecoveryCandidates: [
-        {
-          _tag: 'Plan',
-          taskId: `logged-finding:${'a'.repeat(64)}`,
-          commitSha: 'b'.repeat(40),
-          repository: 'wolfstar-project/example',
-          pullRequestNumber: 24,
-          reason: 'Recovery was interrupted.',
-        },
-      ],
-    })
-    expect(systemChipState(snapshot, new Date(snapshot.generatedAt))).toMatchObject({
-      _tag: 'RepairRecovery',
-      repairs: 1,
-    })
-    expect(systemState(snapshot)).toEqual({ label: 'Action required', tone: 'error' })
-  })
   it('reports nothing before the first snapshot, so placeholder state never reads as amber', () => {
     expect(
       systemChipState(
-        dashboardSnapshot({ generatedAt: '', agentStart: { _tag: 'WritesDisabled' } }),
+        dashboardSnapshot({
+          generatedAt: '',
+          agentStart: { _tag: 'WritesDisabled' },
+        }),
         new Date('2026-08-13T01:00:00Z'),
       ),
     ).toEqual({ _tag: 'Loading' })
@@ -217,28 +227,50 @@ describe('systemChipState', () => {
 
   it('reads grey with the running count and pulses only while an agent runs', () => {
     const idle = systemChipState(
-      dashboardSnapshot({ agentStart: { _tag: 'Available' } }),
+      dashboardSnapshot({
+        agentStart: { _tag: 'Available' },
+      }),
       new Date('2026-08-13T01:00:00Z'),
     )
-    expect(idle).toEqual({ _tag: 'Normal', active: 0, maximum: 4, live: false })
+    expect(idle).toEqual({
+      _tag: 'Normal',
+      active: 0,
+      maximum: 4,
+      live: false,
+    })
 
     const busy = systemChipState(
-      dashboardSnapshot({ agentStart: { _tag: 'Available' }, agents: [activeAgent()] }),
+      dashboardSnapshot({
+        agentStart: { _tag: 'Available' },
+        agents: [activeAgent()],
+      }),
       new Date('2026-08-13T01:00:00Z'),
     )
     expect(busy).toMatchObject({ _tag: 'Normal', active: 1, live: true })
   })
 
   it('counts the Agent slots each host holds, so the chip follows the control', () => {
-    const capacity = { localActive: 1, localMaximum: 3, desktopActive: 0, desktopMaximum: 1, desktopAvailable: true }
+    const capacity = {
+      localActive: 1,
+      localMaximum: 3,
+      desktopActive: 0,
+      desktopMaximum: 1,
+      desktopAvailable: true,
+    }
     const connected = systemChipState(
-      dashboardSnapshot({ agentStart: { _tag: 'Available' }, hostCapacity: capacity }),
+      dashboardSnapshot({
+        agentStart: { _tag: 'Available' },
+        hostCapacity: capacity,
+      }),
       new Date('2026-08-13T01:00:00Z'),
     )
     expect(connected).toMatchObject({ maximum: 4 })
 
     const alone = systemChipState(
-      dashboardSnapshot({ agentStart: { _tag: 'Available' }, hostCapacity: { ...capacity, desktopAvailable: false } }),
+      dashboardSnapshot({
+        agentStart: { _tag: 'Available' },
+        hostCapacity: { ...capacity, desktopAvailable: false },
+      }),
       new Date('2026-08-13T01:00:00Z'),
     )
     expect(alone).toMatchObject({ maximum: 3 })
@@ -281,7 +313,10 @@ describe('systemChipState', () => {
     })
     expect(systemChipState(flowing, new Date(flowing.generatedAt))._tag).toBe('Normal')
 
-    const empty = dashboardSnapshot({ agentStart: { _tag: 'Available' }, selectionMode: 'manual' })
+    const empty = dashboardSnapshot({
+      agentStart: { _tag: 'Available' },
+      selectionMode: 'manual',
+    })
     expect(systemChipState(empty, new Date(empty.generatedAt))._tag).toBe('Normal')
   })
 
@@ -325,7 +360,13 @@ describe('capacityRow', () => {
   })
 
   it('says when a provider publishes no limit or cannot be read', () => {
-    expect(capacityRow({ provider: 'opencode', reservePercent: 0, capacity: { _tag: 'Unpublished' } })).toMatchObject({
+    expect(
+      capacityRow({
+        provider: 'opencode',
+        reservePercent: 0,
+        capacity: { _tag: 'Unpublished' },
+      }),
+    ).toMatchObject({
       name: 'opencode',
       value: 'Not published',
       resetsAt: null,
@@ -354,11 +395,19 @@ describe('circuitNotice', () => {
   }
 
   it('stays silent while the circuit is closed', () => {
-    expect(circuitNotice({ ...base, state: { _tag: 'Closed' } })).toBeUndefined()
+    expect(
+      circuitNotice({
+        ...base,
+        state: { _tag: 'Closed' },
+      }),
+    ).toBeUndefined()
   })
 
   it('names the provider, the failure count, and when the next attempt happens', () => {
-    const open = circuitNotice({ ...base, state: { _tag: 'Open', retryAt: '2026-08-14T11:30:00.000Z' } })
+    const open = circuitNotice({
+      ...base,
+      state: { _tag: 'Open', retryAt: '2026-08-14T11:30:00.000Z' },
+    })
     expect(open).toEqual({
       _tag: 'Open',
       text: 'Codex circuit is open after 3 failures (network).',
@@ -368,7 +417,12 @@ describe('circuitNotice', () => {
     const half = circuitNotice({
       ...base,
       failures: 1,
-      state: { _tag: 'HalfOpen', workerId: 'w', fence: 1, leaseExpiresAt: '2026-08-14T11:40:00.000Z' },
+      state: {
+        _tag: 'HalfOpen',
+        workerId: 'w',
+        fence: 1,
+        leaseExpiresAt: '2026-08-14T11:40:00.000Z',
+      },
     })
     expect(half?._tag).toBe('HalfOpen')
   })
@@ -413,7 +467,11 @@ describe('restartNotice', () => {
     const request = {
       ...base,
       _tag: 'Requested' as const,
-      operation: { _tag: 'Update' as const, targetCommit: 'b'.repeat(40), preparation: 'Ready' as const },
+      operation: {
+        _tag: 'Update' as const,
+        targetCommit: 'b'.repeat(40),
+        preparation: 'Ready' as const,
+      },
     }
     expect(restartNotice(request)).toEqual({ _tag: 'Requested', text: 'Update requested. Active work finishes first.' })
     expect(restartNotice({ ...request, source: 'schedule' })).toEqual({
@@ -469,7 +527,14 @@ describe('nextRoutineInstant', () => {
   it('finds the next weekday morning in the Routine time zone', () => {
     // Friday 14 August 2026, 02:00 UTC is 12:00 in Sydney, past the 09:00 slot.
     const from = new Date('2026-08-14T02:00:00.000Z')
-    const next = nextRoutineInstant({ crons: ['0 9 * * 1-5'], timeZone: 'Australia/Sydney', enabled: true }, from)
+    const next = nextRoutineInstant(
+      {
+        crons: ['0 9 * * 1-5'],
+        timeZone: 'Australia/Sydney',
+        enabled: true,
+      },
+      from,
+    )
     // Monday 17 August 09:00 AEST is 23:00 UTC on Sunday 16 August.
     expect(next?.toISOString()).toBe('2026-08-16T23:00:00.000Z')
   })
@@ -477,19 +542,41 @@ describe('nextRoutineInstant', () => {
   it('takes the earliest of several expressions and skips a disabled Routine', () => {
     const from = new Date('2026-08-14T02:00:00.000Z')
     const next = nextRoutineInstant(
-      { crons: ['0 9 * * 1-5', '30 14 * * *'], timeZone: 'Australia/Sydney', enabled: true },
+      {
+        crons: ['0 9 * * 1-5', '30 14 * * *'],
+        timeZone: 'Australia/Sydney',
+        enabled: true,
+      },
       from,
     )
     expect(next?.toISOString()).toBe('2026-08-14T04:30:00.000Z')
-    expect(nextRoutineInstant({ crons: ['0 9 * * *'], timeZone: 'UTC', enabled: false }, from)).toBeUndefined()
+    expect(
+      nextRoutineInstant(
+        {
+          crons: ['0 9 * * *'],
+          timeZone: 'UTC',
+          enabled: false,
+        },
+        from,
+      ),
+    ).toBeUndefined()
   })
 })
 
 describe('faviconTone', () => {
   it('goes red for a failing repository or an Incident nobody retries', () => {
-    expect(faviconTone(dashboardSnapshot({ incidents: [incident({ recovery: { _tag: 'Exhausted' } })] }), 0)).toBe(
-      'error',
-    )
+    expect(
+      faviconTone(
+        dashboardSnapshot({
+          incidents: [
+            incident({
+              recovery: { _tag: 'Exhausted' },
+            }),
+          ],
+        }),
+        0,
+      ),
+    ).toBe('error')
     expect(
       faviconTone(
         dashboardSnapshot({
@@ -514,7 +601,14 @@ describe('faviconTone', () => {
 
   it('goes amber when a decision waits or a retry is under way, else green', () => {
     expect(faviconTone(dashboardSnapshot(), 2)).toBe('warning')
-    expect(faviconTone(dashboardSnapshot({ incidents: [incident()] }), 0)).toBe('warning')
+    expect(
+      faviconTone(
+        dashboardSnapshot({
+          incidents: [incident()],
+        }),
+        0,
+      ),
+    ).toBe('warning')
     expect(faviconTone(dashboardSnapshot(), 0)).toBe('success')
   })
 })
@@ -555,15 +649,112 @@ describe('host capacity presentation', () => {
         maintenanceReserve: 0,
       }),
     ).toBe('Paused: maintenance slot released to GitHub Actions.')
-    expect(hostPauseScalingNote({ host: 'desktop', paused: true, memoryGiB: 16, desktopCurrent: true })).toBe(
-      'Paused: maintenance slot released. All 16 GiB open to GitHub Actions.',
-    )
-    expect(hostPauseScalingNote({ host: 'desktop', paused: true, memoryGiB: 16, desktopCurrent: false })).toBeNull()
+    expect(
+      hostPauseScalingNote({
+        host: 'desktop',
+        paused: true,
+        memoryGiB: 16,
+        desktopCurrent: true,
+      }),
+    ).toBe('Paused: maintenance slot released. All 16 GiB open to GitHub Actions.')
+    expect(
+      hostPauseScalingNote({
+        host: 'desktop',
+        paused: true,
+        memoryGiB: 16,
+        desktopCurrent: false,
+      }),
+    ).toBeNull()
   })
 
   it('signals warning only when host memory or CPU utilisation reaches 85 percent', () => {
     expect(memoryUtilizationTone(32, 52)).toBe('neutral')
     expect(memoryUtilizationTone(45, 52)).toBe('warning')
     expect(memoryUtilizationTone(0, 0)).toBe('neutral')
+  })
+
+  it('formats Pulld Bridge status across Connected, NoWorkers, and Unavailable states', () => {
+    const at = '2026-12-04T00:00:00.000Z'
+    expect(pulldBridgePresentation(undefined)).toBeNull()
+    expect(
+      pulldBridgePresentation({
+        _tag: 'Connected',
+        relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+        connectedWorkers: 1,
+        activeJobs: 2,
+        providers: [
+          {
+            kind: 'claude',
+            id: 'local:claude',
+            ready: true,
+            detail: 'Authenticated.',
+          },
+          {
+            kind: 'agy',
+            id: 'local:agy',
+            ready: false,
+            detail: 'Run agy login.',
+          },
+        ],
+        checkedAt: at,
+      }),
+    ).toEqual({
+      label: 'Connected',
+      tone: 'success',
+      relayHost: 'pulld-relay.harlanzw.workers.dev',
+      connectedBridges: 1,
+      activeJobs: 2,
+      providers: [
+        {
+          id: 'local:claude',
+          kind: 'claude',
+          label: 'Claude',
+          ready: true,
+          tone: 'success',
+          statusLabel: 'Ready',
+          detail: 'Authenticated.',
+        },
+        {
+          id: 'local:agy',
+          kind: 'agy',
+          label: 'Antigravity',
+          ready: false,
+          tone: 'warning',
+          statusLabel: 'Login needed',
+          detail: 'Run agy login.',
+        },
+      ],
+      detail: null,
+      checkedAt: at,
+    })
+    expect(
+      pulldBridgePresentation({
+        _tag: 'NoWorkers',
+        relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+        activeJobs: 0,
+        providers: [],
+        checkedAt: at,
+      }),
+    ).toMatchObject({
+      label: 'No bridges',
+      tone: 'warning',
+      connectedBridges: 0,
+      providers: [],
+    })
+    expect(
+      pulldBridgePresentation({
+        _tag: 'Unavailable',
+        relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+        reason: 'Relay health returned HTTP 503.',
+        checkedAt: at,
+      }),
+    ).toMatchObject({
+      label: 'Unavailable',
+      tone: 'warning',
+      connectedBridges: null,
+      activeJobs: null,
+      providers: [],
+      detail: 'Relay health returned HTTP 503.',
+    })
   })
 })

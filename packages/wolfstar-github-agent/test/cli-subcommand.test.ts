@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { invokesSubCommand } from '../src/cli-subcommand.ts'
 
-const rootArguments = { config: { type: 'string', alias: 'c' } } as const
+const rootArguments = {
+  config: { type: 'string', alias: 'c' },
+} as const
 
 describe('invokesSubCommand', () => {
   it('reports the sweep subcommand, so the service does not also start', () => {

@@ -60,7 +60,11 @@ export default defineEventHandler(async (event): Promise<IssueApprovalResult> =>
       tasks: triage === undefined ? [...state.tasks, task] : state.tasks,
       queue: state.queue.map((candidate) =>
         candidate === entry
-          ? { ...candidate, state: { _tag: 'Queued', work: 'issue_triage' }, updatedAt: now }
+          ? {
+              ...candidate,
+              state: { _tag: 'Queued', work: 'issue_triage' },
+              updatedAt: now,
+            }
           : candidate,
       ),
     }))
@@ -89,7 +93,13 @@ export default defineEventHandler(async (event): Promise<IssueApprovalResult> =>
     ...state,
     tasks: [...state.tasks, task],
     queue: state.queue.map((candidate) =>
-      candidate === entry ? { ...candidate, state: { _tag: 'Queued', work: 'issue_work' }, updatedAt: now } : candidate,
+      candidate === entry
+        ? {
+            ...candidate,
+            state: { _tag: 'Queued', work: 'issue_work' },
+            updatedAt: now,
+          }
+        : candidate,
     ),
   }))
   return { _tag: 'Approved', work: 'issue_work', taskId: task.id }

@@ -12,6 +12,14 @@ export const ROUTINE_MODES = ['report', 'propose'] as const satisfies readonly R
 /** Keys a repository spec entry may set. Anything else is refused by name. */
 const ALLOWED_ENTRY_KEYS = new Set(['name', 'on', 'timezone', 'mode', 'enabled', 'when'])
 
+/**
+ * Routine names retired when internal PR review moved to Pulld.
+ *
+ * Repositories still list these entries during migration; skipping them keeps
+ * every surviving Routine in `.github/routines.yml` scheduling cleanly.
+ */
+const RETIRED_ROUTINE_NAMES = new Set(['ready-digest', 'agent-feedback'])
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -50,7 +58,7 @@ function parseCronList(value: unknown): Result<string[], string> {
   return ok(crons)
 }
 
-function parseEntry(value: unknown, index: number): Result<RoutineSpecEntry, string> {
+function parseEntry(value: unknown, index: number): Result<RoutineSpecEntry | null, string> {
   if (!isRecord(value)) return err(`Write routine ${index + 1} as an object.`)
 
   const unknownKey = Object.keys(value).find((key) => !ALLOWED_ENTRY_KEYS.has(key))
@@ -58,6 +66,8 @@ function parseEntry(value: unknown, index: number): Result<RoutineSpecEntry, str
     return err(
       `Remove \`${unknownKey}\` from routine ${index + 1}. A repository sets the schedule, the mode, and enabled.`,
     )
+
+  if (typeof value.name === 'string' && RETIRED_ROUTINE_NAMES.has(value.name)) return ok(null)
 
   const name = ROUTINE_NAMES.find((candidate) => candidate === value.name)
   if (name === undefined) return err(`Name one Routine the service runs: ${ROUTINE_NAMES.join(' or ')}.`)
@@ -75,11 +85,26 @@ function parseEntry(value: unknown, index: number): Result<RoutineSpecEntry, str
   const enabled = value.enabled === undefined ? true : value.enabled
   if (typeof enabled !== 'boolean') return err(`${name}: set enabled to true or false.`)
 
-  if (value.when === undefined) return ok({ name, crons: crons.value, timeZone, mode, enabled })
+  if (value.when === undefined) {
+    return ok({
+      name,
+      crons: crons.value,
+      timeZone,
+      mode,
+      enabled,
+    })
+  }
   // Only the check-in compares the site with its last Completed run.
   if (name !== 'daily-checkin') return err(`${name}: remove \`when\`. Only daily-checkin runs when the site changed.`)
   if (value.when !== 'changed') return err(`${name}: set when to changed, or remove it.`)
-  return ok({ name, crons: crons.value, timeZone, mode, enabled, when: 'changed' })
+  return ok({
+    name,
+    crons: crons.value,
+    timeZone,
+    mode,
+    enabled,
+    when: 'changed',
+  })
 }
 
 /**
@@ -113,9 +138,11 @@ export function parseRoutineSpec(text: string): Result<RoutineSpec, string> {
   for (const [index, value] of routines.entries()) {
     const entry = parseEntry(value, index)
     if (entry._tag === 'Err') return entry
-    if (entries.some((existing) => existing.name === entry.value.name))
-      return err(`Declare ${entry.value.name} once. Give one Routine every schedule it needs.`)
-    entries.push(entry.value)
+    const parsed = entry.value
+    if (parsed === null) continue
+    if (entries.some((existing) => existing.name === parsed.name))
+      return err(`Declare ${parsed.name} once. Give one Routine every schedule it needs.`)
+    entries.push(parsed)
   }
   return ok({ routines: entries })
 }

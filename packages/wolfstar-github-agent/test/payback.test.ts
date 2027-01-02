@@ -3,8 +3,17 @@ import type { PaybackPricing, PaybackRoutineRunFact, PaybackTaskFact } from '../
 import { describe, expect, it } from 'vitest'
 import { buildPayback, paybackRoutineRunOutcome } from '../src/payback.ts'
 
-const sol = { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 }
-const pricing: PaybackPricing = { rates: { 'gpt-6.1-sol': sol }, ratesCheckedOn: '2026-11-17', hourlyValue: 150 }
+const sol = {
+  input: 2,
+  cachedInput: 0.1,
+  cacheWrite: 2.5,
+  output: 10,
+}
+const pricing: PaybackPricing = {
+  rates: { 'gpt-6.1-sol': sol },
+  ratesCheckedOn: '2026-11-17',
+  hourlyValue: 150,
+}
 
 function turn(overrides: Partial<AgentTurnRecord> & Pick<AgentTurnRecord, 'taskId' | 'role'>): AgentTurnRecord {
   return {
@@ -18,17 +27,37 @@ function turn(overrides: Partial<AgentTurnRecord> & Pick<AgentTurnRecord, 'taskI
     startedAt: '2026-11-10T00:00:00.000Z',
     completedAt: '2026-11-10T00:01:00.000Z',
     outcome: 'Answered',
-    usage: { _tag: 'Available', input: 1_000_000, cachedInput: 900_000, cacheWrite: 0, output: 10_000, reasoning: 0 },
+    usage: {
+      _tag: 'Available',
+      input: 1_000_000,
+      cachedInput: 900_000,
+      cacheWrite: 0,
+      output: 10_000,
+      reasoning: 0,
+    },
     sessionTotal: null,
     ...overrides,
   }
 }
 
 /** One turn that costs $10 at GPT-6.1 Sol rates: one million output tokens. */
-const costly = { _tag: 'Available' as const, input: 0, cachedInput: 0, cacheWrite: 0, output: 1_000_000, reasoning: 0 }
+const costly = {
+  _tag: 'Available' as const,
+  input: 0,
+  cachedInput: 0,
+  cacheWrite: 0,
+  output: 1_000_000,
+  reasoning: 0,
+}
 
 function task(taskId: string, overrides: Partial<PaybackTaskFact> = {}): PaybackTaskFact {
-  return { taskId, state: 'Completed', published: true, pullRequest: 'Merged', ...overrides }
+  return {
+    taskId,
+    state: 'Completed',
+    published: true,
+    pullRequest: 'Merged',
+    ...overrides,
+  }
 }
 
 function routineRun(runId: string, overrides: Partial<PaybackRoutineRunFact> = {}): PaybackRoutineRunFact {
@@ -57,8 +86,19 @@ describe('buildPayback', () => {
       expect.objectContaining({
         work: { _tag: 'Role', role: 'issue_work' },
         agentTurns: 2,
-        cost: { _tag: 'Priced', usd: expect.closeTo(0.78, 6), unpricedTurns: 0 },
-        outcomes: { useful: 1, wasted: 0, actionRequired: 0, open: 1, quiet: 0, unrecorded: 0 },
+        cost: {
+          _tag: 'Priced',
+          usd: expect.closeTo(0.78, 6),
+          unpricedTurns: 0,
+        },
+        outcomes: {
+          useful: 1,
+          wasted: 0,
+          actionRequired: 0,
+          open: 1,
+          quiet: 0,
+          unrecorded: 0,
+        },
         costPerUseful: expect.closeTo(0.78, 6),
         breakEvenMinutes: expect.closeTo(0.312, 6),
       }),
@@ -106,7 +146,14 @@ describe('buildPayback', () => {
 
     expect(report.kinds[0]).toEqual(
       expect.objectContaining({
-        outcomes: { useful: 2, wasted: 3, actionRequired: 0, open: 0, quiet: 0, unrecorded: 0 },
+        outcomes: {
+          useful: 2,
+          wasted: 3,
+          actionRequired: 0,
+          open: 0,
+          quiet: 0,
+          unrecorded: 0,
+        },
         wastedShare: 0.75,
         verdict: {
           _tag: 'Tune',
@@ -135,7 +182,14 @@ describe('buildPayback', () => {
 
     expect(report.kinds[0]).toEqual(
       expect.objectContaining({
-        outcomes: { useful: 4, wasted: 0, actionRequired: 1, open: 0, quiet: 0, unrecorded: 0 },
+        outcomes: {
+          useful: 4,
+          wasted: 0,
+          actionRequired: 1,
+          open: 0,
+          quiet: 0,
+          unrecorded: 0,
+        },
         wastedShare: 5 / 9,
         verdict: expect.objectContaining({ _tag: 'Tune' }),
       }),
@@ -150,7 +204,9 @@ describe('buildPayback', () => {
         routineRun('run-0', { mode: 'report' }),
         routineRun('run-1', { mode: 'report' }),
         routineRun('run-2', { mode: 'report' }),
-        routineRun('run-3', { candidates: { merged: 1, open: 0, closed: 0 } }),
+        routineRun('run-3', {
+          candidates: { merged: 1, open: 0, closed: 0 },
+        }),
       ],
       signals: [],
       pricing,
@@ -158,7 +214,14 @@ describe('buildPayback', () => {
 
     expect(report.kinds[0]).toEqual(
       expect.objectContaining({
-        outcomes: { useful: 1, wasted: 0, actionRequired: 0, open: 0, quiet: 0, unrecorded: 3 },
+        outcomes: {
+          useful: 1,
+          wasted: 0,
+          actionRequired: 0,
+          open: 0,
+          quiet: 0,
+          unrecorded: 3,
+        },
         verdict: { _tag: 'MeasureFirst', reason: 'No useful outcome is recorded for most of this work yet.' },
       }),
     )
@@ -180,7 +243,9 @@ describe('buildPayback', () => {
         task('seo-1', { state: null }),
       ],
       routineRuns: [
-        routineRun('ci-merged', { candidates: { merged: 1, open: 2, closed: 1 } }),
+        routineRun('ci-merged', {
+          candidates: { merged: 1, open: 2, closed: 1 },
+        }),
         routineRun('ci-quiet'),
         routineRun('seo-1', {
           work: { _tag: 'Routine', name: 'seo-review' },
@@ -194,15 +259,36 @@ describe('buildPayback', () => {
     expect(report.kinds.map((kind) => [kind.work, kind.outcomes])).toEqual([
       [
         { _tag: 'Role', role: 'issue_work' },
-        { useful: 1, wasted: 0, actionRequired: 0, open: 0, quiet: 0, unrecorded: 0 },
+        {
+          useful: 1,
+          wasted: 0,
+          actionRequired: 0,
+          open: 0,
+          quiet: 0,
+          unrecorded: 0,
+        },
       ],
       [
         { _tag: 'Routine', name: 'ci-review' },
-        { useful: 1, wasted: 0, actionRequired: 0, open: 0, quiet: 1, unrecorded: 0 },
+        {
+          useful: 1,
+          wasted: 0,
+          actionRequired: 0,
+          open: 0,
+          quiet: 1,
+          unrecorded: 0,
+        },
       ],
       [
         { _tag: 'Routine', name: 'seo-review' },
-        { useful: 0, wasted: 1, actionRequired: 0, open: 0, quiet: 0, unrecorded: 0 },
+        {
+          useful: 0,
+          wasted: 1,
+          actionRequired: 0,
+          open: 0,
+          quiet: 0,
+          unrecorded: 0,
+        },
       ],
     ])
   })
@@ -220,7 +306,11 @@ describe('buildPayback', () => {
             candidates: { merged: 1, open: 0, closed: 0 },
           }),
         ),
-        ...quiet.map((runId) => routineRun(runId, { work: { _tag: 'Routine', name: 'agent-retro' } })),
+        ...quiet.map((runId) =>
+          routineRun(runId, {
+            work: { _tag: 'Routine', name: 'agent-retro' },
+          }),
+        ),
       ],
       signals: [],
       pricing,
@@ -230,7 +320,14 @@ describe('buildPayback', () => {
     expect(report.kinds[0]).toEqual(
       expect.objectContaining({
         work: { _tag: 'Routine', name: 'agent-retro' },
-        outcomes: { useful: 6, wasted: 0, actionRequired: 0, open: 0, quiet: 25, unrecorded: 0 },
+        outcomes: {
+          useful: 6,
+          wasted: 0,
+          actionRequired: 0,
+          open: 0,
+          quiet: 25,
+          unrecorded: 0,
+        },
         wastedShare: 0,
         costPerUseful: expect.closeTo((31 * 0.39) / 6, 6),
         verdict: { _tag: 'Keep' },
@@ -291,9 +388,15 @@ describe('buildPayback', () => {
       ),
       tasks: [],
       routineRuns: [
-        routineRun('merged', { candidates: { merged: 1, open: 0, closed: 0 } }),
-        routineRun('closed-1', { candidates: { merged: 0, open: 0, closed: 1 } }),
-        routineRun('closed-2', { candidates: { merged: 0, open: 0, closed: 3 } }),
+        routineRun('merged', {
+          candidates: { merged: 1, open: 0, closed: 0 },
+        }),
+        routineRun('closed-1', {
+          candidates: { merged: 0, open: 0, closed: 1 },
+        }),
+        routineRun('closed-2', {
+          candidates: { merged: 0, open: 0, closed: 3 },
+        }),
         routineRun('quiet-1'),
         routineRun('quiet-2'),
       ],
@@ -303,7 +406,14 @@ describe('buildPayback', () => {
 
     expect(report.kinds[0]).toEqual(
       expect.objectContaining({
-        outcomes: { useful: 1, wasted: 2, actionRequired: 0, open: 0, quiet: 2, unrecorded: 0 },
+        outcomes: {
+          useful: 1,
+          wasted: 2,
+          actionRequired: 0,
+          open: 0,
+          quiet: 2,
+          unrecorded: 0,
+        },
         verdict: {
           _tag: 'Tune',
           reason: '67% of settled Agent turns went to closed proposals, failed scans, or Action required.',
@@ -348,7 +458,14 @@ describe('buildPayback', () => {
 
   it('leaves dollars and break-even unset for a model with no rate', () => {
     const report = buildPayback({
-      turns: [turn({ taskId: 'a', role: 'issue_work', provider: 'opencode', model: 'zai-coding-plan/glm-5.3' })],
+      turns: [
+        turn({
+          taskId: 'a',
+          role: 'issue_work',
+          provider: 'opencode',
+          model: 'zai-coding-plan/glm-5.3',
+        }),
+      ],
       tasks: [task('a')],
       routineRuns: [],
       signals: [],
@@ -357,7 +474,10 @@ describe('buildPayback', () => {
 
     expect(report.kinds[0]).toEqual(
       expect.objectContaining({
-        cost: { _tag: 'Unpriced', models: ['zai-coding-plan/glm-5.3'] },
+        cost: {
+          _tag: 'Unpriced',
+          models: ['zai-coding-plan/glm-5.3'],
+        },
         costPerUseful: null,
         breakEvenMinutes: null,
       }),
@@ -366,7 +486,14 @@ describe('buildPayback', () => {
 
   it('counts turns without usage separately instead of pricing them at zero', () => {
     const report = buildPayback({
-      turns: [turn({ taskId: 'a', role: 'review_fix', usage: { _tag: 'Unavailable' }, outcome: 'Failed' })],
+      turns: [
+        turn({
+          taskId: 'a',
+          role: 'review_fix',
+          usage: { _tag: 'Unavailable' },
+          outcome: 'Failed',
+        }),
+      ],
       tasks: [task('a', { state: 'Failed', published: false, pullRequest: 'None' })],
       routineRuns: [],
       signals: [],
@@ -391,7 +518,13 @@ describe('payback implicit signals', () => {
       turn({ taskId: 'c', role: 'conflict_resolution' }),
     ]
     const tasks = [task('a'), task('c')]
-    const without = buildPayback({ turns, tasks, routineRuns: [], signals: [], pricing })
+    const without = buildPayback({
+      turns,
+      tasks,
+      routineRuns: [],
+      signals: [],
+      pricing,
+    })
     const report = buildPayback({
       turns,
       tasks,
@@ -400,8 +533,8 @@ describe('payback implicit signals', () => {
         { kind: 'MergedUntouched', openedBy: 'issue_work', reviewed: true },
         { kind: 'HumanCommit', openedBy: 'issue_work', reviewed: true },
         { kind: 'ClosedUnmerged', openedBy: 'issue_work', reviewed: false },
-        { kind: 'LoggedFindingPickedUp', openedBy: 'review_fix', reviewed: true },
-        { kind: 'MergedUntouched', openedBy: 'baseline_repair', reviewed: false },
+        { kind: 'LoggedFindingPickedUp', openedBy: 'routine_fix', reviewed: true },
+        { kind: 'MergedUntouched', openedBy: 'batch_plan', reviewed: false },
         // Wolfstar's own pull requests: the service only reviewed them.
         { kind: 'HumanCommit', openedBy: null, reviewed: true },
         { kind: 'ClosedUnmerged', openedBy: null, reviewed: true },
@@ -439,7 +572,13 @@ describe('payback implicit signals', () => {
   it('counts a revert for Review on any pull request it reviewed, and for the work that opened it', () => {
     const turns = [turn({ taskId: 'a', role: 'issue_work' }), turn({ taskId: 'r', role: 'adversarial_review' })]
     const tasks = [task('a')]
-    const without = buildPayback({ turns, tasks, routineRuns: [], signals: [], pricing })
+    const without = buildPayback({
+      turns,
+      tasks,
+      routineRuns: [],
+      signals: [],
+      pricing,
+    })
     const report = buildPayback({
       turns,
       tasks,
@@ -465,17 +604,23 @@ describe('paybackRoutineRunOutcome', () => {
   it.each([
     [
       'one merged Candidate makes the run useful beside open ones',
-      routineRun('a', { candidates: { merged: 1, open: 3, closed: 2 } }),
+      routineRun('a', {
+        candidates: { merged: 1, open: 3, closed: 2 },
+      }),
       { _tag: 'Useful' },
     ],
     [
       'a pending Candidate keeps the run open',
-      routineRun('a', { candidates: { merged: 0, open: 1, closed: 2 } }),
+      routineRun('a', {
+        candidates: { merged: 0, open: 1, closed: 2 },
+      }),
       { _tag: 'Open' },
     ],
     [
       'Candidates that all closed unmerged waste the run',
-      routineRun('a', { candidates: { merged: 0, open: 0, closed: 2 } }),
+      routineRun('a', {
+        candidates: { merged: 0, open: 0, closed: 2 },
+      }),
       { _tag: 'Wasted', reason: 'ClosedUnmerged' },
     ],
     ['a completed scan that proposed nothing is quiet', routineRun('a'), { _tag: 'Quiet' }],

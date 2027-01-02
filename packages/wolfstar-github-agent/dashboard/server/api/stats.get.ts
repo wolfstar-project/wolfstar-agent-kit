@@ -26,8 +26,15 @@ function seeded(key: string): () => number {
 
 function dayAt(instant: number): StatsDay {
   const date = new Date(instant).toISOString().slice(0, 10)
-  if (instant < serviceStart)
-    return { date, fixCommits: 0, conflictResolutions: 0, openedPullRequests: 0, reviewFindings: 0 }
+  if (instant < serviceStart) {
+    return {
+      date,
+      fixCommits: 0,
+      conflictResolutions: 0,
+      openedPullRequests: 0,
+      reviewFindings: 0,
+    }
+  }
   const random = seeded(date)
   const weekend = [0, 6].includes(new Date(instant).getUTCDay())
   const scale = weekend ? 0.3 : 1
@@ -150,7 +157,10 @@ export default defineEventHandler((event): StatsSnapshot => {
   return {
     generatedAt: new Date().toISOString(),
     range: range.value,
-    previousRange: { from: new Date(from - (to - from)).toISOString(), to: range.value.from },
+    previousRange: {
+      from: new Date(from - (to - from)).toISOString(),
+      to: range.value.from,
+    },
     coverage: {
       pullRequestTriage:
         from < Date.parse(triageRecordingStart) && to > serviceStart
@@ -158,7 +168,10 @@ export default defineEventHandler((event): StatsSnapshot => {
           : { _tag: 'Complete' },
     },
     summary: {
-      changedPullRequests: { value: changed(days), previous: changed(previousDays) },
+      changedPullRequests: {
+        value: changed(days),
+        previous: changed(previousDays),
+      },
       conflictResolutions: comparison('conflictResolutions'),
       fixCommits: comparison('fixCommits'),
       openedPullRequests: comparison('openedPullRequests'),

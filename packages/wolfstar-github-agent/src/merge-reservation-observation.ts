@@ -41,7 +41,13 @@ export interface ReservationObservation {
 
 export function unavailableReservationObservation(at: Date): ReservationObservation {
   const unknown = { verdict: 'Unknown', reason: 'The Service could not verify the release pipeline.' } as const
-  return { mode: 'Observation', observedAt: at.toISOString(), mainSha: null, beforeMerge: unknown, afterMerge: unknown }
+  return {
+    mode: 'Observation',
+    observedAt: at.toISOString(),
+    mainSha: null,
+    beforeMerge: unknown,
+    afterMerge: unknown,
+  }
 }
 
 function newest<T>(items: T[], id: (item: T) => number): T | undefined {
@@ -190,5 +196,11 @@ export function observeMergeReservation(evidence: ReservationEvidence, at: Date)
   } else {
     afterMerge = { verdict: 'Unknown', reason: 'Delivery evidence for this main commit is missing.' }
   }
-  return { mode: 'Observation', observedAt: at.toISOString(), mainSha, beforeMerge, afterMerge }
+  return {
+    mode: 'Observation',
+    observedAt: at.toISOString(),
+    mainSha,
+    beforeMerge,
+    afterMerge,
+  }
 }

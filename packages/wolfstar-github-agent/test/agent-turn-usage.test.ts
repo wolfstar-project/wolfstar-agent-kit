@@ -20,7 +20,14 @@ const input = {
 }
 
 function usage(inputTokens: number, cachedInput: number, output: number) {
-  return { _tag: 'Available' as const, input: inputTokens, cachedInput, cacheWrite: 0, output, reasoning: 0 }
+  return {
+    _tag: 'Available' as const,
+    input: inputTokens,
+    cachedInput,
+    cacheWrite: 0,
+    output,
+    reasoning: 0,
+  }
 }
 
 /** A provider that answers each turn with the next scripted events. */
@@ -40,7 +47,10 @@ function scripted(name: AgentProvider['name'], turns: AgentEvent[][]): AgentProv
 function answered(sessionId: string, reported: AgentEvent): AgentEvent[] {
   return [
     { _tag: 'SessionStarted', sessionId },
-    { _tag: 'Message', text: JSON.stringify({ outcome: 'resolved' }) },
+    {
+      _tag: 'Message',
+      text: JSON.stringify({ outcome: 'resolved' }),
+    },
     reported,
     { _tag: 'TurnCompleted' },
   ]
@@ -69,8 +79,16 @@ function harness(provider: AgentProvider, resumedSession: string | null = null) 
 describe('agent turn usage', () => {
   it('counts only the tokens a resumed session spent in this turn', async () => {
     const provider = scripted('codex', [
-      answered('thread-1', { _tag: 'Usage', scope: 'Session', usage: usage(1_000, 400, 10) }),
-      answered('thread-1', { _tag: 'Usage', scope: 'Session', usage: usage(2_500, 1_800, 25) }),
+      answered('thread-1', {
+        _tag: 'Usage',
+        scope: 'Session',
+        usage: usage(1_000, 400, 10),
+      }),
+      answered('thread-1', {
+        _tag: 'Usage',
+        scope: 'Session',
+        usage: usage(2_500, 1_800, 25),
+      }),
     ])
     const { journal, options } = harness(provider)
 
@@ -89,11 +107,22 @@ describe('agent turn usage', () => {
     const provider = scripted('codex', [
       [
         { _tag: 'SessionStarted', sessionId: 'thread-1' },
-        { _tag: 'Message', text: JSON.stringify({ outcome: 'nearly' }) },
-        { _tag: 'Usage', scope: 'Session', usage: usage(100, 50, 20) },
+        {
+          _tag: 'Message',
+          text: JSON.stringify({ outcome: 'nearly' }),
+        },
+        {
+          _tag: 'Usage',
+          scope: 'Session',
+          usage: usage(100, 50, 20),
+        },
         { _tag: 'TurnCompleted' },
       ],
-      answered('thread-1', { _tag: 'Usage', scope: 'Session', usage: usage(260, 150, 30) }),
+      answered('thread-1', {
+        _tag: 'Usage',
+        scope: 'Session',
+        usage: usage(260, 150, 30),
+      }),
     ])
     const { options } = harness(provider)
 
@@ -116,7 +145,11 @@ describe('agent turn usage', () => {
     const provider = scripted('opencode', [
       [
         { _tag: 'SessionStarted', sessionId: 'session-9' },
-        { _tag: 'Usage', scope: 'Turn', usage: usage(700, 600, 5) },
+        {
+          _tag: 'Usage',
+          scope: 'Turn',
+          usage: usage(700, 600, 5),
+        },
         { _tag: 'Failed', reason: 'The opencode session failed: overloaded' },
       ],
     ])
@@ -142,8 +175,16 @@ describe('agent turn usage', () => {
 
   it('reports no usage when a resumed session has no earlier total on record', async () => {
     const provider = scripted('codex', [
-      answered('thread-old', { _tag: 'Usage', scope: 'Session', usage: usage(58_000_000, 55_000_000, 40_000) }),
-      answered('thread-old', { _tag: 'Usage', scope: 'Session', usage: usage(60_000_000, 57_000_000, 41_200) }),
+      answered('thread-old', {
+        _tag: 'Usage',
+        scope: 'Session',
+        usage: usage(58_000_000, 55_000_000, 40_000),
+      }),
+      answered('thread-old', {
+        _tag: 'Usage',
+        scope: 'Session',
+        usage: usage(60_000_000, 57_000_000, 41_200),
+      }),
     ])
     const { options } = harness(provider, 'thread-old')
 
@@ -159,7 +200,14 @@ describe('opencode usage', () => {
   it('counts cache reads and writes as input, the way Codex does', () => {
     const line = {
       type: 'step_finish',
-      part: { tokens: { input: 5, output: 3, reasoning: 1, cache: { read: 20, write: 2 } } },
+      part: {
+        tokens: {
+          input: 5,
+          output: 3,
+          reasoning: 1,
+          cache: { read: 20, write: 2 },
+        },
+      },
     }
 
     expect(opencodeAgentUsage(line as Parameters<typeof opencodeAgentUsage>[0])).toEqual({

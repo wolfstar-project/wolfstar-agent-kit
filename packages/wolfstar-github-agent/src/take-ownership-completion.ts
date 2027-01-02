@@ -36,6 +36,12 @@ export type CompletionResult =
   | { _tag: 'Completed'; evidence: CompletionEvidence }
 
 export interface CompletionSource {
+  isAncestor: (
+    repository: RepositoryMapping,
+    base: string,
+    head: string,
+    signal: AbortSignal,
+  ) => Promise<Result<boolean, string>>
   workflows: (
     repository: RepositoryMapping,
     target: CompletionTarget,
@@ -79,19 +85,21 @@ export async function verifyCompletion(
   if (!repository.enabled || repository.ownership !== 'owned' || policy._tag === 'Disabled')
     return { _tag: 'ActionRequired', reason: 'Take Ownership is disabled for this repository.' }
   const evidence: CompletionEvidence = { mergeSha: target.mergeSha, workflows: [], smoke: [] }
+  let skipRevisionCheck = false
+  const replacementShas = new Set<string>()
   if (policy.requiredWorkflows.length > 0) {
     const read = await source.workflows(repository, target, signal)
     if (read._tag === 'Err') return { _tag: 'Pending', reason: read.error }
     for (const name of policy.requiredWorkflows) {
-      const matches = read.value.filter(
+      const sameWorkflow = read.value.filter(
         (run) =>
-          run.source.sha === target.mergeSha &&
           run.source.branch === repository.defaultBranch &&
           (run.source._tag === 'Push' || run.source.repository.toLowerCase() === repository.github.toLowerCase()) &&
           (run.name === name ||
             run.path.split('@')[0] === `.github/workflows/${name}` ||
             run.path.split('@')[0] === name),
       )
+      const matches = sameWorkflow.filter((run) => run.source.sha === target.mergeSha)
       if (new Set(matches.map((run) => run.path.split('@')[0])).size > 1)
         return {
           _tag: 'ActionRequired',
@@ -102,6 +110,42 @@ export async function verifyCompletion(
         return { _tag: 'Pending', reason: `Workflow ${name} has no delivery run for ${target.mergeSha}.` }
       if (run.status !== 'completed')
         return { _tag: 'Pending', reason: `Workflow ${name} is ${run.status ?? 'pending'}.` }
+      if (run.conclusion === 'skipped') {
+        // Non-app commits (such as docs or CI config) legitimately skip deploy.
+        // Skip the revision SHA header check while still running HTTP 200 + BodyText smoke.
+        skipRevisionCheck = true
+        evidence.workflows.push({ name, url: run.url })
+        continue
+      }
+      if (run.conclusion === 'cancelled') {
+        // Concurrency (`cancel-in-progress: true`) cancels an older deploy when a newer commit
+        // lands on defaultBranch and deploys both commits together.
+        const runFile = run.path.split('@')[0]
+        const candidates = sameWorkflow
+          .filter((candidate) => candidate.id > run.id && candidate.path.split('@')[0] === runFile)
+          .sort((a, b) => b.id - a.id)
+        const newerRuns: CompletionWorkflow[] = []
+        for (const candidate of candidates) {
+          const ancestry = await source.isAncestor(repository, target.mergeSha, candidate.source.sha, signal)
+          if (ancestry._tag === 'Err') return { _tag: 'Pending', reason: ancestry.error }
+          if (ancestry.value) newerRuns.push(candidate)
+        }
+        const newerSuccess = newerRuns.find(
+          (candidate) => candidate.status === 'completed' && candidate.conclusion === 'success',
+        )
+        if (newerSuccess !== undefined) {
+          replacementShas.add(newerSuccess.source.sha)
+          evidence.workflows.push({ name, url: newerSuccess.url })
+          continue
+        }
+        const newerPending = newerRuns.find((candidate) => candidate.status !== 'completed')
+        if (newerPending !== undefined)
+          return {
+            _tag: 'Pending',
+            reason: `Workflow ${name} was superseded and a newer run is ${newerPending.status ?? 'pending'}.`,
+          }
+        return { _tag: 'ActionRequired', reason: `GitHub reported cancelled for ${name}.`, workflowUrl: run.url }
+      }
       if (run.conclusion !== 'success')
         return {
           _tag: 'ActionRequired',
@@ -111,6 +155,9 @@ export async function verifyCompletion(
       evidence.workflows.push({ name, url: run.url })
     }
   }
+  if (replacementShas.size > 1)
+    return { _tag: 'Pending', reason: 'Required workflows deployed different replacement commits.' }
+  const revisionSha = [...replacementShas][0] ?? target.mergeSha
   const origin = URL.parse(policy.productionUrl)
   if (origin === null || origin.protocol !== 'https:' || origin.username || origin.password)
     return { _tag: 'ActionRequired', reason: 'Take Ownership requires an HTTPS production URL without credentials.' }
@@ -129,17 +176,17 @@ export async function verifyCompletion(
       const checked: SmokeEvidence[] = []
       for (const assertion of assertions) {
         if (assertion._tag === 'Revision') {
+          if (skipRevisionCheck && replacementShas.size === 0) continue
           const served = response.headers.get(assertion.header)?.trim().toLowerCase()
           if (served === undefined || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(served))
             return { _tag: 'Pending', reason: `Waiting for a valid ${assertion.header} header at ${url.href}.` }
-          const expected =
-            served.length === 64 ? createHash('sha256').update(target.mergeSha).digest('hex') : target.mergeSha
+          const expected = served.length === 64 ? createHash('sha256').update(revisionSha).digest('hex') : revisionSha
           if (served !== expected)
             return {
               _tag: 'Pending',
-              reason: `The served revision at ${url.href} differs from merge commit ${target.mergeSha.slice(0, 12)}.`,
+              reason: `The served revision at ${url.href} differs from expected commit ${revisionSha.slice(0, 12)}.`,
             }
-          checked.push({ _tag: 'Revision', sha: target.mergeSha })
+          checked.push({ _tag: 'Revision', sha: revisionSha })
         } else {
           if (!(await responseContains(response, assertion.text)))
             return {

@@ -12,8 +12,20 @@ describe('routine history retention', () => {
         specSha: 'a',
         at: '2026-10-01T00:00:00.000Z',
         entries: [
-          { name: 'ci-review', crons: ['0 7 * * 1'], timeZone: 'UTC', mode: 'propose', enabled: true },
-          { name: 'daily-checkin', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true },
+          {
+            name: 'ci-review',
+            crons: ['0 7 * * 1'],
+            timeZone: 'UTC',
+            mode: 'propose',
+            enabled: true,
+          },
+          {
+            name: 'daily-checkin',
+            crons: ['0 7 * * *'],
+            timeZone: 'UTC',
+            mode: 'propose',
+            enabled: true,
+          },
         ],
       })
       const weekly = store.openRoutineRun({

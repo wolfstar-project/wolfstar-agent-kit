@@ -1,8 +1,6 @@
 import type { CodexOptions, Input, ThreadEvent, ThreadOptions } from '@openai/codex-sdk'
 import type { AgentEvent, AgentProvider, AgentTokenUsage, AgentTurnRequest } from './agent-provider.ts'
 import type { AgentSandbox } from './agent-sandbox.ts'
-import type { ReviewProofAuthorityFactory } from './review-proof-authority.ts'
-import type { ReviewRuntime } from './review-runtime.ts'
 import { writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import process from 'node:process'
@@ -11,7 +9,6 @@ import { agentProviderFailureReason, agentTextEvent } from './agent-provider.ts'
 import { prepareAgentSandbox } from './agent-sandbox.ts'
 import { agentSkillCatalogPrompt } from './agent-skill-catalog.ts'
 import { materializeAgentMedia } from './github-media.ts'
-import { createReviewRuntime, REVIEW_CODEX_FEATURES } from './review-runtime.ts'
 import {
   createVitalsEvidenceDirectory,
   inspectVitalsComparison,
@@ -33,7 +30,6 @@ export interface CodexThreadClient {
 
 export interface CodexProviderOptions {
   memoryPerAgentGiB?: number
-  reviewProofAuthority?: ReviewProofAuthorityFactory
   createCodex?: (options: CodexOptions) => CodexThreadClient
   readOnly?: boolean
 }
@@ -48,11 +44,12 @@ export function codexAgentEvent(event: ThreadEvent): AgentEvent | undefined {
   if (event.type === 'item.started') {
     if (event.item.type === 'command_execution') return { _tag: 'CommandStarted', command: event.item.command }
     if (event.item.type === 'web_search') return { _tag: 'WebSearch' }
-    if (event.item.type === 'file_change')
+    if (event.item.type === 'file_change') {
       return {
         _tag: 'FileChanged',
         changes: event.item.changes.map((change) => ({ path: change.path, kind: change.kind })),
       }
+    }
   }
   if (event.type === 'item.completed') {
     if (event.item.type === 'command_execution') {
@@ -63,18 +60,28 @@ export function codexAgentEvent(event: ThreadEvent): AgentEvent | undefined {
         exitCode: event.item.exit_code ?? null,
       }
     }
-    if (event.item.type === 'file_change')
+    if (event.item.type === 'file_change') {
       return {
         _tag: 'FileChanged',
         changes: event.item.changes.map((change) => ({ path: change.path, kind: change.kind })),
       }
+    }
     if (event.item.type === 'reasoning') return { _tag: 'Reasoning', text: event.item.text }
     if (event.item.type === 'agent_message') return agentTextEvent(event.item.text)
   }
   if (event.type === 'turn.completed') return { _tag: 'TurnCompleted' }
-  if (event.type === 'turn.failed')
-    return { _tag: 'Failed', reason: agentProviderFailureReason('codex', event.error.message) }
-  if (event.type === 'error') return { _tag: 'Failed', reason: agentProviderFailureReason('codex', event.message) }
+  if (event.type === 'turn.failed') {
+    return {
+      _tag: 'Failed',
+      reason: agentProviderFailureReason('codex', event.error.message),
+    }
+  }
+  if (event.type === 'error') {
+    return {
+      _tag: 'Failed',
+      reason: agentProviderFailureReason('codex', event.message),
+    }
+  }
   return undefined
 }
 
@@ -102,10 +109,11 @@ async function* providerEvents(
     const usage = codexAgentUsage(event)
     if (usage !== undefined) yield { _tag: 'Usage', usage, scope: 'Session' }
     const mapped = codexAgentEvent(event)
-    if (mapped !== undefined)
+    if (mapped !== undefined) {
       yield mapped._tag === 'Failed' && (await memoryExceeded?.())
         ? { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' }
         : mapped
+    }
   }
 }
 
@@ -140,14 +148,12 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
       (async function* () {
         const media = await materializeAgentMedia(request.media)
         let sandbox: AgentSandbox | undefined
-        let review: ReviewRuntime | undefined
         let vitalsEvidenceDirectory: string | undefined
         try {
           if (request.vitalsComparison !== undefined) {
             if (
               request.routineContext?.routineName !== 'vitals-review' ||
-              request.taskId !== request.vitalsComparison.taskId ||
-              request.toolPolicy !== undefined
+              request.taskId !== request.vitalsComparison.taskId
             )
               throw new Error('The performance evidence request has no trusted vitals Task.')
             vitalsEvidenceDirectory = await createVitalsEvidenceDirectory(
@@ -155,41 +161,16 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
               request.vitalsComparison,
             )
           }
-          if (request.toolPolicy?._tag === 'Review') {
-            if (options.reviewProofAuthority === undefined) {
-              yield { _tag: 'Failed', reason: 'The Review requires its controller proof authority.' }
-              return
-            }
-            const prepared = await createReviewRuntime({
-              request,
-              provider: 'codex',
-              environment: process.env,
-              authority: options.reviewProofAuthority,
-            })
-              .then((value) => ({ _tag: 'Ok' as const, value }))
-              .catch((error: unknown) => ({ _tag: 'Err' as const, error }))
-            if (prepared._tag === 'Err') {
-              yield {
-                _tag: 'Failed',
-                reason: `The Review tools failed to start: ${prepared.error instanceof Error ? prepared.error.message : String(prepared.error)}`,
-              }
-              return
-            }
-            review = prepared.value
-          }
           if (options.createCodex === undefined) {
             const prepared = await prepareAgentSandbox({
               workspace: request.workspace,
               environment: process.env,
               provider: 'codex',
               ...(options.memoryPerAgentGiB === undefined ? {} : { memoryPerAgentGiB: options.memoryPerAgentGiB }),
-              readOnlyPaths: [...media.paths, ...(request.instructionPaths ?? []), ...(review?.readOnlyPaths ?? [])],
+              readOnlyPaths: [...media.paths, ...(request.instructionPaths ?? [])],
               ...(vitalsEvidenceDirectory === undefined ? {} : { vitalsEvidenceDirectory }),
-              ...(review === undefined ? {} : { reviewHome: review.home, readOnly: true }),
               ...(request.taskId === undefined ? {} : { taskId: request.taskId }),
-              ...(request.routineContext === undefined || review !== undefined
-                ? {}
-                : { routineContext: request.routineContext }),
+              ...(request.routineContext === undefined ? {} : { routineContext: request.routineContext }),
               ...(options.readOnly === undefined ? {} : { readOnly: options.readOnly }),
             })
               .then((value) => ({ _tag: 'Ok' as const, value }))
@@ -197,7 +178,9 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
             if (prepared._tag === 'Err') {
               yield {
                 _tag: 'Failed',
-                reason: `The Codex Agent worker isolation failed: ${prepared.error instanceof Error ? prepared.error.message : String(prepared.error)}`,
+                reason: `The Codex Agent worker isolation failed: ${
+                  prepared.error instanceof Error ? prepared.error.message : String(prepared.error)
+                }`,
                 cause: 'sandbox-setup',
               }
               return
@@ -205,7 +188,10 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
             sandbox = prepared.value
             // Only nonsecret command data belongs in this private launch file.
             // The opaque guest environment stays on its existing environment channel.
-            const plan = JSON.stringify({ binary: sandbox.binary, args: [...sandbox.args, sandbox.providerBinary] })
+            const plan = JSON.stringify({
+              binary: sandbox.binary,
+              args: [...sandbox.args, sandbox.providerBinary],
+            })
             if (Buffer.byteLength(plan) > 1024 * 1024)
               throw new Error('The Codex Agent sandbox launch plan exceeds its size limit.')
             await writeFile(`${sandbox.adapterPath}.json`, plan, { mode: 0o600, flag: 'wx' })
@@ -214,7 +200,9 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
           // Injected clients exercise only the provider's event translation.
           const client = factory({
             ...(sandbox === undefined
-              ? { env: definedEntries(workspaceEnvironment(process.env, request.workspace, request.taskId)) }
+              ? {
+                  env: definedEntries(workspaceEnvironment(process.env, request.workspace, request.taskId)),
+                }
               : {
                   codexPathOverride: sandbox.adapterPath,
                   env: {
@@ -222,18 +210,15 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
                     WOLFSTAR_AGENT_SANDBOX_ENV: JSON.stringify(sandbox.environment),
                   },
                 }),
-            config:
-              review === undefined
-                ? { features: AGENT_CODEX_FEATURES }
-                : { features: REVIEW_CODEX_FEATURES, agents: { enabled: false, max_depth: 0 } },
+            config: { features: AGENT_CODEX_FEATURES },
           })
           const baseOptions = {
             model: request.model,
             workingDirectory: request.workspace,
-            webSearchMode: review === undefined ? 'live' : 'disabled',
+            webSearchMode: 'live',
             approvalPolicy: 'never',
             // The controller already isolates the whole process. Mutation tools cannot nest Bubblewrap inside it.
-            sandboxMode: review === undefined ? 'danger-full-access' : 'read-only',
+            sandboxMode: 'danger-full-access',
           } satisfies ThreadOptions
           const threadOptions: ThreadOptions =
             request.reasoningEffort === undefined
@@ -243,8 +228,12 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
                   modelReasoningEffort: request.reasoningEffort as NonNullable<ThreadOptions['modelReasoningEffort']>,
                 }
           const prompt = agentSkillCatalogPrompt(
-            `${request.prompt}${request.vitalsComparison === undefined ? '' : `\n\n${vitalsEvidenceInstructions(request.vitalsComparison)}`}`,
-            review === undefined ? sandbox?.skillCatalogPath : undefined,
+            `${request.prompt}${
+              request.vitalsComparison === undefined
+                ? ''
+                : `\n\n${vitalsEvidenceInstructions(request.vitalsComparison)}`
+            }`,
+            sandbox?.skillCatalogPath,
           )
           const input: Input =
             media.paths.length === 0
@@ -256,7 +245,7 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
               signal: request.signal,
             })
 
-          if (request.sessionId !== null && review === undefined) {
+          if (request.sessionId !== null) {
             try {
               const resumed = await run(client.resumeThread(request.sessionId, threadOptions))
               yield* providerEvents(resumed.events, sandbox?.memoryExceeded)
@@ -273,7 +262,6 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
           if (!(await sandbox?.memoryExceeded())) throw error
           yield { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' }
         } finally {
-          let released: Awaited<ReturnType<ReviewRuntime['release']>> | undefined
           let comparisonEvent: Extract<AgentEvent, { _tag: 'VitalsComparison' }> | undefined
           try {
             if (request.vitalsComparison !== undefined) {
@@ -291,15 +279,10 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
             try {
               await sandbox?.release()
             } finally {
-              try {
-                released = await review?.release()
-              } finally {
-                await media.release()
-              }
+              await media.release()
             }
           }
           if (comparisonEvent !== undefined) yield comparisonEvent
-          for (const text of released?.warnings ?? []) yield { _tag: 'Reasoning', text: `Controller warning: ${text}` }
         }
       })(),
   }

@@ -76,7 +76,11 @@ async function isolate() {
       submitted = true
       const result = await api<{ accepted: boolean }>(`/api/emergency-isolation/${action.value}`, {
         method: 'POST',
-        body: { ceremonyId, response, confirmation: poweroff.value ? 'POWER-OFF-HOGWILD' : 'ISOLATE-HOGWILD' },
+        body: {
+          ceremonyId,
+          response,
+          confirmation: poweroff.value ? 'POWER-OFF-HOGWILD' : 'ISOLATE-HOGWILD',
+        },
         signal,
       })
       if (result.accepted !== true) throw new Error('Unconfirmed isolation')

@@ -32,7 +32,7 @@ export function parseTerminalLocalConfig(value: unknown): TerminalLocalConfig {
       throw new Error(`Terminal ${key} must be an absolute path`)
     }
   }
-  if (typeof input.origin !== 'string') throw new Error('Terminal origin is required')
+  if (typeof input.origin !== 'string') throw new TypeError('Terminal origin is required')
   const origin = new URL(input.origin)
   if (
     origin.protocol !== 'http:' ||

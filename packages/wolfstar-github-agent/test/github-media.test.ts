@@ -21,8 +21,14 @@ function source(fetch: typeof globalThis.fetch, granted = true) {
       getToken: async (_repository, access) => {
         expect(access).toBe('read')
         return granted
-          ? { _tag: 'Ok', value: { token: 'fixture-read-token', expiresAt: '2027-01-01' } }
-          : { _tag: 'Err', error: { repository: 'owner/repo', message: 'Read access unavailable' } }
+          ? {
+              _tag: 'Ok',
+              value: { token: 'fixture-read-token', expiresAt: '2027-01-01' },
+            }
+          : {
+              _tag: 'Err',
+              error: { repository: 'owner/repo', message: 'Read access unavailable' },
+            }
       },
       invalidate: () => {},
     },
@@ -93,13 +99,18 @@ describe('controller image evidence', () => {
     const requests: Array<{ url: string; authorization: string | null }> = []
     const loader = source(async (input, options) => {
       const url = String(input)
-      requests.push({ url, authorization: new Headers(options?.headers).get('authorization') })
+      requests.push({
+        url,
+        authorization: new Headers(options?.headers).get('authorization'),
+      })
       return requests.length === 1
         ? new Response(null, {
             status: 302,
             headers: { location: 'https://github-production-user-asset-6210df.s3.amazonaws.com/diagram.svg' },
           })
-        : new Response(svg, { headers: { 'content-type': 'image/svg+xml' } })
+        : new Response(svg, {
+            headers: { 'content-type': 'image/svg+xml' },
+          })
     })
     const evidence = await loader(
       'owner/repo',
@@ -134,7 +145,10 @@ describe('controller image evidence', () => {
     let calls = 0
     const evidence = await source(async () => {
       calls++
-      return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/config' } })
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'http://127.0.0.1/config' },
+      })
     })(
       'owner/repo',
       [{ url: 'https://github.com/user-attachments/assets/a', label: 'Image' }],
@@ -159,9 +173,14 @@ describe('controller image evidence', () => {
   })
 
   it.each([
-    new Response('not an image', { headers: { 'content-type': 'text/html' } }),
+    new Response('not an image', {
+      headers: { 'content-type': 'text/html' },
+    }),
     new Response(svg, {
-      headers: { 'content-type': 'image/svg+xml', 'content-length': String(MEDIA_LIMITS.imageBytes + 1) },
+      headers: {
+        'content-type': 'image/svg+xml',
+        'content-length': String(MEDIA_LIMITS.imageBytes + 1),
+      },
     }),
     new Response('<svg xmlns="http://www.w3.org/2000/svg"><image href="file:///etc/passwd"/></svg>', {
       headers: { 'content-type': 'image/svg+xml' },
@@ -182,7 +201,12 @@ describe('controller image evidence', () => {
     '<svg xmlns="http://www.w3.org/2000/svg" width="9000" height="1"/>',
     '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><style>@import "file:///etc/passwd";</style></svg>',
   ])('refuses external SVG resources and oversized dimensions before rendering', async (input) => {
-    const evidence = await source(async () => new Response(input, { headers: { 'content-type': 'image/svg+xml' } }))(
+    const evidence = await source(
+      async () =>
+        new Response(input, {
+          headers: { 'content-type': 'image/svg+xml' },
+        }),
+    )(
       'owner/repo',
       [{ url: 'https://github.com/user-attachments/assets/a', label: 'Image' }],
       new AbortController().signal,
@@ -203,7 +227,12 @@ describe('controller image evidence', () => {
         ),
       )
       const input = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><filter id="filter"><feImage href="${path}"/></filter><rect width="20" height="10" filter="url(#filter)"/></svg>`
-      const evidence = await source(async () => new Response(input, { headers: { 'content-type': 'image/svg+xml' } }))(
+      const evidence = await source(
+        async () =>
+          new Response(input, {
+            headers: { 'content-type': 'image/svg+xml' },
+          }),
+      )(
         'owner/repo',
         [{ url: 'https://github.com/user-attachments/assets/a', label: 'Image' }],
         new AbortController().signal,
@@ -226,7 +255,9 @@ describe('controller image evidence', () => {
           cancelled = true
         },
       }),
-      { headers: { 'content-type': 'image/png' } },
+      {
+        headers: { 'content-type': 'image/png' },
+      },
     )
     const evidence = await source(async () => response)(
       'owner/repo',
@@ -264,7 +295,12 @@ describe('controller image evidence', () => {
       'iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAYAAAC0VX7mAAAAF0lEQVR4nGNkoDIYNZByMGog5YDqBgIAFJEAC2Vie2MAAAAASUVORK5CYII=',
       'base64',
     ).copy(bytes)
-    const evidence = await source(async () => new Response(bytes, { headers: { 'content-type': 'image/png' } }))(
+    const evidence = await source(
+      async () =>
+        new Response(bytes, {
+          headers: { 'content-type': 'image/png' },
+        }),
+    )(
       'owner/repo',
       Array.from({ length: 4 }, () => ({ url: 'https://github.com/user-attachments/assets/a', label: 'Image' })),
       new AbortController().signal,
@@ -280,7 +316,12 @@ describe('controller image evidence', () => {
       'base64',
     )
     bytes.writeUInt32BE(MEDIA_LIMITS.dimension + 1, 16)
-    const evidence = await source(async () => new Response(bytes, { headers: { 'content-type': 'image/png' } }))(
+    const evidence = await source(
+      async () =>
+        new Response(bytes, {
+          headers: { 'content-type': 'image/png' },
+        }),
+    )(
       'owner/repo',
       [{ url: 'https://github.com/user-attachments/assets/a', label: 'Image' }],
       new AbortController().signal,
@@ -307,10 +348,15 @@ describe('controller image evidence', () => {
     const evidence = await snapshotMedia(
       source(async (input) => {
         requested.push(String(input))
-        return new Response(svg, { headers: { 'content-type': 'image/svg+xml' } })
+        return new Response(svg, {
+          headers: { 'content-type': 'image/svg+xml' },
+        })
       }),
       'owner/repo',
-      { body: raw, imageReferences: renderedMediaReferences(raw, rendered) },
+      {
+        body: raw,
+        imageReferences: renderedMediaReferences(raw, rendered),
+      },
       new AbortController().signal,
     )
     expect(requested).toEqual(['https://private-user-images.githubusercontent.com/123/a.svg?jwt=fixture-signed-access'])
@@ -322,7 +368,10 @@ describe('controller image evidence', () => {
   })
 
   it.each([
-    { mime: 'image/svg+xml', bytes: Buffer.from(svg) },
+    {
+      mime: 'image/svg+xml',
+      bytes: Buffer.from(svg),
+    },
     {
       mime: 'image/png',
       bytes: Buffer.from(
@@ -344,7 +393,9 @@ describe('controller image evidence', () => {
                 'https://github-production-user-asset-6210df.s3.amazonaws.com/image?signature=fixture-storage-grant',
             },
           })
-        : new Response(bytes, { headers: { 'content-type': mime } })
+        : new Response(bytes, {
+            headers: { 'content-type': mime },
+          })
     })(
       'owner/repo',
       [

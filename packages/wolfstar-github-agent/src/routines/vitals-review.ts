@@ -153,7 +153,12 @@ export function parseScanRows(input: unknown): Result<LabScan[], string> {
       strategy,
       completedAt: row.completedAt,
       lighthouseVersion: row.lighthouseVersion ?? null,
-      values: { lcp: value('lcp'), fcp: value('fcp'), tbt: value('tbt'), cls: value('cls') },
+      values: {
+        lcp: value('lcp'),
+        fcp: value('fcp'),
+        tbt: value('tbt'),
+        cls: value('cls'),
+      },
     })
   }
   return ok(scans)
@@ -248,7 +253,12 @@ export function judgeLabScans(scans: readonly LabScan[]): LabJudgement[] {
         continue
       }
       const points = measuredTail.map((scan) => ({ completedAt: scan.completedAt, value: scan.values[metric]! }))
-      judged.push({ path: first.path, strategy: first.strategy, metric, verdict: judgeLabSeries(metric, points) })
+      judged.push({
+        path: first.path,
+        strategy: first.strategy,
+        metric,
+        verdict: judgeLabSeries(metric, points),
+      })
     }
   }
   return judged
@@ -404,7 +414,11 @@ function describeVerdict(metric: LabMetric, verdict: LabVerdict): string {
     case 'Unstable':
       return `Unstable: the reference Scans disagree around ${formatValue(metric, verdict.reference)}`
     case 'Poor':
-      return `Poor for the last ${verdict.scans} measured Scans since ${verdict.since}. Latest ${formatValue(metric, verdict.latest)}. ${verdict.lastReferenceAt === null ? 'There is no earlier measured reference' : `Last better Scan: ${verdict.lastReferenceAt}`}`
+      return `Poor for the last ${verdict.scans} measured Scans since ${verdict.since}. Latest ${formatValue(metric, verdict.latest)}. ${
+        verdict.lastReferenceAt === null
+          ? 'There is no earlier measured reference'
+          : `Last better Scan: ${verdict.lastReferenceAt}`
+      }`
     case 'Drop':
       return `Drop from ${formatValue(metric, verdict.reference)} to ${formatValue(metric, verdict.latest)} for ${verdict.scans} Scans, since ${verdict.since}, last reference Scan ${verdict.lastReferenceAt}`
   }
@@ -451,7 +465,10 @@ function decideField(proposals: readonly FieldProposal[], minimumViews: number):
     })
     notes.push(`- ${name}: filed as ${fingerprint}.`)
   }
-  return { candidates: [...candidates.values()], notes }
+  return {
+    candidates: [...candidates.values()],
+    notes,
+  }
 }
 
 function decideLab(proposals: readonly LabProposal[]): Decision {
@@ -497,7 +514,10 @@ function decideLab(proposals: readonly LabProposal[]): Decision {
     })
     notes.push(`- ${name}: filed as ${fingerprint}, ${described}.`)
   }
-  return { candidates: [...candidates.values()], notes }
+  return {
+    candidates: [...candidates.values()],
+    notes,
+  }
 }
 
 const PROPOSAL_PROPERTIES = {
@@ -511,7 +531,9 @@ const PROPOSAL_PROPERTIES = {
   estimatedChangedFiles: { type: 'integer', minimum: 1 },
 } as const
 
-const NULLABLE_NUMBER = { type: ['number', 'null'] } as const
+const NULLABLE_NUMBER = {
+  type: ['number', 'null'],
+} as const
 
 const SCAN_ROW_SCHEMA = {
   type: 'object',
@@ -520,9 +542,14 @@ const SCAN_ROW_SCHEMA = {
   description: 'One row copied from `nuxtseo scans list --json`. fcp comes from `scans show`; null when not read.',
   properties: {
     url: { type: 'string' },
-    strategy: { type: 'string', enum: ['mobile', 'desktop'] },
+    strategy: {
+      type: 'string',
+      enum: ['mobile', 'desktop'],
+    },
     status: { type: 'string' },
-    completedAt: { type: ['string', 'null'] },
+    completedAt: {
+      type: ['string', 'null'],
+    },
     lighthouseVersion: {
       type: ['string', 'null'],
       description: 'Copy the reported Lighthouse version. Use null only when absent.',

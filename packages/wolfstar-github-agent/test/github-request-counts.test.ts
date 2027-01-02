@@ -24,11 +24,19 @@ it.each([
     .map((value) => new Uint8Array(Buffer.from(value))),
 ])('reads rate limits across transport header formats', (headers) => {
   const reports: unknown[] = []
-  const counts = createGitHubRequestCounts({ now: () => new Date(), report: (value) => reports.push(value) })
+  const counts = createGitHubRequestCounts({
+    now: () => new Date(),
+    report: (value) => reports.push(value),
+  })
   counts.start()
   try {
     channel('undici:request:headers').publish({
-      request: { origin: 'https://api.github.com', path: '/user', method: 'GET', headers: [] },
+      request: {
+        origin: 'https://api.github.com',
+        path: '/user',
+        method: 'GET',
+        headers: [],
+      },
       response: { statusCode: 200, headers },
     })
     counts.flush()
@@ -36,7 +44,13 @@ it.each([
       expect.objectContaining({
         rows: [
           expect.objectContaining({
-            rateLimit: { _tag: 'Available', resource: 'core', remaining: 4998, used: 2, resetAt: 1791784800 },
+            rateLimit: {
+              _tag: 'Available',
+              resource: 'core',
+              remaining: 4998,
+              used: 2,
+              resetAt: 1791784800,
+            },
           }),
         ],
       }),
@@ -48,11 +62,19 @@ it.each([
 
 it('retains oversized rows in overflow totals without writing an oversized report', () => {
   const reports: { completed: number; overflow: number; rows: unknown[] }[] = []
-  const counts = createGitHubRequestCounts({ now: () => new Date(), report: (value) => reports.push(value) })
+  const counts = createGitHubRequestCounts({
+    now: () => new Date(),
+    report: (value) => reports.push(value),
+  })
   counts.start()
   try {
     channel('undici:request:headers').publish({
-      request: { origin: 'https://api.github.com', path: `/user${'/issues'.repeat(3000)}`, method: 'GET', headers: [] },
+      request: {
+        origin: 'https://api.github.com',
+        path: `/user${'/issues'.repeat(3000)}`,
+        method: 'GET',
+        headers: [],
+      },
       response: { statusCode: 200, headers: [] },
     })
     counts.stop()
@@ -65,7 +87,10 @@ it('retains oversized rows in overflow totals without writing an oversized repor
 
 it('keeps every request in complete reports below the journal line limit', () => {
   const reports: { completed: number; overflow: number; rows: unknown[] }[] = []
-  const counts = createGitHubRequestCounts({ now: () => new Date(), report: (value) => reports.push(value) })
+  const counts = createGitHubRequestCounts({
+    now: () => new Date(),
+    report: (value) => reports.push(value),
+  })
   counts.start()
   try {
     for (let index = 0; index < 512; index++) {
@@ -151,7 +176,13 @@ it('counts actual HTTP responses and 304 reuse across clients sharing one creden
             notModified: 1,
             errors: 0,
             statuses: { 200: 1, 304: 1 },
-            rateLimit: { _tag: 'Available', resource: 'core', remaining: 4998, used: 2, resetAt: 1791784800 },
+            rateLimit: {
+              _tag: 'Available',
+              resource: 'core',
+              remaining: 4998,
+              used: 2,
+              resetAt: 1791784800,
+            },
           }),
         ],
       }),
@@ -192,7 +223,12 @@ it('keeps overflow totals without retaining unbounded endpoint groups', async ()
       expect.objectContaining({
         completed: 2,
         overflow: 1,
-        rows: [expect.objectContaining({ completed: 1, credential: { _tag: 'Unauthenticated' } })],
+        rows: [
+          expect.objectContaining({
+            completed: 1,
+            credential: { _tag: 'Unauthenticated' },
+          }),
+        ],
       }),
     ])
   } finally {
@@ -208,18 +244,29 @@ it('counts transport failure once and flushes on shutdown', async () => {
   await once(server, 'listening')
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const reports: unknown[] = []
-  const counts = createGitHubRequestCounts({ origin, now: () => new Date(), report: (value) => reports.push(value) })
+  const counts = createGitHubRequestCounts({
+    origin,
+    now: () => new Date(),
+    report: (value) => reports.push(value),
+  })
   counts.start()
   try {
     await expect(
-      fetch(`${origin}/user`, { headers: { authorization: 'Bearer another-private-token' } }),
+      fetch(`${origin}/user`, {
+        headers: { authorization: 'Bearer another-private-token' },
+      }),
     ).rejects.toThrow()
     counts.stop()
     expect(reports).toEqual([
       expect.objectContaining({
         completed: 1,
         rows: [
-          expect.objectContaining({ completed: 1, errors: 1, statuses: {}, credential: { _tag: 'Unidentified' } }),
+          expect.objectContaining({
+            completed: 1,
+            errors: 1,
+            statuses: {},
+            credential: { _tag: 'Unidentified' },
+          }),
         ],
       }),
     ])

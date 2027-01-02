@@ -228,7 +228,12 @@ it.skipIf(homeOverlayMissing)('refuses a persisted path that aliases a directory
     await symlink(join(controller, 'private'), join(worker, '.cargo/registry'))
 
     await expect(
-      prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex' }),
+      prepareAgentSandbox({
+        workspace,
+        environment: { HOME: controller },
+        profilePath: profile,
+        provider: 'codex',
+      }),
     ).rejects.toThrow('without aliases')
     await expect(readdir(layers)).resolves.toEqual([])
   } finally {
@@ -279,7 +284,6 @@ it.skipIf(homeOverlayMissing)('loads the kit Codex Skills and guards from the re
     await writeFile(join(kit, 'hooks/guard.sh'), '#!/bin/bash\nawk \'/worktree add/ { print "deny" }\'\n', {
       mode: 0o755,
     })
-    // eslint-disable-next-line no-template-curly-in-string -- Codex hook files name the plugin root literally.
     await writeFile(
       join(kit, 'hooks/codex.json'),
       JSON.stringify({
@@ -287,7 +291,10 @@ it.skipIf(homeOverlayMissing)('loads the kit Codex Skills and guards from the re
           PreToolUse: [
             {
               matcher: '^Bash$',
-              hooks: [{ type: 'command', command: '${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh', timeout: 10 }],
+              hooks: [
+                // eslint-disable-next-line no-template-curly-in-string -- Codex hook files name the plugin root literally.
+                { type: 'command', command: '${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh', timeout: 10 },
+              ],
             },
           ],
         },

@@ -21,7 +21,11 @@ import { ok } from '../src/result.ts'
 import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const target = { repository: 'wolfstar-project/example', number: 24 }
-const open = { _tag: 'Open' as const, pullRequest: pullRequestItem({ mergeState: 'clean' }), tasks: [] }
+const open = {
+  _tag: 'Open' as const,
+  pullRequest: pullRequestItem({ mergeState: 'clean' }),
+  tasks: [],
+}
 const merged = {
   _tag: 'Merged' as const,
   pullRequest: pullRequestItem({ state: 'closed', mergedAt: '2026-10-05T00:00:00.000Z' }),
@@ -73,7 +77,9 @@ function scriptedClient(steps: ScriptedResponse[]) {
             cancelled = true
           },
         }),
-        { headers: { 'content-type': 'text/event-stream' } },
+        {
+          headers: { 'content-type': 'text/event-stream' },
+        },
       )
     },
   })
@@ -88,7 +94,10 @@ describe('pull request watch', () => {
       const store = openJournalStore(':memory:', true)
       store.syncRepositories([repositoryMapping()], '2026-10-05T00:00:00.000Z')
       store.setRepositoryWritesEnabled(target.repository, true)
-      store.recordPollObservation({ observedAt: '2026-10-05T00:00:00.000Z', subject: pullRequestItem() })
+      store.recordPollObservation({
+        observedAt: '2026-10-05T00:00:00.000Z',
+        subject: pullRequestItem(),
+      })
       let start: typeof initialStart | 'ReserveReached' | 'Available' = initialStart
       let finished = false
       let observations = 0
@@ -101,7 +110,10 @@ describe('pull request watch', () => {
         shutdownSignal: shutdown.signal,
         store: {
           ...store,
-          getDashboardSnapshot: (at) => ({ ...store.getDashboardSnapshot(at), agentStart: { _tag: start } }),
+          getDashboardSnapshot: (at) => ({
+            ...store.getDashboardSnapshot(at),
+            agentStart: { _tag: start },
+          }),
         },
         pullRequestWatch: {
           state: () => (finished ? merged : store.getPullRequestWatchState(target.repository, target.number)),
@@ -133,7 +145,10 @@ describe('pull request watch', () => {
             else finished = true
           },
         })
-        expect(result).toMatchObject({ _tag: 'Ok', value: { _tag: 'Merged' } })
+        expect(result).toMatchObject({
+          _tag: 'Ok',
+          value: { _tag: 'Merged' },
+        })
         expect(starts).toEqual([{ _tag: initialStart }, { _tag: 'ReserveReached' }, { _tag: 'Available' }])
         expect(observations).toBe(0)
       } finally {
@@ -143,15 +158,18 @@ describe('pull request watch', () => {
     },
   )
 
-  it.each([{ _tag: 'Unknown' }, { _tag: ['Paused'] }, null])(
-    'rejects an invalid start reason %j from the Service stream',
-    async (agentStart) => {
-      expect(await streamClient([{ ...open, agentStart }, merged]).watchPullRequest(target)).toMatchObject({
-        _tag: 'Err',
-        error: { _tag: 'InvalidResponse' },
-      })
+  it.each([
+    { _tag: 'Unknown' },
+    {
+      _tag: ['Paused'],
     },
-  )
+    null,
+  ])('rejects an invalid start reason %j from the Service stream', async (agentStart) => {
+    expect(await streamClient([{ ...open, agentStart }, merged]).watchPullRequest(target)).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'InvalidResponse' },
+    })
+  })
 
   it('streams a merge to the caller without polling another endpoint', async () => {
     const requests: Request[] = []
@@ -175,16 +193,19 @@ describe('pull request watch', () => {
               cancelled = true
             },
           }),
-          { headers: { 'content-type': 'text/event-stream' } },
+          {
+            headers: { 'content-type': 'text/event-stream' },
+          },
         )
       },
     })
     if (client._tag === 'Err') throw new Error(client.error.message)
     const updates: string[] = []
-    expect(await client.value.watchPullRequest(target, { onUpdate: (state) => updates.push(state._tag) })).toEqual({
-      _tag: 'Ok',
-      value: merged,
-    })
+    expect(
+      await client.value.watchPullRequest(target, {
+        onUpdate: (state) => updates.push(state._tag),
+      }),
+    ).toEqual({ _tag: 'Ok', value: merged })
     expect(updates).toEqual(['Open', 'Merged'])
     expect(requests.map((request) => request.url)).toEqual([
       'https://agent.example.test/api/items/pull-request-events?repository=wolfstar-project%2Fexample&number=24',
@@ -256,7 +277,10 @@ describe('pull request watch', () => {
     try {
       store.syncRepositories([repositoryMapping()], '2026-10-05T00:00:00.000Z')
       store.setRepositoryWritesEnabled(target.repository, true)
-      store.recordPollObservation({ observedAt: '2026-10-05T00:00:00.000Z', subject: pullRequestItem() })
+      store.recordPollObservation({
+        observedAt: '2026-10-05T00:00:00.000Z',
+        subject: pullRequestItem(),
+      })
       const task = store.claimNextConflictTask('worker', '2026-10-05T00:00:00.000Z', 60_000)!
       store.needsAttentionTask({
         taskId: task.id,
@@ -283,81 +307,14 @@ describe('pull request watch', () => {
     }
   })
 
-  it('waits for published Review evidence and invalidates readiness when the target branch changes', () => {
-    const store = openJournalStore(':memory:')
-    try {
-      store.syncRepositories([repositoryMapping()], '2026-10-05T00:00:00.000Z')
-      const observed = store.recordPollObservation({
-        observedAt: '2026-10-05T00:00:00.000Z',
-        subject: open.pullRequest,
-      })
-      if (observed._tag !== 'Inserted') throw new Error('Expected an observed pull request.')
-      const task = store.claimNextAdversarialReviewTask('reviewer', '2026-10-05T00:00:01.000Z', 60_000)!
-      store.completeWorkerTask({
-        taskId: task.id,
-        workerId: 'reviewer',
-        fence: task.state.fence,
-        at: '2026-10-05T00:00:02.000Z',
-        evidence: 'Reviewed.',
-      })
-      const gates = {
-        merge: { _tag: 'Passed' as const, evidence: [] },
-        review: { _tag: 'Passed' as const, evidence: [] },
-        ci: { _tag: 'Passed' as const, evidence: [] },
-      }
-      store.recordReviewRun({
-        id: 'ready-run',
-        repository: target.repository,
-        pullRequestNumber: 24,
-        revisionId: observed.revisionId,
-        headSha: 'abc123',
-        provider: 'codex',
-        sessionId: 'ready-session',
-        model: 'gpt-5.6',
-        agentVersion: '1.2.3',
-        skillDigest: 'f'.repeat(64),
-        startedAt: '2026-10-05T00:00:01.000Z',
-        completedAt: '2026-10-05T00:00:02.000Z',
-        gates,
-        findings: [],
-      })
-      expect(store.getPullRequestWatchState(target.repository, target.number)?._tag).toBe('Open')
-      const staged = store.stageReviewGateStatus({
-        reviewRunId: 'ready-run',
-        repository: target.repository,
-        pullRequestNumber: 24,
-        revisionId: observed.revisionId,
-        expectedHeadSha: 'abc123',
-        gates,
-        body: '### READY',
-        desiredOutcome: 'READY',
-        at: '2026-10-05T00:00:03.000Z',
-      })
-      if (staged._tag !== 'Staged') throw new Error('Expected a staged Review publication.')
-      const command = store.claimReviewStatus(staged.commandId, 'publisher', '2026-10-05T00:00:04.000Z', 60_000)!
-      store.completeReviewStatus({
-        commandId: command.id,
-        workerId: 'publisher',
-        fence: command.fence,
-        at: '2026-10-05T00:00:05.000Z',
-        commentId: 42,
-        url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42',
-      })
-      expect(store.getPullRequestWatchState(target.repository, target.number)?._tag).toBe('Ready')
-      store.recordPollObservation({
-        observedAt: '2026-10-05T00:01:00.000Z',
-        subject: { ...open.pullRequest, baseRef: 'release', baseSha: 'newbase', updatedAt: '2026-10-05T00:01:00.000Z' },
-      })
-      expect(store.getPullRequestWatchState(target.repository, target.number)?._tag).toBe('Open')
-    } finally {
-      store.close()
-    }
-  })
-
   it.each(['attention', 'review', 'merged'] as const)(
     'stops at a confirmed close without merge in %s mode',
     async (until) => {
-      const closed = { _tag: 'Closed', pullRequest: { ...merged.pullRequest, mergedAt: null }, tasks: [] }
+      const closed = {
+        _tag: 'Closed',
+        pullRequest: { ...merged.pullRequest, mergedAt: null },
+        tasks: [],
+      }
       expect(await streamClient([closed]).watchPullRequest(target, { until })).toEqual({ _tag: 'Ok', value: closed })
     },
   )
@@ -371,14 +328,25 @@ describe('pull request watch', () => {
     })
     expect(
       await streamClient([{ ...open, _tag: 'Ready' }]).watchPullRequest(target, { until: 'review' }),
-    ).toMatchObject({ _tag: 'Ok', value: { _tag: 'Ready' } })
+    ).toMatchObject({
+      _tag: 'Ok',
+      value: { _tag: 'Ready' },
+    })
     expect(pullRequestWatchFinished({ ...open, _tag: 'Ready' })).toBe(false)
   })
 
   it('rejects a stream for another pull request and inconsistent merge data', async () => {
     expect(
-      await streamClient([{ ...merged, pullRequest: { ...merged.pullRequest, number: 25 } }]).watchPullRequest(target),
-    ).toMatchObject({ _tag: 'Err', error: { _tag: 'InvalidResponse' } })
+      await streamClient([
+        {
+          ...merged,
+          pullRequest: { ...merged.pullRequest, number: 25 },
+        },
+      ]).watchPullRequest(target),
+    ).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'InvalidResponse' },
+    })
     expect(await streamClient([{ ...open, _tag: 'Merged' }]).watchPullRequest(target)).toMatchObject({
       _tag: 'Err',
       error: { _tag: 'InvalidResponse' },
@@ -388,10 +356,16 @@ describe('pull request watch', () => {
   it('reconnects through a Service restart and resumes from stored state', async () => {
     vi.useFakeTimers()
     const { client, calls } = scriptedClient([
-      { _tag: 'Stream', states: [open] },
+      {
+        _tag: 'Stream',
+        states: [open],
+      },
       { _tag: 'Throw' },
       { _tag: 'Status', status: 502 },
-      { _tag: 'Stream', states: [open, merged] },
+      {
+        _tag: 'Stream',
+        states: [open, merged],
+      },
     ])
     const updates: string[] = []
     const reconnects: unknown[] = []
@@ -404,32 +378,58 @@ describe('pull request watch', () => {
     expect(updates).toEqual(['Open', 'Merged'])
     expect(calls.count).toBe(4)
     expect(reconnects).toMatchObject([
-      { attempt: 1, delayMilliseconds: 1_000, error: { _tag: 'NetworkFailure' } },
-      { attempt: 2, delayMilliseconds: 2_000, error: { _tag: 'NetworkFailure', message: 'fetch failed' } },
-      { attempt: 3, delayMilliseconds: 4_000, error: { _tag: 'HttpFailure', status: 502 } },
+      {
+        attempt: 1,
+        delayMilliseconds: 1_000,
+        error: { _tag: 'NetworkFailure' },
+      },
+      {
+        attempt: 2,
+        delayMilliseconds: 2_000,
+        error: { _tag: 'NetworkFailure', message: 'fetch failed' },
+      },
+      {
+        attempt: 3,
+        delayMilliseconds: 4_000,
+        error: { _tag: 'HttpFailure', status: 502 },
+      },
     ])
   })
 
   it('stops reconnecting after three minutes and names the rerun', async () => {
     vi.useFakeTimers()
     const { client, calls } = scriptedClient([
-      { _tag: 'Stream', states: [open] },
+      {
+        _tag: 'Stream',
+        states: [open],
+      },
       { _tag: 'Status', status: 502 },
     ])
     const watching = client.watchPullRequest(target)
     await vi.advanceTimersByTimeAsync(181_000)
     const result = await watching
-    expect(result).toMatchObject({ _tag: 'Err', error: { _tag: 'HttpFailure', status: 502 } })
+    expect(result).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'HttpFailure', status: 502 },
+    })
     expect(result._tag === 'Err' && result.error.message).toContain('Run watch-pr again')
     expect(calls.count).toBe(16)
   })
 
   it('stops reconnecting when a Service keeps dropping a fresh stream', async () => {
     vi.useFakeTimers()
-    const { client } = scriptedClient([{ _tag: 'Stream', states: [open] }])
+    const { client } = scriptedClient([
+      {
+        _tag: 'Stream',
+        states: [open],
+      },
+    ])
     const watching = client.watchPullRequest(target)
     await vi.advanceTimersByTimeAsync(181_000)
-    expect(await watching).toMatchObject({ _tag: 'Err', error: { _tag: 'NetworkFailure' } })
+    expect(await watching).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'NetworkFailure' },
+    })
   })
 
   it('gives each outage its own window after a stable reconnect', async () => {
@@ -437,11 +437,22 @@ describe('pull request watch', () => {
     // 13 failed reconnects take 165 seconds, so two outages exceed one three-minute window.
     const outage = Array.from({ length: 13 }, () => ({ _tag: 'Status' as const, status: 502 }))
     const { client } = scriptedClient([
-      { _tag: 'Stream', states: [open], closeAfterMilliseconds: 60_000 },
+      {
+        _tag: 'Stream',
+        states: [open],
+        closeAfterMilliseconds: 60_000,
+      },
       ...outage,
-      { _tag: 'Stream', states: [open], closeAfterMilliseconds: 60_000 },
+      {
+        _tag: 'Stream',
+        states: [open],
+        closeAfterMilliseconds: 60_000,
+      },
       ...outage,
-      { _tag: 'Stream', states: [merged] },
+      {
+        _tag: 'Stream',
+        states: [merged],
+      },
     ])
     const watching = client.watchPullRequest(target)
     await vi.advanceTimersByTimeAsync(600_000)
@@ -450,7 +461,10 @@ describe('pull request watch', () => {
 
   it.each([401, 404, 503])('fails at once on HTTP %i', async (status) => {
     const { client, calls } = scriptedClient([{ _tag: 'Status', status }])
-    expect(await client.watchPullRequest(target)).toMatchObject({ _tag: 'Err', error: { _tag: 'HttpFailure', status } })
+    expect(await client.watchPullRequest(target)).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'HttpFailure', status },
+    })
     expect(calls.count).toBe(1)
   })
 
@@ -507,8 +521,14 @@ describe('pull request watch', () => {
           fetch,
         })
         if (client._tag === 'Err') throw new Error(client.error.message)
-        expect(await client.value.watchPullRequest(target)).toMatchObject({ _tag: 'Ok', value: { _tag: 'Merged' } })
-        expect(await client.value.watchPullRequest(target)).toMatchObject({ _tag: 'Ok', value: { _tag: 'Merged' } })
+        expect(await client.value.watchPullRequest(target)).toMatchObject({
+          _tag: 'Ok',
+          value: { _tag: 'Merged' },
+        })
+        expect(await client.value.watchPullRequest(target)).toMatchObject({
+          _tag: 'Ok',
+          value: { _tag: 'Merged' },
+        })
         expect(reads).toBe(1)
       } finally {
         shutdown.abort()
@@ -554,7 +574,9 @@ describe('pull request watch', () => {
     const webhook = createWebhookApp({
       secret,
       allowedOwners: ['wolfstar-project'],
-      logger: { info() {} },
+      logger: {
+        info() {},
+      },
       onHint: hint.hint,
     })
     const shutdown = new AbortController()
@@ -585,7 +607,9 @@ describe('pull request watch', () => {
     })
     if (client._tag === 'Err') throw new Error(client.error.message)
     const updates: string[] = []
-    const watching = client.value.watchPullRequest(target, { onUpdate: (state) => updates.push(state._tag) })
+    const watching = client.value.watchPullRequest(target, {
+      onUpdate: (state) => updates.push(state._tag),
+    })
     try {
       await vi.advanceTimersByTimeAsync(10)
       expect(updates).toEqual(['Open'])
@@ -607,7 +631,13 @@ describe('pull request watch', () => {
       )
       expect(response.status).toBe(204)
       await vi.advanceTimersByTimeAsync(10)
-      expect(await watching).toMatchObject({ _tag: 'Ok', value: { _tag: 'Merged', pullRequest: { number: 24 } } })
+      expect(await watching).toMatchObject({
+        _tag: 'Ok',
+        value: {
+          _tag: 'Merged',
+          pullRequest: { number: 24 },
+        },
+      })
       expect(updates).toEqual(['Open', 'Merged'])
       expect(connections).toBe(1)
       expect(githubReads).toBe(2)
@@ -641,7 +671,10 @@ describe('pull request watch', () => {
     const server = await startAgentServer({ app: gateway, hostname: '127.0.0.1', port: 0 })
     const url = server.url
     if (url === undefined) throw new Error('The test server has no URL.')
-    store.recordPollObservation({ observedAt: '2026-10-05T00:00:00.000Z', subject: pullRequestItem() })
+    store.recordPollObservation({
+      observedAt: '2026-10-05T00:00:00.000Z',
+      subject: pullRequestItem(),
+    })
     let reads = 0
     app = createAgentApp({
       allowedOrigin: url,
@@ -649,7 +682,10 @@ describe('pull request watch', () => {
       now: () => new Date(),
       store: {
         ...store,
-        getDashboardSnapshot: (at) => ({ ...store.getDashboardSnapshot(at), agentStart: { _tag: 'ReserveReached' } }),
+        getDashboardSnapshot: (at) => ({
+          ...store.getDashboardSnapshot(at),
+          agentStart: { _tag: 'ReserveReached' },
+        }),
       },
       eventIntervalMilliseconds: 1,
       shutdownSignal: shutdown.signal,

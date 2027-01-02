@@ -31,8 +31,9 @@ function record(value: unknown): value is Record<string, unknown> {
  * 14: fresh vitals comparison requests and provider-verified evidence carried across hosts.
  * 15: Usage events say whether they count one turn or the whole session.
  * 16: Desktop report responses can set maintenanceReserve to 0 while Agents are Paused.
+ * 17: Retire internal PR review proof callbacks and proof duplex plumbing (Pulld is canonical).
  */
-export const DESKTOP_PROTOCOL = 16
+export const DESKTOP_PROTOCOL = 17
 
 export const DESKTOP_TURN_LEASE_MILLISECONDS = 15_000
 
@@ -116,7 +117,14 @@ export function parseDesktopReport(value: unknown): DesktopReport {
           {
             updatedAt: 0,
             runners: value.jobs.jobs.map((job) =>
-              record(job) ? { activity: 'Running', name: job.runner, repository: job.repository, job } : job,
+              record(job)
+                ? {
+                    activity: 'Running',
+                    name: job.runner,
+                    repository: job.repository,
+                    job,
+                  }
+                : job,
             ),
           },
           0,
@@ -156,7 +164,7 @@ export function parseDesktopWorktree(value: unknown): DesktopWorktree {
   )
     throw new Error('The desktop Worktree origin is not a GitHub repository.')
   if (typeof value.patch !== 'string' || !Array.isArray(value.files))
-    throw new Error('Desktop Worktree data is invalid.')
+    throw new TypeError('Desktop Worktree data is invalid.')
   const history = parseDesktopHistory(value.history)
   const files = value.files.map((file) => {
     if (
@@ -169,9 +177,19 @@ export function parseDesktopWorktree(value: unknown): DesktopWorktree {
       Number(file.mode) > 0o777
     )
       throw new Error('Desktop file data is invalid.')
-    return { path: file.path, data: file.data, mode: Number(file.mode) }
+    return {
+      path: file.path,
+      data: file.data,
+      mode: Number(file.mode),
+    }
   })
-  const worktree = { head: value.head, origin: value.origin, history, patch: value.patch, files }
+  const worktree = {
+    head: value.head,
+    origin: value.origin,
+    history,
+    patch: value.patch,
+    files,
+  }
   const refusal = desktopWorktreeRefusal(worktree)
   if (refusal !== null)
     throw new Error(`The desktop cannot run a turn for ${worktree.origin}. ${refusal}`, {
@@ -211,7 +229,11 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
         event.cause !== 'resource-limit'
       )
         throw new Error('The desktop failure cause is invalid.')
-      return { _tag: 'Failed', reason: event.reason, ...(event.cause === undefined ? {} : { cause: event.cause }) }
+      return {
+        _tag: 'Failed',
+        reason: event.reason,
+        ...(event.cause === undefined ? {} : { cause: event.cause }),
+      }
     }
     if (
       event._tag === 'Progress' &&
@@ -219,8 +241,13 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
       Number.isFinite(event.percent) &&
       Number(event.percent) >= 0 &&
       Number(event.percent) <= 100
-    )
-      return { _tag: 'Progress', text: event.text, percent: Number(event.percent) }
+    ) {
+      return {
+        _tag: 'Progress',
+        text: event.text,
+        percent: Number(event.percent),
+      }
+    }
     if (event._tag === 'CommandStarted' && typeof event.command === 'string')
       return { _tag: 'CommandStarted', command: event.command }
     if (
@@ -228,13 +255,14 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
       typeof event.command === 'string' &&
       typeof event.output === 'string' &&
       (event.exitCode === null || Number.isSafeInteger(event.exitCode))
-    )
+    ) {
       return {
         _tag: 'CommandCompleted',
         command: event.command,
         output: event.output,
         exitCode: event.exitCode === null ? null : Number(event.exitCode),
       }
+    }
     if (event._tag === 'Reasoning' && typeof event.text === 'string') return { _tag: 'Reasoning', text: event.text }
     if (event._tag === 'FileChanged' && Array.isArray(event.changes)) {
       const changes = event.changes.map((change): { path: string; kind: 'add' | 'delete' | 'update' } => {
@@ -256,25 +284,31 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
       record(event.delivery)
     ) {
       const delivery = event.delivery
-      if (delivery._tag === 'Sent')
+      if (delivery._tag === 'Sent') {
         return {
           _tag: 'ContextBudgetWarned',
           cachedTokensRead: Number(event.cachedTokensRead),
           delivery: { _tag: 'Sent' },
         }
-      if (delivery._tag === 'Failed' && typeof delivery.reason === 'string')
+      }
+      if (delivery._tag === 'Failed' && typeof delivery.reason === 'string') {
         return {
           _tag: 'ContextBudgetWarned',
           cachedTokensRead: Number(event.cachedTokensRead),
           delivery: { _tag: 'Failed', reason: delivery.reason },
         }
+      }
     }
     if (
       event._tag === 'ContextBudgetExhausted' &&
       Number.isFinite(event.cachedTokensRead) &&
       Number(event.cachedTokensRead) >= 0
-    )
-      return { _tag: 'ContextBudgetExhausted', cachedTokensRead: Number(event.cachedTokensRead) }
+    ) {
+      return {
+        _tag: 'ContextBudgetExhausted',
+        cachedTokensRead: Number(event.cachedTokensRead),
+      }
+    }
     if (
       event._tag === 'Usage' &&
       record(event.usage) &&
@@ -286,7 +320,7 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
         ['input', 'cachedInput', 'cacheWrite', 'output', 'reasoning'].every(
           (key) => Number.isFinite(usage[key]) && Number(usage[key]) >= 0,
         )
-      )
+      ) {
         return {
           _tag: 'Usage',
           scope: event.scope,
@@ -299,6 +333,7 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
             reasoning: Number(usage.reasoning),
           },
         }
+      }
     }
     throw new Error('Desktop event is unsupported.')
   })

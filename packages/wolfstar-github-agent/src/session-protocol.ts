@@ -83,7 +83,10 @@ export function sessionText(value: unknown, name: string, maximum = 200): string
 }
 export function parseSessionMessage(value: unknown): SessionMessageRequest {
   const input = sessionRecord(value)
-  return { prompt: sessionText(input.prompt, 'prompt', 100_000), requestId: sessionText(input.requestId, 'request ID') }
+  return {
+    prompt: sessionText(input.prompt, 'prompt', 100_000),
+    requestId: sessionText(input.requestId, 'request ID'),
+  }
 }
 export function parseSessionHost(value: unknown): SessionHost {
   if (value !== 'desktop' && value !== 'hogwild') throw new Error('Select a supported Agent host.')

@@ -26,15 +26,30 @@ jobs:
     rest: {
       actions: {
         getJobForWorkflowRun: async () => ({
-          data: { run_id: 42, name: 'test', steps: [{ name: 'Test', conclusion: 'failure' }] },
+          data: {
+            run_id: 42,
+            name: 'test',
+            steps: [{ name: 'Test', conclusion: 'failure' }],
+          },
         }),
         downloadJobLogsForWorkflowRun: async () => ({ data: 'Missing generated imports' }),
-        getWorkflowRun: async () => ({ data: { head_sha: 'a'.repeat(40), path: '.github/workflows/test.yml' } }),
+        getWorkflowRun: async () => ({
+          data: {
+            head_sha: 'a'.repeat(40),
+            path: '.github/workflows/test.yml',
+          },
+        }),
       },
       repos: {
         getContent: async (input: { ref: string }) => {
           refs.push(input.ref)
-          return { data: { type: 'file', encoding: 'base64', content: Buffer.from(workflow).toString('base64') } }
+          return {
+            data: {
+              type: 'file',
+              encoding: 'base64',
+              content: Buffer.from(workflow).toString('base64'),
+            },
+          }
         },
       },
     },
@@ -62,9 +77,23 @@ jobs:
         ref: 'a'.repeat(40),
         job: 'test',
         steps: [
-          { _tag: 'Action', uses: 'actions/setup-node@v4', with: { 'node-version': '24' } },
-          { _tag: 'Run', name: 'Prepare', workingDirectory: 'packages/site', run: 'pnpm dev:prepare' },
-          { _tag: 'Run', name: 'Test', workingDirectory: 'packages/site', run: 'pnpm test' },
+          {
+            _tag: 'Action',
+            uses: 'actions/setup-node@v4',
+            with: { 'node-version': '24' },
+          },
+          {
+            _tag: 'Run',
+            name: 'Prepare',
+            workingDirectory: 'packages/site',
+            run: 'pnpm dev:prepare',
+          },
+          {
+            _tag: 'Run',
+            name: 'Test',
+            workingDirectory: 'packages/site',
+            run: 'pnpm test',
+          },
         ],
       },
     },
@@ -107,7 +136,9 @@ it('keeps local composite preparation, shell argv, and unresolved inputs explici
               script: 'pnpm dev:prepare',
             },
           },
-          { invocation: { _tag: 'Unavailable', reason: 'The run command contains unresolved expressions.' } },
+          {
+            invocation: { _tag: 'Unavailable', reason: 'The run command contains unresolved expressions.' },
+          },
         ],
       },
       { _tag: 'Run', run: 'pnpm test' },
@@ -170,7 +201,11 @@ it('preserves job logs when workflow metadata is unavailable', async () => {
     rest: {
       actions: {
         getJobForWorkflowRun: async () => ({
-          data: { run_id: 42, name: 'test', steps: [{ name: 'Test', conclusion: 'failure' }] },
+          data: {
+            run_id: 42,
+            name: 'test',
+            steps: [{ name: 'Test', conclusion: 'failure' }],
+          },
         }),
         downloadJobLogsForWorkflowRun: async () => ({ data: 'Missing generated imports' }),
         getWorkflowRun: async () => {
@@ -210,6 +245,11 @@ it('redacts named credentials in environment and action inputs', async () => {
     }),
   ).toMatchObject({
     _tag: 'Available',
-    steps: [{ environment: { NODE_ENV: 'test', API_TOKEN: '[redacted]' }, with: { token: '[redacted]' } }],
+    steps: [
+      {
+        environment: { NODE_ENV: 'test', API_TOKEN: '[redacted]' },
+        with: { token: '[redacted]' },
+      },
+    ],
   })
 })

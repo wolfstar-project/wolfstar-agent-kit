@@ -40,7 +40,10 @@ export function parseTerminalControllerObserverConfig(value: unknown): ConfigRes
   const origin = URL.parse(config.origin)
   if (!origin || origin.protocol !== 'https:' || origin.origin !== config.origin || origin.username || origin.password)
     return { _tag: 'Err', error: 'InvalidRequest' }
-  return { _tag: 'Ok', value: { origin: origin.origin, passwordFile: config.passwordFile } }
+  return {
+    _tag: 'Ok',
+    value: { origin: origin.origin, passwordFile: config.passwordFile },
+  }
 }
 
 /** The caller must check local authentication, Host, and Origin before handling. */

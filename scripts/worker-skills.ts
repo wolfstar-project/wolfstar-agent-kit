@@ -130,7 +130,10 @@ export async function refreshWorkerSkills(
       const staged = join(prepared, name)
       await cp(join(sourceRoot, name), staged, { recursive: true, dereference: true })
       await makePrivate(staged)
-      installs.push({ path: join(destination, name), staged })
+      installs.push({
+        path: join(destination, name),
+        staged,
+      })
     }
     if (directLink !== undefined) {
       const staged = join(staging, 'direct-link')
@@ -138,7 +141,12 @@ export async function refreshWorkerSkills(
       installs.push({ path: directLink.path, staged })
     }
     for (const [index, { path, staged }] of installs.entries()) {
-      const change = { path, backup: join(staging, 'previous', String(index)), previous: false, installed: false }
+      const change = {
+        path,
+        backup: join(staging, 'previous', String(index)),
+        previous: false,
+        installed: false,
+      }
       changes.push(change)
       if ((await metadata(change.path)) !== undefined) {
         await move(change.path, change.backup)

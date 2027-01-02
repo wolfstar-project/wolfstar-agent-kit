@@ -35,7 +35,12 @@ const triggerLabel = computed(() => {
 })
 
 function pin(model: AgentModel | null, reasoningEffort: CodexReasoningEffort | null): AgentSelection {
-  return { _tag: 'Pinned', provider: provider.value, model, reasoningEffort }
+  return {
+    _tag: 'Pinned',
+    provider: provider.value,
+    model,
+    reasoningEffort,
+  }
 }
 
 const items = computed<DropdownMenuItem[][]>(() => {
@@ -55,13 +60,23 @@ const items = computed<DropdownMenuItem[][]>(() => {
         description: orderLabel.value,
         type: 'checkbox',
         checked: selection._tag === 'Automatic',
-        onUpdateChecked: () => selectAgent({ _tag: 'Automatic', order: [...snapshot.value.agentProviderOrder] }),
+        onUpdateChecked: () =>
+          selectAgent({
+            _tag: 'Automatic',
+            order: [...snapshot.value.agentProviderOrder],
+          }),
       },
       ...AGENT_PROVIDER_NAMES.map((candidate) => ({
         label: providerLabels[candidate],
         type: 'checkbox' as const,
         checked: pinned.value?.provider === candidate,
-        onUpdateChecked: () => selectAgent({ _tag: 'Pinned', provider: candidate, model: null, reasoningEffort: null }),
+        onUpdateChecked: () =>
+          selectAgent({
+            _tag: 'Pinned',
+            provider: candidate,
+            model: null,
+            reasoningEffort: null,
+          }),
       })),
     ],
     [

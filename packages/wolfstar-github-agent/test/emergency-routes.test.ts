@@ -18,7 +18,11 @@ it('requires a public Passkey session and same-origin POST, bounds input, and bi
     id: 'fixture-key',
     label: 'Passkey',
     created: 1,
-    credential: { id: 'fixture-key', publicKey: new Uint8Array([1]), counter: 0 },
+    credential: {
+      id: 'fixture-key',
+      publicKey: new Uint8Array([1]),
+      counter: 0,
+    },
   })
   store.close()
   const browserAuth = createBrowserAuthorities({
@@ -51,7 +55,10 @@ it('requires a public Passkey session and same-origin POST, bounds input, and bi
   const request = (operation: string, overrides: Record<string, string> = {}, body = '{}', method = 'POST') =>
     app.request(`${privateOrigin}/api/emergency-isolation/${operation}`, {
       method,
-      headers: { ...headers, ...overrides },
+      headers: {
+        ...headers,
+        ...overrides,
+      },
       ...(method === 'POST' ? { body } : {}),
     })
   try {
@@ -84,7 +91,11 @@ it('requires a public Passkey session and same-origin POST, bounds input, and bi
     await request('poweroff', {}, JSON.stringify(poweroff))
     expect(proxy).toHaveBeenLastCalledWith('poweroff', poweroff)
     expect((await request('poweroff', {}, '', 'GET')).status).toBe(404)
-    const forwarded = { ceremonyId: 'one-shot', response: { id: 'fixture-key' }, confirmation: 'ISOLATE-HOGWILD' }
+    const forwarded = {
+      ceremonyId: 'one-shot',
+      response: { id: 'fixture-key' },
+      confirmation: 'ISOLATE-HOGWILD',
+    }
     await request('isolate', {}, JSON.stringify(forwarded))
     expect(proxy).toHaveBeenLastCalledWith('isolate', forwarded)
     expect((await request('status', {}, '', 'GET')).status).toBe(200)

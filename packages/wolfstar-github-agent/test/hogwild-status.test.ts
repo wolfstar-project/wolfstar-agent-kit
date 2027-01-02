@@ -59,8 +59,14 @@ const details: HogwildStatus = {
         },
       },
     },
-    { name: 'AdGuard Home', state: { _tag: 'Inactive' } },
-    { name: 'Cloudflare Tunnel', state: { _tag: 'Unavailable' } },
+    {
+      name: 'AdGuard Home',
+      state: { _tag: 'Inactive' },
+    },
+    {
+      name: 'Cloudflare Tunnel',
+      state: { _tag: 'Unavailable' },
+    },
   ],
   temperatures: {
     _tag: 'Available',
@@ -111,7 +117,10 @@ describe('hogwild status boundary', () => {
       parseHogwildStatus(
         JSON.stringify({
           ...activeStatus,
-          privateDetails: { ...activeStatus.privateDetails, load: [0.2, 0.4] },
+          privateDetails: {
+            ...activeStatus.privateDetails,
+            load: [0.2, 0.4],
+          },
         }),
       ),
     ).toEqual({ _tag: 'Err', reason: 'Hogwild sent an unsupported status payload.' })
@@ -177,7 +186,15 @@ describe('hogwild status boundary', () => {
     let history = appendHogwildSample(emptyHogwildHistory(), details, 2)
     history = appendHogwildSample(history, details, 2)
     history = appendHogwildSample(history, next, 2)
-    history = appendHogwildSample(history, { ...next, load: [0.6, 0.7, 0.8], updatedAt: next.updatedAt + 15_000 }, 2)
+    history = appendHogwildSample(
+      history,
+      {
+        ...next,
+        load: [0.6, 0.7, 0.8],
+        updatedAt: next.updatedAt + 15_000,
+      },
+      2,
+    )
 
     expect(history.load).toEqual([0.4, 0.6])
     expect(history.temperatures.CPU).toEqual([42, 42])

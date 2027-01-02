@@ -2,7 +2,8 @@ import type { DefaultBranchSource } from './github-agent-source.ts'
 import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
 import type { RepositoryMapping } from './types.ts'
-import { baselineChecksPassed } from './baseline-repair-state.ts'
+import { baselineChecksFailed, baselineChecksPassed } from './baseline-repair-state.ts'
+import { canRepairBaseline } from './repository-policy.ts'
 import { err, ok } from './result.ts'
 
 export interface BaselineRepairSweepOptions {
@@ -11,24 +12,33 @@ export interface BaselineRepairSweepOptions {
   repository: RepositoryMapping
   store: Pick<
     JournalStore,
-    'listBaselineRepairRetirementCandidates' | 'retireBaselineRepairCandidate' | 'settleEndedBaselineRepairs'
+    | 'listBaselineRepairRetirementCandidates'
+    | 'listBaselineRepairTriggers'
+    | 'mayWriteRepository'
+    | 'queueBaselineRepairForGate'
+    | 'retireBaselineRepairCandidate'
+    | 'settleEndedBaselineRepairs'
   >
 }
 
-/** Retires obsolete Baseline repair and releases its current waiting Reviews. */
+/** Retires obsolete Baseline repairs and queues new ones from verified default branch CI failures. */
 export async function retireObsoleteBaselineRepairs(
   options: BaselineRepairSweepOptions,
   signal: AbortSignal,
 ): Promise<Result<number, string>> {
-  // A Review must never wait on a repair that ended without one, red base or not.
   options.store.settleEndedBaselineRepairs(options.repository.github, options.now().toISOString())
   const candidates = options.store.listBaselineRepairRetirementCandidates(options.repository.github)
-  if (candidates.length === 0) return ok(0)
+  const triggers =
+    canRepairBaseline(options.repository) && options.store.mayWriteRepository(options.repository.github)
+      ? options.store.listBaselineRepairTriggers(options.repository.github, options.repository.defaultBranch)
+      : []
+  if (candidates.length === 0 && triggers.length === 0) return ok(0)
   if (candidates.some((candidate) => candidate.defaultBranch !== options.repository.defaultBranch))
     return err('Repository policy changed before Baseline repair refresh.')
   const snapshot = await options.github.getDefaultBranchSnapshot(options.repository, signal)
   if (snapshot._tag === 'Err') return snapshot
   if (signal.aborted) return err('Baseline repair refresh was aborted.')
+  const at = options.now().toISOString()
   const passed = baselineChecksPassed(snapshot.value.baseChecks)
   let retired = 0
   for (const candidate of candidates) {
@@ -40,10 +50,22 @@ export async function retireObsoleteBaselineRepairs(
           _tag: candidate.baseSha === snapshot.value.baseSha ? 'ChecksPassed' : 'BaseChanged',
           baseSha: snapshot.value.baseSha,
         },
-        at: options.now().toISOString(),
+        at,
       })
     ) {
       retired += 1
+    }
+  }
+  if (triggers.length > 0 && baselineChecksFailed(snapshot.value.baseChecks)) {
+    const trigger = triggers.find((candidate) => candidate.baseSha === snapshot.value.baseSha)
+    if (trigger !== undefined) {
+      options.store.queueBaselineRepairForGate({
+        repository: options.repository.github,
+        pullRequestNumber: trigger.pullRequestNumber,
+        revisionId: trigger.revisionId,
+        baseSha: snapshot.value.baseSha,
+        at,
+      })
     }
   }
   if (

@@ -100,8 +100,14 @@ async function setRouteRange(nextFrom: string, nextTo: string): Promise<void> {
   rangeMessage.value = undefined
   from.value = nextFrom
   to.value = nextTo
-  if (route.query.from === nextFrom && route.query.to === nextTo) await loadStats()
-  else await navigateTo({ path: '/stats', query: { ...route.query, from: nextFrom, to: nextTo } })
+  if (route.query.from === nextFrom && route.query.to === nextTo) {
+    await loadStats()
+  } else {
+    await navigateTo({
+      path: '/stats',
+      query: { ...route.query, from: nextFrom, to: nextTo },
+    })
+  }
 }
 
 async function applyRange(): Promise<void> {
@@ -122,7 +128,14 @@ async function initializeStats(): Promise<void> {
     const range = statsDateRange(30, currentDate.value)
     from.value = range.from
     to.value = range.to
-    await navigateTo({ path: '/stats', query: { ...route.query, ...range }, replace: true })
+    await navigateTo({
+      path: '/stats',
+      query: {
+        ...route.query,
+        ...range,
+      },
+      replace: true,
+    })
   } else {
     from.value = routeFrom
     to.value = routeTo

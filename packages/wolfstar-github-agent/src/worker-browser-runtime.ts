@@ -73,5 +73,12 @@ export async function resolveBrowserSetupRuntime(home: string): Promise<BrowserS
       if (typeof error === 'object' && error !== null && ('code' in error || 'signal' in error)) return undefined
       throw error
     })
-  return version === record.tag ? { _tag: 'Available', path: binary, version, digest: record.digest } : unavailable()
+  return version === record.tag
+    ? {
+        _tag: 'Available',
+        path: binary,
+        version,
+        digest: record.digest,
+      }
+    : unavailable()
 }

@@ -10,7 +10,12 @@ import { createBrowserAuthorities } from '../src/browser-auth-authorities.ts'
 import { openBrowserAuthStore } from '../src/browser-auth-store.ts'
 import { createTerminalServer } from '../src/terminal.ts'
 
-vi.mock('../src/terminal-helper-client.ts', () => ({ connectTerminalHelper: () => ({ close() {}, send: () => true }) }))
+vi.mock('../src/terminal-helper-client.ts', () => ({
+  connectTerminalHelper: () => ({
+    close() {},
+    send: () => true,
+  }),
+}))
 
 it('authenticates public terminal HTTP and upgrades only with the public browser session', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'public-terminal-'))
@@ -23,7 +28,11 @@ it('authenticates public terminal HTTP and upgrades only with the public browser
     id: 'key',
     label: 'Passkey',
     created: 1,
-    credential: { id: 'key', publicKey: new Uint8Array([1]), counter: 0 },
+    credential: {
+      id: 'key',
+      publicKey: new Uint8Array([1]),
+      counter: 0,
+    },
   })
   store.close()
   const auth = createBrowserAuthorities({
@@ -40,7 +49,12 @@ it('authenticates public terminal HTTP and upgrades only with the public browser
   const api = createTerminalServer({
     manager: {
       capabilities: () => ({ hostLabel: 'Hogwild' }),
-      intent: () => (running ? { session: { state: 'Running' } } : undefined),
+      intent: () =>
+        running
+          ? {
+              session: { state: 'Running' },
+            }
+          : undefined,
     } as never,
     origin,
     authorize: () => true,
@@ -83,14 +97,29 @@ it('authenticates public terminal HTTP and upgrades only with the public browser
     })
   try {
     const session = await auth.public!.handle(
-      new Request(`${publicOrigin}/api/browser-auth/session`, { headers: { host: 'agent.example.com' } }),
+      new Request(`${publicOrigin}/api/browser-auth/session`, {
+        headers: { host: 'agent.example.com' },
+      }),
     )
-    expect(await session!.json()).toMatchObject({ surface: { _tag: 'TerminalHost' } })
-    expect((await fetch(`${url}/api/terminal/capabilities`, { headers: { ...headers, cookie } })).status).toBe(200)
-    for (const credential of ['', privateCookie, passwordCookie])
+    expect(await session!.json()).toMatchObject({
+      surface: { _tag: 'TerminalHost' },
+    })
+    expect(
+      (
+        await fetch(`${url}/api/terminal/capabilities`, {
+          headers: { ...headers, cookie },
+        })
+      ).status,
+    ).toBe(200)
+    for (const credential of ['', privateCookie, passwordCookie]) {
       expect(
-        (await fetch(`${url}/api/terminal/capabilities`, { headers: { ...headers, cookie: credential } })).status,
+        (
+          await fetch(`${url}/api/terminal/capabilities`, {
+            headers: { ...headers, cookie: credential },
+          })
+        ).status,
       ).toBe(401)
+    }
     const passwordSession = await auth.public!.handle(
       new Request(`${publicOrigin}/api/browser-auth/session`, {
         headers: { host: 'agent.example.com', cookie: passwordCookie },
@@ -105,8 +134,13 @@ it('authenticates public terminal HTTP and upgrades only with the public browser
       ).status,
     ).toBe(403)
     expect(
-      (await fetch(`${url}/api/terminal/sessions`, { method: 'POST', headers: { ...headers, cookie }, body: '{}' }))
-        .status,
+      (
+        await fetch(`${url}/api/terminal/sessions`, {
+          method: 'POST',
+          headers: { ...headers, cookie },
+          body: '{}',
+        })
+      ).status,
     ).toBe(403)
     expect(await upgrade(cookie)).toContain('409 Conflict')
     expect(await upgrade(privateCookie)).toContain('403 Forbidden')
@@ -129,7 +163,13 @@ it('authenticates public terminal HTTP and upgrades only with the public browser
       }),
     )
     expect(await revoked).toBe(1008)
-    expect((await fetch(`${url}/api/terminal/capabilities`, { headers: { ...headers, cookie } })).status).toBe(401)
+    expect(
+      (
+        await fetch(`${url}/api/terminal/capabilities`, {
+          headers: { ...headers, cookie },
+        })
+      ).status,
+    ).toBe(401)
     expect(await upgrade(cookie)).toContain('403 Forbidden')
   } finally {
     await api.close()

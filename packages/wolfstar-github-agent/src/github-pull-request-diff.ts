@@ -57,9 +57,17 @@ export function createGitHubPullRequestDiff(options: {
         userAgent: 'wolfstar-github-agent',
         signal,
         createClient: (options) =>
-          new Octokit({ ...options, request: { fetch: boundedFetch } } as ConstructorParameters<typeof Octokit>[0]),
+          new Octokit({
+            ...options,
+            request: { fetch: boundedFetch },
+          } as ConstructorParameters<typeof Octokit>[0]),
       })
-      return client.request(route, { ...parameters, request: { signal } }).then((response) => response.data)
+      return client
+        .request(route, {
+          ...parameters,
+          request: { signal },
+        })
+        .then((response) => response.data)
     },
   })
 }

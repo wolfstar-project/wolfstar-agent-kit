@@ -44,14 +44,18 @@ export function extractMediaReferences(body: string): MediaReference[] {
       references.push({ url: match[2], label: match[1] || 'Image' })
     } else {
       const url = match[0].match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1]
-      if (url)
+      if (url) {
         references.push({
           url: url.replaceAll('&amp;', '&'),
           label: match[0].match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] || 'Image',
         })
+      }
     }
   }
-  return references.map((reference) => ({ ...reference, label: reference.label.slice(0, 200) }))
+  return references.map((reference) => ({
+    ...reference,
+    label: reference.label.slice(0, 200),
+  }))
 }
 
 /** Rendered GitHub HTML contains signed private image URLs. Keep raw references for Agent-facing evidence. */
@@ -148,7 +152,12 @@ export function parseAgentMedia(value: unknown): AgentMedia[] {
     )
       throw new Error('Agent image evidence is invalid or exceeds the byte limit.')
     boundedDimensions(bytes)
-    return { mime, data: candidate.data, label: candidate.label, source: candidate.source }
+    return {
+      mime,
+      data: candidate.data,
+      label: candidate.label,
+      source: candidate.source,
+    }
   })
 }
 
@@ -236,8 +245,9 @@ async function pixelImage(
   if (
     !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(mime ?? '') ||
     !imageSignature(bytes, mime as ImageMime)
-  )
+  ) {
     throw new Error('Image MIME or signature is unsupported.')
+  }
   boundedDimensions(bytes)
   return { bytes, mime: mime as ImageMime }
 }
@@ -330,7 +340,10 @@ export function createGitHubMediaSource(options: {
           (reasons.includes(error.message) || /^Image retrieval returned HTTP \d{3}\.$/.test(error.message))
             ? error.message
             : 'Image retrieval or rendering failed.'
-        result.unavailable.push({ label: reference.label.slice(0, 200), reason })
+        result.unavailable.push({
+          label: reference.label.slice(0, 200),
+          reason,
+        })
       }
     }
     if (references.length > MEDIA_LIMITS.count)
@@ -344,7 +357,12 @@ export async function materializeAgentMedia(
   value: unknown,
 ): Promise<{ paths: string[]; release: () => Promise<void> }> {
   const images = parseAgentMedia(value)
-  if (images.length === 0) return { paths: [], release: async () => {} }
+  if (images.length === 0) {
+    return {
+      paths: [],
+      release: async () => {},
+    }
+  }
   const directory = await mkdtemp(join(tmpdir(), 'agent-image-evidence-'))
   const paths: string[] = []
   try {
@@ -353,7 +371,10 @@ export async function materializeAgentMedia(
       await writeFile(path, Buffer.from(image.data, 'base64'), { mode: 0o600 })
       paths.push(path)
     }
-    return { paths, release: () => rm(directory, { recursive: true }) }
+    return {
+      paths,
+      release: () => rm(directory, { recursive: true }),
+    }
   } catch (error) {
     await rm(directory, { recursive: true })
     throw error

@@ -1,10 +1,8 @@
 import type {
   ActiveAgent,
-  AgentFeedbackInput,
   AgentSelection,
   AgentTask,
   DashboardSnapshot,
-  ItemSummary,
   PinnedAgentSelection,
   QueueEntry,
   ReviewAgent,
@@ -33,6 +31,8 @@ function emptySnapshot(): DashboardSnapshot {
     selectionMode: 'auto',
     openPullRequests: 0,
     maxOpenPullRequests: 8,
+    triageDecisions: { reviewRequired: 0, reviewSkipped: 0, couldNotDecide: 0 },
+    triageSkips: [],
     agentProfile: CODEX_AGENT_PROFILE,
     agentSelection: { _tag: 'FollowsConfiguration' },
     agentStart: { _tag: 'WritesDisabled' },
@@ -44,7 +44,6 @@ function emptySnapshot(): DashboardSnapshot {
     providerCircuits: [],
     agents: [],
     incidents: [],
-    repairRecoveryCandidates: [],
     queue: [],
     repositories: [],
     items: [],
@@ -77,10 +76,6 @@ function createDashboard() {
   const approvalErrors = ref<Record<string, string>>({})
   const cancelPending = ref<string>()
   const cancelErrors = ref<Record<string, string>>({})
-  const rerunPending = ref<string>()
-  const rerunErrors = ref<Record<string, string>>({})
-  const feedbackPending = ref<string>()
-  const feedbackErrors = ref<Record<string, string>>({})
   const repositoryPending = ref<string>()
   const dismissPending = ref<string>()
   const dismissErrors = ref<Record<string, string>>({})
@@ -103,7 +98,9 @@ function createDashboard() {
     {
       immediate: false,
       autoReconnect: { delay: 1_500 },
-      serializer: { read: (value) => JSON.parse(value ?? '{}') as DashboardSnapshot | string },
+      serializer: {
+        read: (value) => JSON.parse(value ?? '{}') as DashboardSnapshot | string,
+      },
     },
   )
 
@@ -213,13 +210,28 @@ function createDashboard() {
     )
 
   const setSelectionMode = (mode: SelectionMode): Promise<void> =>
-    control(() => $fetch('/api/agents/selection-mode', { method: 'POST', body: { mode } }))
+    control(() =>
+      $fetch('/api/agents/selection-mode', {
+        method: 'POST',
+        body: { mode },
+      }),
+    )
 
   const requestRestart = (): Promise<void> =>
-    control(() => $fetch('/api/service/restart', { method: 'POST', body: { source: 'dashboard' } }))
+    control(() =>
+      $fetch('/api/service/restart', {
+        method: 'POST',
+        body: { source: 'dashboard' },
+      }),
+    )
 
   const requestUpdate = (): Promise<void> =>
-    control(() => $fetch('/api/service/update', { method: 'POST', body: { source: 'dashboard' } }))
+    control(() =>
+      $fetch('/api/service/update', {
+        method: 'POST',
+        body: { source: 'dashboard' },
+      }),
+    )
 
   /** A switch starts the next agent turn. Work already running keeps its model. */
   const selectAgent = (selection: AgentSelection): Promise<void> =>
@@ -227,20 +239,31 @@ function createDashboard() {
 
   async function runRoutine(routineId: string, agentSelection: PinnedAgentSelection): Promise<RoutineRun | undefined> {
     if (refuseUnavailableControl()) return undefined
-    const run = await $fetch<RoutineRun>('/api/routines/run', { method: 'POST', body: { routineId, agentSelection } })
+    const run = await $fetch<RoutineRun>('/api/routines/run', {
+      method: 'POST',
+      body: { routineId, agentSelection },
+    })
     await loadState()
     return run
   }
 
   /** Agent slots apply to the next turn. Running Agents finish. */
   const setAgentSlots = (host: 'hogwild' | 'desktop', slots: number): Promise<void> =>
-    control(() => $fetch('/api/agents/slots', { method: 'POST', body: { host, slots } }))
+    control(() =>
+      $fetch('/api/agents/slots', {
+        method: 'POST',
+        body: { host, slots },
+      }),
+    )
 
   async function setRepositoryPaused(repository: string, paused: boolean): Promise<void> {
     if (refuseUnavailableControl()) return
     repositoryPending.value = repository
     controlError.value = undefined
-    return $fetch(`/api/repositories/${paused ? 'pause' : 'resume'}`, { method: 'POST', body: { repository } })
+    return $fetch(`/api/repositories/${paused ? 'pause' : 'resume'}`, {
+      method: 'POST',
+      body: { repository },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         controlError.value = failed(error)
@@ -271,40 +294,14 @@ function createDashboard() {
     return `${repository}:${number}:${revisionId}`
   }
 
-  async function rerunReview(repository: string, pullRequestNumber: number, revisionId: string): Promise<void> {
-    if (refuseUnavailableControl()) return
-    const key = itemKey(repository, pullRequestNumber, revisionId)
-    rerunPending.value = key
-    rerunErrors.value = without(rerunErrors.value, key)
-    return $fetch('/api/reviews/rerun', { method: 'POST', body: { repository, pullRequestNumber, revisionId } })
-      .then(() => loadState())
-      .catch((error: unknown) => {
-        rerunErrors.value = { ...rerunErrors.value, [key]: `${failed(error)} Refresh and retry.` }
-      })
-      .finally(() => {
-        rerunPending.value = undefined
-      })
-  }
-
-  async function recordAgentFeedback(reviewRunId: string, feedback: AgentFeedbackInput): Promise<void> {
-    if (refuseUnavailableControl()) return
-    feedbackPending.value = reviewRunId
-    feedbackErrors.value = without(feedbackErrors.value, reviewRunId)
-    return $fetch('/api/reviews/feedback', { method: 'POST', body: { reviewRunId, feedback } })
-      .then(() => loadState())
-      .catch((error: unknown) => {
-        feedbackErrors.value = { ...feedbackErrors.value, [reviewRunId]: failed(error) }
-      })
-      .finally(() => {
-        feedbackPending.value = undefined
-      })
-  }
-
   async function cancelAgentTask(taskId: string): Promise<void> {
     if (refuseUnavailableControl()) return
     cancelPending.value = taskId
     cancelErrors.value = without(cancelErrors.value, taskId)
-    return $fetch('/api/tasks/cancel', { method: 'POST', body: { taskId } })
+    return $fetch('/api/tasks/cancel', {
+      method: 'POST',
+      body: { taskId },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         cancelErrors.value = { ...cancelErrors.value, [taskId]: `${failed(error)} Refresh and retry.` }
@@ -316,26 +313,14 @@ function createDashboard() {
 
   async function approveQueueEntry(entry: QueueEntry): Promise<void> {
     if (refuseUnavailableControl()) return
-    if (entry.state._tag !== 'AwaitingApproval') return
+    if (entry.state._tag !== 'AwaitingApproval' || entry.state.kind === 'review') return
     const key = itemKey(entry.repository, entry.number, entry.revisionId)
     approvalPending.value = `${key}:${entry.state.kind}`
     approvalErrors.value = without(approvalErrors.value, key)
-    const request =
-      entry.state.kind !== 'review'
-        ? $fetch('/api/issues/approve', {
-            method: 'POST',
-            body: { repository: entry.repository, issueNumber: entry.number, revisionId: entry.revisionId },
-          })
-        : $fetch('/api/approvals', {
-            method: 'POST',
-            body: {
-              repository: entry.repository,
-              pullRequestNumber: entry.number,
-              revisionId: entry.revisionId,
-              kind: entry.state.kind,
-            },
-          })
-    return request
+    return $fetch('/api/issues/approve', {
+      method: 'POST',
+      body: { repository: entry.repository, issueNumber: entry.number, revisionId: entry.revisionId },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         approvalErrors.value = { ...approvalErrors.value, [key]: `${failed(error)} Refresh and retry.` }
@@ -374,7 +359,10 @@ function createDashboard() {
     const key = `${repository}#${itemNumber}`
     dismissPending.value = key
     dismissErrors.value = without(dismissErrors.value, key)
-    return $fetch(`/api/items/${action}`, { method: 'POST', body: { repository, itemNumber } })
+    return $fetch(`/api/items/${action}`, {
+      method: 'POST',
+      body: { repository, itemNumber },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         dismissErrors.value = { ...dismissErrors.value, [key]: `${failed(error)} Refresh and retry.` }
@@ -454,34 +442,6 @@ function createDashboard() {
     )
   }
 
-  /**
-   * Whether the controller would accept a review run for this pull request.
-   *
-   * Mirrors the store's own refusal rules, so the board never offers a control
-   * that is certain to fail.
-   */
-  function canRunReview(entry: QueueEntry): boolean {
-    const pullRequest = pullRequestFor(entry)
-    if (pullRequest === undefined || pullRequest.kind !== 'pull_request') return false
-    return (
-      pullRequest.state === 'open' &&
-      !pullRequest.draft &&
-      pullRequest.mergeState === 'clean' &&
-      pullRequest.approval._tag !== 'ReviewRequired'
-    )
-  }
-
-  /** A review can only be rerun while its pull request is still the current one. */
-  function isCurrentRevision(agent: ReviewAgent): boolean {
-    return snapshot.value.items.some(
-      (subject: ItemSummary) =>
-        subject.kind === 'pull_request' &&
-        subject.repository === agent.repository &&
-        subject.number === agent.pullRequestNumber &&
-        subject.revisionId === agent.revisionId,
-    )
-  }
-
   function start(): void {
     if (started) return
     started = true
@@ -528,10 +488,6 @@ function createDashboard() {
     approvalErrors,
     cancelPending,
     cancelErrors,
-    rerunPending,
-    rerunErrors,
-    feedbackPending,
-    feedbackErrors,
     repositoryPending,
     dismissPending,
     dismissErrors,
@@ -561,16 +517,12 @@ function createDashboard() {
     setAgentSlots,
     setRepositoryPaused,
     setRepositoryWritesEnabled,
-    rerunReview,
-    recordAgentFeedback,
     cancelAgentTask,
     approveQueueEntry,
     approvalKeyFor,
     approvalErrorFor,
     taskFor,
     pullRequestFor,
-    canRunReview,
-    isCurrentRevision,
     itemKey,
     trustedContributors,
     trustedContributorPending,

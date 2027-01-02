@@ -7,8 +7,6 @@ import type {
   ContextBudgetPhase,
 } from './agent-provider.ts'
 import type { AgentSandbox } from './agent-sandbox.ts'
-import type { ReviewProofAuthorityFactory } from './review-proof-authority.ts'
-import type { ReviewRuntime } from './review-runtime.ts'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { AGENT_MODELS } from './agent-profile.ts'
@@ -24,7 +22,6 @@ import {
 import { prepareAgentSandbox } from './agent-sandbox.ts'
 import { agentSkillCatalogPrompt } from './agent-skill-catalog.ts'
 import { materializeAgentMedia } from './github-media.ts'
-import { createReviewRuntime } from './review-runtime.ts'
 import {
   createVitalsEvidenceDirectory,
   inspectVitalsComparison,
@@ -91,14 +88,12 @@ export interface AgyProviderOptions {
   idleTimeoutMilliseconds?: number
   cachedContextBudget?: number
   memoryPerAgentGiB?: number
-  reviewProofAuthority?: ReviewProofAuthorityFactory
   spawnAgy?: (input: {
     args: string[]
     workspace: string
     environment: NodeJS.ProcessEnv
     readOnlyPaths: readonly string[]
     taskId?: string
-    review?: ReviewRuntime
     vitalsEvidenceDirectory?: string
     routineContext?: AgentTurnRequest['routineContext']
   }) => Promise<LaunchedAgyProcess>
@@ -179,15 +174,27 @@ export function agyAgentEvent(line: AgyLine, outputSchema?: unknown): AgentEvent
     }
     if (update.step_type === 'tool' || update.step_type === 'tool_call') {
       const toolName = text(update.tool_name) || text(update.tool_info?.name)
-      if (update.state === 'ACTIVE' && commandTools.has(toolName))
-        return { _tag: 'CommandStarted', command: toolCommandText(update.tool_info) }
+      if (update.state === 'ACTIVE' && commandTools.has(toolName)) {
+        return {
+          _tag: 'CommandStarted',
+          command: toolCommandText(update.tool_info),
+        }
+      }
       if (update.state === 'DONE') {
         if (searchTools.has(toolName)) return { _tag: 'WebSearch' }
         if (fileTools.has(toolName)) {
           const path = toolFilePath(update.tool_info)
           return path === ''
             ? undefined
-            : { _tag: 'FileChanged', changes: [{ path, kind: toolName === 'write_to_file' ? 'add' : 'update' }] }
+            : {
+                _tag: 'FileChanged',
+                changes: [
+                  {
+                    path,
+                    kind: toolName === 'write_to_file' ? 'add' : 'update',
+                  },
+                ],
+              }
         }
         if (commandTools.has(toolName)) {
           const failed = text(update.error) !== ''
@@ -206,46 +213,24 @@ export function agyAgentEvent(line: AgyLine, outputSchema?: unknown): AgentEvent
     const result = line.result
     if (result.status !== 'SUCCESS') {
       const reason = text(result.error) || text(result.response) || 'The agy session failed.'
-      return { _tag: 'Failed', reason: agentProviderFailureReason('agy', reason) }
+      return {
+        _tag: 'Failed',
+        reason: agentProviderFailureReason('agy', reason),
+      }
     }
     if (result.structured_output !== undefined && result.structured_output !== null)
       return agentTextEvent(JSON.stringify(result.structured_output))
     const rawText = text(result.response)
-    if (rawText.trim() !== '') return agentTextEvent(outputSchema === undefined ? rawText : extractJsonObject(rawText))
+    if (rawText.trim() !== '') {
+      return agentTextEvent(outputSchema === undefined ? rawText : extractJsonObject(rawText))
+    }
     return { _tag: 'TurnCompleted' }
   }
   return undefined
 }
 
-const WORKER_HOME_BRAIN = '/home/agent/.gemini/antigravity-cli/brain'
 const effortSuffixedModel = /^(.+)-(low|medium|high|xhigh)$/
 const agyModelSet = new Set<string>(AGENT_MODELS.agy)
-
-/** Review permissions that block direct workspace reads while allowing spilled MCP tool output in the brain directory. */
-export function agyReviewPermissions(workspace?: string): { allow: string[]; deny: string[] } {
-  return {
-    allow: ['mcp(controller_review/*)', `read_file(${WORKER_HOME_BRAIN})`],
-    deny: [
-      'command(*)',
-      'write_file(*)',
-      'read_url(*)',
-      'execute_url(*)',
-      ...(workspace === undefined ? [] : [`read_file(${workspace})`]),
-      'read_file(/home/wolfstar)',
-      'read_file(/home/agent/.config)',
-      'read_file(/home/agent/.codex)',
-      'read_file(/home/agent/.local)',
-      'read_file(/home/agent/.gemini/config)',
-      'read_file(/home/agent/.gemini/antigravity-cli/antigravity-oauth-token)',
-      'read_file(/tmp)',
-      'read_file(/etc)',
-      'read_file(/usr)',
-      'read_file(/var)',
-      'read_file(/opt)',
-      'read_file(/run)',
-    ],
-  }
-}
 
 /** Maps reasoning effort overrides onto Antigravity suffixed models without passing conflicting `--effort` flags. */
 export function resolveAgyModelSelection(model: string, reasoningEffort?: string): { model: string; effort?: string } {
@@ -263,22 +248,18 @@ export function resolveAgyModelSelection(model: string, reasoningEffort?: string
 }
 
 /** Builds CLI flags for headless NDJSON Antigravity turns inside `bwrap`. */
-export function agyArguments(
-  request: {
-    model: string
-    reasoningEffort?: string | undefined
-    outputSchema?: unknown
-    sessionId: string | null
-    workspace?: string | undefined
-  },
-  reviewMode = false,
-): string[] {
+export function agyArguments(request: {
+  model: string
+  reasoningEffort?: string | undefined
+  outputSchema?: unknown
+  sessionId: string | null
+  workspace?: string | undefined
+}): string[] {
   const selection = resolveAgyModelSelection(request.model, request.reasoningEffort)
   const settings = {
     useG1Credits: false,
     enableTerminalSandbox: false,
     toolPermission: 'always-proceed',
-    ...(reviewMode ? { permissions: agyReviewPermissions(request.workspace) } : {}),
   }
   return [
     '--output-format',
@@ -290,7 +271,6 @@ export function agyArguments(
     ...(selection.effort === undefined ? [] : ['--effort', selection.effort]),
     '--disable-slash-commands',
     '--dangerously-skip-permissions',
-    ...(reviewMode ? ['--mode', 'plan'] : []),
     ...(request.outputSchema === undefined ? [] : ['--json-schema', JSON.stringify(request.outputSchema)]),
     '--settings',
     JSON.stringify(settings),
@@ -338,10 +318,16 @@ function writeStreamInput(child: ChildProcess, content: string): Promise<void> {
       reject(new Error('The agy input stream is closed.'))
       return
     }
-    child.stdin.write(`${JSON.stringify({ event: 'user', message: { content } })}\n`, (error) => {
-      if (error) reject(error)
-      else resolve()
-    })
+    child.stdin.write(
+      `${JSON.stringify({
+        event: 'user',
+        message: { content },
+      })}\n`,
+      (error) => {
+        if (error) reject(error)
+        else resolve()
+      },
+    )
   })
 }
 
@@ -354,7 +340,6 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
     request: AgentTurnRequest,
     prompt: string,
     mediaPaths: readonly string[],
-    review: ReviewRuntime | undefined,
     vitalsEvidenceDirectory: string | undefined,
   ): AsyncGenerator<AgentEvent> {
     const taskId = request.taskId
@@ -362,7 +347,7 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
       yield { _tag: 'Failed', reason: 'The agy turn was cancelled.', cause: 'host-cancelled' }
       return
     }
-    const args = agyArguments(request, review !== undefined)
+    const args = agyArguments(request)
     let sandbox: AgentSandbox | undefined
     const launched =
       options.spawnAgy !== undefined
@@ -371,9 +356,8 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
               args,
               workspace: request.workspace,
               environment,
-              readOnlyPaths: [...mediaPaths, ...(request.instructionPaths ?? []), ...(review?.readOnlyPaths ?? [])],
+              readOnlyPaths: [...mediaPaths, ...(request.instructionPaths ?? [])],
               ...(taskId === undefined ? {} : { taskId }),
-              ...(review === undefined ? {} : { review }),
               ...(vitalsEvidenceDirectory === undefined ? {} : { vitalsEvidenceDirectory }),
               ...(request.routineContext === undefined ? {} : { routineContext: request.routineContext }),
             })
@@ -388,9 +372,8 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
               environment,
               provider: 'agy',
               ...(options.memoryPerAgentGiB === undefined ? {} : { memoryPerAgentGiB: options.memoryPerAgentGiB }),
-              readOnlyPaths: [...mediaPaths, ...(request.instructionPaths ?? []), ...(review?.readOnlyPaths ?? [])],
+              readOnlyPaths: [...mediaPaths, ...(request.instructionPaths ?? [])],
               ...(taskId === undefined ? {} : { taskId }),
-              ...(review === undefined ? {} : { reviewHome: review.home, readOnly: true }),
               ...(vitalsEvidenceDirectory === undefined ? {} : { vitalsEvidenceDirectory }),
               ...(request.routineContext === undefined ? {} : { routineContext: request.routineContext }),
             })
@@ -444,7 +427,7 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
       stop('SIGKILL')
     })
 
-    const fullPrompt = agyPromptText(request, prompt, mediaPaths, review === undefined ? skillCatalogPath : undefined)
+    const fullPrompt = agyPromptText(request, prompt, mediaPaths, skillCatalogPath)
     void writeStreamInput(child, fullPrompt).catch((error: Error) => {
       inputError = error
       stop('SIGKILL')
@@ -568,7 +551,10 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
         return
       }
       if (exit._tag === 'SpawnFailed') {
-        yield { _tag: 'Failed', reason: agentProviderFailureReason('agy', exit.error.message) }
+        yield {
+          _tag: 'Failed',
+          reason: agentProviderFailureReason('agy', exit.error.message),
+        }
         return
       }
       if (budget._tag === 'Exhausted') {
@@ -590,7 +576,10 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
       if (completed && exit.code === 0) {
         yield { _tag: 'TurnCompleted' }
       } else if (exit.code !== 0 && !failed) {
-        yield { _tag: 'Failed', reason: agyFailureReason(standardError, exit) }
+        yield {
+          _tag: 'Failed',
+          reason: agyFailureReason(standardError, exit),
+        }
       } else if (!failed && !completed) {
         yield { _tag: 'Failed', reason: 'The agy session finished without a result.' }
       }
@@ -607,14 +596,12 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
     runTurn: (request: AgentTurnRequest) =>
       (async function* () {
         const media = await materializeAgentMedia(request.media)
-        let review: ReviewRuntime | undefined
         let vitalsEvidenceDirectory: string | undefined
         try {
           if (request.vitalsComparison !== undefined) {
             if (
               request.routineContext?.routineName !== 'vitals-review' ||
-              request.taskId !== request.vitalsComparison.taskId ||
-              request.toolPolicy !== undefined
+              request.taskId !== request.vitalsComparison.taskId
             ) {
               yield { _tag: 'Failed', reason: 'The performance evidence request has no trusted vitals Task.' }
               return
@@ -624,44 +611,14 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
               request.vitalsComparison,
             )
           }
-          if (request.toolPolicy?._tag === 'Review') {
-            if (options.reviewProofAuthority === undefined) {
-              yield { _tag: 'Failed', reason: 'The Review requires its controller proof authority.' }
-              return
-            }
-            const prepared = await createReviewRuntime({
-              request,
-              provider: 'agy',
-              environment,
-              authority: options.reviewProofAuthority,
-            })
-              .then((value) => ({ _tag: 'Ok' as const, value }))
-              .catch((error: unknown) => ({
-                _tag: 'Err' as const,
-                reason: `The Review tools failed to start: ${error instanceof Error ? error.message : String(error)}`,
-              }))
-            if (prepared._tag === 'Err') {
-              yield { _tag: 'Failed', reason: prepared.reason }
-              return
-            }
-            review = prepared.value
-          }
           yield* runOnce(
             request,
             `${request.prompt}\n\n${jsonOutputInstruction(request.outputSchema)}`,
             media.paths,
-            review,
             vitalsEvidenceDirectory,
           )
         } finally {
-          let released: Awaited<ReturnType<ReviewRuntime['release']>> | undefined
-          try {
-            released = await review?.release()
-          } finally {
-            await media.release()
-          }
-          for (const warning of released?.warnings ?? [])
-            yield { _tag: 'Reasoning', text: `Controller warning: ${warning}` }
+          await media.release()
         }
       })(),
   }

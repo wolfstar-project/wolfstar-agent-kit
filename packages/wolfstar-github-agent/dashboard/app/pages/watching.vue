@@ -5,6 +5,7 @@ import type { OpenItemsFilter, RepositoryAction } from '../utils/watching.ts'
 import { useEventListener } from '@vueuse/core'
 import ConfirmModal from '../components/ConfirmModal.vue'
 import { isTypingTarget, overlayOpen } from '../utils/keyboard.ts'
+import { deriveItemScoringFace, formatTriangleWeights, resolveRepositoryProfile } from '../utils/scoring-face.ts'
 import {
   dismissedItems,
   enableWritesConsequence,
@@ -54,10 +55,28 @@ const filterInput = useTemplateRef('filterInput')
 const enabling = ref<RepositoryStatus>()
 
 const repositories = computed(() => filterRepositories(snapshot.value.repositories, repositoryQuery.value))
+const repositoryRows = computed(() =>
+  repositories.value.map((repository) => {
+    const profile = resolveRepositoryProfile(repository)
+    const pool = profile.multiAgentPool ? ' · 3-agent pool' : ''
+    const suffix = profile.configured ? '' : ' (default)'
+    return {
+      repository,
+      profile,
+      profileTitle: `${profile.label}${suffix}: ${formatTriangleWeights(profile.triangle)} · Priority ${profile.fleetPriority}${pool}`,
+    }
+  }),
+)
 const repositoriesEmptyReason = computed(() =>
   repositoriesEmpty(snapshot.value.repositories.length, repositoryQuery.value),
 )
 const openItems = computed(() => openItemsFilter(snapshot.value.items, itemsFilter.value))
+const openItemRows = computed(() =>
+  openItems.value.map((item) => ({
+    item,
+    scoring: deriveItemScoringFace(item, snapshot.value),
+  })),
+)
 const dismissed = computed(() => dismissedItems(snapshot.value.items))
 
 const itemFilters: Array<{ label: string; value: OpenItemsFilter }> = [
@@ -162,13 +181,14 @@ useHead({
         <template #head>
           <UiTableTh>Repository</UiTableTh>
           <UiTableTh numeric> Open </UiTableTh>
-          <UiTableTh visible-from="sm"> Ownership </UiTableTh>
+          <UiTableTh visible-from="sm"> Profile </UiTableTh>
+          <UiTableTh visible-from="md"> Ownership </UiTableTh>
           <UiTableTh align="right"> Last success </UiTableTh>
           <UiTableTh align="right">
             <span class="sr-only">Actions</span>
           </UiTableTh>
         </template>
-        <tr v-for="repository in repositories" :key="repository.github">
+        <tr v-for="{ repository, profile, profileTitle } in repositoryRows" :key="repository.github">
           <UiTableTd row-header size="sm">
             <span class="flex flex-wrap items-center gap-2">
               <a
@@ -201,6 +221,14 @@ useHead({
             >
           </UiTableTd>
           <UiTableTd size="sm" visible-from="sm">
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-sm" :title="profileTitle">
+              <span class="text-default">{{ profile.label }}</span>
+              <span class="hidden font-mono text-xs text-dimmed 2xl:inline">{{
+                formatTriangleWeights(profile.triangle)
+              }}</span>
+            </span>
+          </UiTableTd>
+          <UiTableTd size="sm" visible-from="md">
             <span class="text-sm text-muted">{{ repository.ownership }}</span>
           </UiTableTd>
           <UiTableTd align="right" size="sm">
@@ -263,11 +291,11 @@ useHead({
           <USkeleton v-for="row in 3" :key="row" class="h-10 rounded-sm" />
         </div>
 
-        <ul v-else-if="openItems.length > 0" class="divide-y divide-default border-y border-default" role="list">
+        <ul v-else-if="openItemRows.length > 0" class="divide-y divide-default border-y border-default" role="list">
           <li
-            v-for="item in openItems"
+            v-for="{ item, scoring } in openItemRows"
             :key="`${item.repository}#${item.number}`"
-            class="flex min-h-11 items-center px-2 py-2 transition-colors hover:bg-muted"
+            class="flex min-h-11 items-center gap-2 px-2 py-2 transition-colors hover:bg-muted"
           >
             <EntityIdentity
               :author="item.author"
@@ -278,8 +306,9 @@ useHead({
               :number="item.number"
               size="sm"
             />
+            <ScoringFacePill v-if="scoring" :face="scoring" class="ml-auto shrink-0" />
             <span
-              v-if="item.kind === 'pull_request' && item.triage !== undefined"
+              v-else-if="item.kind === 'pull_request' && item.triage !== undefined"
               :title="item.triage.reason"
               class="ml-auto shrink-0 font-mono text-xs text-dimmed"
               >{{

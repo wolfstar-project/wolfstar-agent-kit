@@ -77,7 +77,10 @@ describe('stamping one agent label', () => {
   it.each([null, {}, [null], [{ name: 5 }]])(
     'confirms a malformed label write through one authoritative read: %j',
     async (value) => {
-      reset({ reads: [[], ['wolfstar-agent-running']], added: [] })
+      reset({
+        reads: [[], ['wolfstar-agent-running']],
+        added: [],
+      })
       hoisted.state.malformedWrite = value
       expect(await source().stampAgentLabel(repositoryMapping(), 24, 'RUNNING', AbortSignal.timeout(1000))).toEqual({
         _tag: 'Ok',
@@ -106,48 +109,41 @@ describe('stamping one agent label', () => {
   })
 
   it('rejects malformed initial labels without treating them as an empty list', async () => {
-    reset({ reads: [[]], added: [] })
+    reset({
+      reads: [[]],
+      added: [],
+    })
     hoisted.state.malformedRead = {}
     expect(await source().stampAgentLabel(repositoryMapping(), 24, 'RUNNING', AbortSignal.timeout(1000))).toMatchObject(
-      { _tag: 'Err', error: expect.stringContaining('issues.get returned invalid labels (object)') },
+      {
+        _tag: 'Err',
+        error: expect.stringContaining('issues.get returned invalid labels (object)'),
+      },
     )
     expect(hoisted.state.getCalls).toBe(1)
   })
 
-  it('confirms malformed approval additions through the same strict read boundary', async () => {
-    reset({ reads: [['wolfstar-agent-review']], added: [] })
-    hoisted.state.malformedWrite = {}
-    expect(
-      await source().addApprovalLabel(repositoryMapping(), 24, 'wolfstar-agent-review', AbortSignal.timeout(1000)),
-    ).toEqual({ _tag: 'Ok', value: undefined })
-    expect(hoisted.state.getCalls).toBe(1)
-  })
-
-  it('reports both response contexts when the approval confirmation is also malformed', async () => {
-    reset({ reads: [[]], added: [] })
-    hoisted.state.malformedWrite = {}
-    hoisted.state.malformedRead = {}
-    expect(
-      await source().addApprovalLabel(repositoryMapping(), 24, 'wolfstar-agent-review', AbortSignal.timeout(1000)),
-    ).toEqual({
-      _tag: 'Err',
-      error:
-        'GitHub addLabels returned invalid labels (object). GitHub issues.get after addLabels returned invalid labels (object).',
-    })
-  })
-
   it('does not accept a malformed write when a fresh read lacks its intended label', async () => {
-    reset({ reads: [[], []], added: [] })
+    reset({
+      reads: [[], []],
+      added: [],
+    })
     hoisted.state.malformedWrite = { unexpected: 'response' }
     const result = await source().stampAgentLabel(repositoryMapping(), 24, 'RUNNING', AbortSignal.timeout(1000))
-    expect(result).toMatchObject({ _tag: 'Err', error: expect.stringContaining('did not stamp') })
+    expect(result).toMatchObject({
+      _tag: 'Err',
+      error: expect.stringContaining('did not stamp'),
+    })
     expect(hoisted.state.getCalls).toBe(2)
   })
 
   it('trusts the write answer, so a Task that settles at once still reports a landed stamp', async () => {
     // GitHub answers the write with the label, then the Task settles and takes
     // it off again. A fresh read would show it gone and call the write failed.
-    reset({ reads: [[], []], added: ['wolfstar-agent-running'] })
+    reset({
+      reads: [[], []],
+      added: ['wolfstar-agent-running'],
+    })
 
     const result = await source().stampAgentLabel(repositoryMapping(), 24, 'RUNNING', AbortSignal.timeout(1000))
 
@@ -156,7 +152,10 @@ describe('stamping one agent label', () => {
   })
 
   it('reports a stamp GitHub answered without the label', async () => {
-    reset({ reads: [[]], added: [] })
+    reset({
+      reads: [[]],
+      added: [],
+    })
 
     const result = await source().stampAgentLabel(repositoryMapping(), 24, 'RUNNING', AbortSignal.timeout(1000))
 
@@ -167,7 +166,10 @@ describe('stamping one agent label', () => {
   })
 
   it('writes nothing when the item already carries the label', async () => {
-    reset({ reads: [['wolfstar-agent-running']], added: ['wolfstar-agent-running'] })
+    reset({
+      reads: [['wolfstar-agent-running']],
+      added: ['wolfstar-agent-running'],
+    })
 
     const result = await source().stampAgentLabel(repositoryMapping(), 24, 'RUNNING', AbortSignal.timeout(1000))
 
@@ -177,7 +179,10 @@ describe('stamping one agent label', () => {
   })
 
   it('takes the verdict labels off while it stamps the Running label', async () => {
-    reset({ reads: [['wolfstar-agent-blocked']], added: ['wolfstar-agent-running', 'wolfstar-agent-blocked'] })
+    reset({
+      reads: [['wolfstar-agent-blocked']],
+      added: ['wolfstar-agent-running', 'wolfstar-agent-blocked'],
+    })
 
     const result = await source().stampAgentLabel(repositoryMapping(), 24, 'RUNNING', AbortSignal.timeout(1000))
 

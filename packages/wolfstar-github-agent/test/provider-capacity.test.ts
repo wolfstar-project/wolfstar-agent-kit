@@ -20,7 +20,12 @@ import {
 } from '../src/provider-capacity.ts'
 import { openJournalStore } from '../src/store.ts'
 
-const stubProvider = (name: AgentProviderName) => ({ name, runTurn: () => (async function* () {})() })
+function stubProvider(name: AgentProviderName) {
+  return {
+    name,
+    runTurn: () => (async function* () {})(),
+  }
+}
 
 function codexResult(usedPercent: number, windowDurationMins = WEEKLY_WINDOW_MINUTES): unknown {
   return {
@@ -60,7 +65,11 @@ describe('reading the weekly Codex window', () => {
   })
 
   it('reports unavailable when the window carries no readable numbers', () => {
-    const result = { rateLimits: { primary: { windowDurationMins: WEEKLY_WINDOW_MINUTES, usedPercent: 'most' } } }
+    const result = {
+      rateLimits: {
+        primary: { windowDurationMins: WEEKLY_WINDOW_MINUTES, usedPercent: 'most' },
+      },
+    }
 
     expect(weeklyCodexCapacity(result)).toEqual({
       _tag: 'Unavailable',
@@ -167,7 +176,10 @@ describe('resolving Agent start state', () => {
     mutationsEnabled: true,
     agentControl: { _tag: 'Running' as const },
     restartRequest: null,
-    agentSelection: { _tag: 'Automatic' as const, order: ['codex'] as const },
+    agentSelection: {
+      _tag: 'Automatic' as const,
+      order: ['codex'] as const,
+    },
   }
 
   it('names a reached Reserve without creating Action required', () => {
@@ -191,7 +203,10 @@ describe('resolving Agent start state', () => {
     expect(
       resolveAgentStartState({
         ...input,
-        agentSelection: { _tag: 'Automatic' as const, order: ['opencode', 'codex'] as const },
+        agentSelection: {
+          _tag: 'Automatic' as const,
+          order: ['opencode', 'codex'] as const,
+        },
         providerCapacities: [
           {
             provider: 'opencode',
@@ -225,7 +240,10 @@ describe('resolving Agent start state', () => {
 })
 
 describe('naming why no Agent may start', () => {
-  const selection = { _tag: 'Automatic' as const, order: ['opencode', 'codex'] as const }
+  const selection = {
+    _tag: 'Automatic' as const,
+    order: ['opencode', 'codex'] as const,
+  }
   const reserved = {
     provider: 'opencode' as const,
     reservePercent: 25,
@@ -304,9 +322,17 @@ describe('naming why no Agent may start', () => {
 
 describe('parsing an automatic Agent selection', () => {
   it('accepts an explicit preference order', () => {
-    expect(parseAgentSelection({ _tag: 'Automatic', order: ['opencode', 'codex'] })).toEqual({
+    expect(
+      parseAgentSelection({
+        _tag: 'Automatic',
+        order: ['opencode', 'codex'],
+      }),
+    ).toEqual({
       _tag: 'Ok',
-      value: { _tag: 'Automatic', order: ['opencode', 'codex'] },
+      value: {
+        _tag: 'Automatic',
+        order: ['opencode', 'codex'],
+      },
     })
   })
 
@@ -325,7 +351,12 @@ describe('parsing an automatic Agent selection', () => {
   })
 
   it('rejects a repeated provider', () => {
-    expect(parseAgentSelection({ _tag: 'Automatic', order: ['codex', 'codex'] })).toEqual({
+    expect(
+      parseAgentSelection({
+        _tag: 'Automatic',
+        order: ['codex', 'codex'],
+      }),
+    ).toEqual({
       _tag: 'Err',
       error: 'List every Agent provider once.',
     })
@@ -344,7 +375,10 @@ describe('resolving an automatic Agent selection', () => {
 
   it('asks the chooser which provider answers the next turn', () => {
     const resolved = resolveAgentSelection(
-      { _tag: 'Automatic', order: ['codex', 'opencode'] },
+      {
+        _tag: 'Automatic',
+        order: ['codex', 'opencode'],
+      },
       configured,
       () => 'opencode',
     )
@@ -353,7 +387,14 @@ describe('resolving an automatic Agent selection', () => {
   })
 
   it('keeps the first provider in order when none may spend, so the turn stays answerable', () => {
-    const resolved = resolveAgentSelection({ _tag: 'Automatic', order: ['opencode', 'codex'] }, configured, () => null)
+    const resolved = resolveAgentSelection(
+      {
+        _tag: 'Automatic',
+        order: ['opencode', 'codex'],
+      },
+      configured,
+      () => null,
+    )
 
     expect(resolved.provider).toBe('opencode')
   })
@@ -386,9 +427,18 @@ describe('storing an automatic Agent selection', () => {
   it('survives a reopen, so a restart keeps automatic selection', () => {
     const store = openJournalStore(':memory:')
     try {
-      store.selectAgent({ _tag: 'Automatic', order: ['opencode', 'codex'] }, '2026-08-27T01:00:00.000Z')
+      store.selectAgent(
+        {
+          _tag: 'Automatic',
+          order: ['opencode', 'codex'],
+        },
+        '2026-08-27T01:00:00.000Z',
+      )
 
-      expect(store.getAgentSelection()).toEqual({ _tag: 'Automatic', order: ['opencode', 'codex'] })
+      expect(store.getAgentSelection()).toEqual({
+        _tag: 'Automatic',
+        order: ['opencode', 'codex'],
+      })
     } finally {
       store.close()
     }
@@ -398,12 +448,26 @@ describe('storing an automatic Agent selection', () => {
     const store = openJournalStore(':memory:')
     try {
       store.selectAgent(
-        { _tag: 'Pinned', provider: 'opencode', model: null, reasoningEffort: null },
+        {
+          _tag: 'Pinned',
+          provider: 'opencode',
+          model: null,
+          reasoningEffort: null,
+        },
         '2026-08-27T01:00:00.000Z',
       )
-      store.selectAgent({ _tag: 'Automatic', order: ['codex', 'opencode'] }, '2026-08-27T01:01:00.000Z')
+      store.selectAgent(
+        {
+          _tag: 'Automatic',
+          order: ['codex', 'opencode'],
+        },
+        '2026-08-27T01:01:00.000Z',
+      )
 
-      expect(store.getAgentSelection()).toEqual({ _tag: 'Automatic', order: ['codex', 'opencode'] })
+      expect(store.getAgentSelection()).toEqual({
+        _tag: 'Automatic',
+        order: ['codex', 'opencode'],
+      })
     } finally {
       store.close()
     }
@@ -470,7 +534,9 @@ describe('the capacity source', () => {
     expect(source.read('opencode', 'zai-coding-plan/glm-5.3')).toMatchObject({ _tag: 'Available', usedPercent: 100 })
   })
   it('reports opencode as unavailable until the first plan reading lands', () => {
-    const source = createProviderCapacitySource({ onError: () => undefined })
+    const source = createProviderCapacitySource({
+      onError: () => undefined,
+    })
 
     expect(source.read('opencode')).toMatchObject({ _tag: 'Unavailable' })
   })
@@ -489,7 +555,9 @@ describe('the capacity source', () => {
   })
 
   it('reports Codex as unavailable until the first reading lands', () => {
-    const source = createProviderCapacitySource({ onError: () => undefined })
+    const source = createProviderCapacitySource({
+      onError: () => undefined,
+    })
 
     expect(source.read('codex')).toMatchObject({ _tag: 'Unavailable' })
   })
@@ -520,7 +588,14 @@ describe('reading the GLM Coding Plan quota', () => {
     data: {
       level: 'max',
       limits: [
-        { type: 'CREDIT_LIMIT', unit: 3, number: 5, usage: 28_000, currentValue: 31, nextResetTime: 1_787_816_752_166 },
+        {
+          type: 'CREDIT_LIMIT',
+          unit: 3,
+          number: 5,
+          usage: 28_000,
+          currentValue: 31,
+          nextResetTime: 1_787_816_752_166,
+        },
         {
           type: 'CREDIT_LIMIT',
           unit: 6,
@@ -559,23 +634,37 @@ describe('reading the GLM Coding Plan quota', () => {
   })
 
   it('reports unavailable when the plan answers no windows', () => {
-    expect(zaiPlanCapacity({ data: { limits: [] } })).toEqual({
+    expect(
+      zaiPlanCapacity({
+        data: { limits: [] },
+      }),
+    ).toEqual({
       _tag: 'Unavailable',
       reason: 'The GLM Coding Plan answered no quota windows.',
     })
   })
 
   it('reports unavailable when a window carries no readable numbers', () => {
-    expect(zaiPlanCapacity({ data: { limits: [{ usage: 'lots', currentValue: 1 }] } })).toEqual({
+    expect(
+      zaiPlanCapacity({
+        data: {
+          limits: [{ usage: 'lots', currentValue: 1 }],
+        },
+      }),
+    ).toEqual({
       _tag: 'Unavailable',
       reason: 'The GLM Coding Plan answered no readable quota window.',
     })
   })
 
   it('ignores a window whose allowance is zero, so it never divides by it', () => {
-    expect(zaiPlanCapacity({ data: { limits: [{ usage: 0, currentValue: 0 }] } })).toMatchObject({
-      _tag: 'Unavailable',
-    })
+    expect(
+      zaiPlanCapacity({
+        data: {
+          limits: [{ usage: 0, currentValue: 0 }],
+        },
+      }),
+    ).toMatchObject({ _tag: 'Unavailable' })
   })
 
   it('names the HTTP status when the plan refuses the quota read', async () => {
@@ -593,7 +682,9 @@ describe('reading the GLM Coding Plan quota', () => {
     const capacity = await readZaiCapacity({
       apiKey: 'key',
       fetchQuota: async () => {
-        throw new TypeError('fetch failed', { cause: { code: 'ENETUNREACH' } })
+        throw new TypeError('fetch failed', {
+          cause: { code: 'ENETUNREACH' },
+        })
       },
     })
 
@@ -612,7 +703,16 @@ it('reads the ZAI quota credential from native OpenCode V2 settings', () => {
   const root = mkdtempSync(join(tmpdir(), 'zai-v2-'))
   try {
     const path = join(root, 'opencode.json')
-    writeFileSync(path, JSON.stringify({ providers: { 'zai-coding-plan': { settings: { apiKey: ' fixture-key ' } } } }))
+    writeFileSync(
+      path,
+      JSON.stringify({
+        providers: {
+          'zai-coding-plan': {
+            settings: { apiKey: ' fixture-key ' },
+          },
+        },
+      }),
+    )
     expect(readZaiApiKey(path)).toBe('fixture-key')
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -623,7 +723,16 @@ it('recognizes the Go login from native OpenCode V2 provider settings', () => {
   const root = mkdtempSync(join(tmpdir(), 'go-v2-'))
   try {
     const path = join(root, 'opencode.json')
-    writeFileSync(path, JSON.stringify({ providers: { 'opencode-go': { settings: { apiKey: 'fixture-key' } } } }))
+    writeFileSync(
+      path,
+      JSON.stringify({
+        providers: {
+          'opencode-go': {
+            settings: { apiKey: 'fixture-key' },
+          },
+        },
+      }),
+    )
     expect(readOpencodeGoCapacity(path)).toEqual({ _tag: 'Unpublished' })
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -699,7 +808,12 @@ describe('a Codex reading that confirms usage', () => {
   const available: ProviderCapacity = { _tag: 'Available', usedPercent: 7, resetsAt: '2026-11-27T04:02:29.000Z' }
 
   it('reads a usage refusal as a full window, so it stops starts', () => {
-    expect(weeklyCodexCapacity({ ...(codexResult(7) as object), ordinaryUsageAllowed: false })).toEqual({
+    expect(
+      weeklyCodexCapacity({
+        ...(codexResult(7) as object),
+        ordinaryUsageAllowed: false,
+      }),
+    ).toEqual({
       _tag: 'Available',
       usedPercent: 100,
       resetsAt: new Date(1_800_000_000_000).toISOString(),

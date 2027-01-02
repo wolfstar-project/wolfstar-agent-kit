@@ -5,7 +5,12 @@ import { agentActivityFromEvent, createAgentActivityLog, redactSecrets, truncate
 function commandEvent(state: 'started' | 'completed', command: string, output: string, exitCode?: number): AgentEvent {
   return state === 'started'
     ? { _tag: 'CommandStarted', command }
-    : { _tag: 'CommandCompleted', command, output, exitCode: exitCode ?? null }
+    : {
+        _tag: 'CommandCompleted',
+        command,
+        output,
+        exitCode: exitCode ?? null,
+      }
 }
 
 describe('redactSecrets', () => {
@@ -98,7 +103,13 @@ describe('createAgentActivityLog', () => {
       agentActivityFromEvent(commandEvent('completed', 'pnpm test', 'ok', 0), '2026-08-14T00:00:01.000Z')!,
     )
     expect(log.read('task-1')).toEqual([
-      { _tag: 'Command', at: '2026-08-14T00:00:01.000Z', command: 'pnpm test', output: 'ok', exitCode: 0 },
+      {
+        _tag: 'Command',
+        at: '2026-08-14T00:00:01.000Z',
+        command: 'pnpm test',
+        output: 'ok',
+        exitCode: 0,
+      },
     ])
   })
 

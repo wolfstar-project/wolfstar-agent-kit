@@ -597,7 +597,11 @@ export async function classifyCheckFailureWithResidual(input: {
   const classified = classifyCheckFailure(input.signal)
   if (classified._tag !== 'Repairable' || input.classification === null) return classified
   const result = await input.classification.classify({
-    state: { check: input.signal.name, conclusion: input.signal.conclusion, logTail: input.signal.logTail.slice(-30) },
+    state: {
+      check: input.signal.name,
+      conclusion: input.signal.conclusion,
+      logTail: input.signal.logTail.slice(-30),
+    },
     questions: checkFailureQuestions(input.signal.name),
     ...(input.abort === undefined ? {} : { signal: input.abort }),
   })

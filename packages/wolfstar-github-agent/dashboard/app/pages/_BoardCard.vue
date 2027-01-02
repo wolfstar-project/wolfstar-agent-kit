@@ -19,6 +19,7 @@ import {
   taskSubjectUrl,
 } from '../utils/dashboard.ts'
 import { queueRecommendation } from '../utils/recommendation.ts'
+import { deriveBoardCardScoringFace } from '../utils/scoring-face.ts'
 import BoardCardSlideover from './_BoardCardSlideover.vue'
 
 /**
@@ -55,11 +56,6 @@ const {
   cancelErrors,
   cancelAgentTask,
   taskFor,
-  canRunReview,
-  rerunPending,
-  rerunErrors,
-  rerunReview,
-  itemKey,
   dismissItem,
   dismissPending,
   dismissErrors,
@@ -76,6 +72,7 @@ const agent = computed(() => (card._tag === 'Running' ? card.agent : undefined))
 const work = computed(() => boardCardWork(card))
 const identity = computed(() => boardCardIdentity(card, snapshot.value))
 const badge = computed(() => boardCardBadge(card))
+const scoring = computed(() => deriveBoardCardScoringFace(card, snapshot.value))
 const stateLine = computed(() =>
   entry.value === undefined ? undefined : cardStateLine(entry.value, snapshot.value, now.value),
 )
@@ -85,17 +82,11 @@ const recommendation = computed(() =>
 const primaryLabel = computed(() => recommendation.value?.label)
 const task = computed(() => (entry.value === undefined ? undefined : taskFor(entry.value)))
 const taskId = computed(() => agent.value?.id ?? task.value?.id)
-const reviewAllowed = computed(() => entry.value !== undefined && canRunReview(entry.value))
-const actions = computed(() =>
-  cardActions(card, { canRunReview: reviewAllowed.value, hasTask: taskId.value !== undefined }),
-)
+const actions = computed(() => cardActions(card, { canRunReview: false, hasTask: taskId.value !== undefined }))
 const phase = computed(() => (agent.value === undefined ? undefined : runningPhaseLine(agent.value)))
 const stalled = computed(() => agent.value !== undefined && isProgressStalled(agent.value, now.value))
 
 const approvalKey = computed(() => (entry.value === undefined ? '' : approvalKeyFor(entry.value)))
-const rerunKey = computed(() =>
-  entry.value === undefined ? '' : itemKey(entry.value.repository, entry.value.number, entry.value.revisionId),
-)
 const itemDismissKey = computed(() =>
   identity.value === undefined ? '' : dismissKey(identity.value.repository, identity.value.number),
 )
@@ -112,8 +103,7 @@ const busy = computed(
     controlsUnavailable.value ||
     approvalPending.value !== undefined ||
     cancelPending.value !== undefined ||
-    dismissPending.value !== undefined ||
-    rerunPending.value !== undefined,
+    dismissPending.value !== undefined,
 )
 
 const cancelError = computed(() => (taskId.value === undefined ? undefined : cancelErrors.value[taskId.value]))
@@ -123,7 +113,6 @@ const dismissError = computed(() => dismissErrors.value[itemDismissKey.value])
 const faceErrors = computed(() =>
   [
     entry.value === undefined ? undefined : approvalErrorFor(entry.value),
-    rerunErrors.value[rerunKey.value],
     confirming.value === 'cancel' ? undefined : cancelError.value,
     confirming.value === 'dismiss' ? undefined : dismissError.value,
   ].filter((error): error is string => error !== undefined),
@@ -171,7 +160,10 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
           {
             label: 'Watch logs',
             icon: 'i-octicon-terminal-16',
-            to: { path: '/sessions', query: { task: agent.value.id } },
+            to: {
+              path: '/sessions',
+              query: { task: agent.value.id },
+            },
           },
         ]
   return [[...logs, ...quiet.map(item)], destructive.map(item)].filter((group) => group.length > 0)
@@ -207,11 +199,7 @@ function runPrimary(): void {
 }
 
 function act(action: CardAction): void {
-  if (action === 'open') return
-  if (action === 'rerun') {
-    if (entry.value !== undefined) void rerunReview(entry.value.repository, entry.value.number, entry.value.revisionId)
-    return
-  }
+  if (action === 'open' || action === 'rerun') return
   confirming.value = action
 }
 
@@ -250,7 +238,12 @@ const shape = computed<'row' | 'card' | 'done' | 'timeline'>(() => {
 
 /** The dot on a card's state line. Colour means state; grey means waiting its turn. */
 const stateDot = computed<{ tone: 'success' | 'warning' | 'error' | 'neutral'; live: boolean }>(() => {
-  if (card._tag === 'Running') return { tone: stalled.value ? 'warning' : 'success', live: !stalled.value }
+  if (card._tag === 'Running') {
+    return {
+      tone: stalled.value ? 'warning' : 'success',
+      live: !stalled.value,
+    }
+  }
   if (stateLine.value?.tone === 'warning') return { tone: 'warning', live: false }
   if (stateLine.value?.tone === 'error') return { tone: 'error', live: false }
   return { tone: 'neutral', live: false }
@@ -258,8 +251,9 @@ const stateDot = computed<{ tone: 'success' | 'warning' | 'error' | 'neutral'; l
 
 /** The one truncated line under a card title, or beside a row title. */
 const meta = computed(() => {
-  if (card._tag === 'Running' && agent.value !== undefined)
+  if (card._tag === 'Running' && agent.value !== undefined) {
     return stalled.value ? stalledLabel(agent.value, now.value) : (phase.value ?? 'Working')
+  }
   return recommendation.value?.summary ?? stateLine.value?.text ?? ''
 })
 
@@ -329,13 +323,16 @@ defineExpose({
         >
       </p>
       <div class="min-w-0 text-sm [grid-area:meta]">
-        <p
-          v-if="recommendation"
-          class="whitespace-nowrap text-sm font-medium lg:text-xs"
-          :class="recommendation.owner === 'You' ? 'text-warning' : 'text-muted'"
-        >
-          {{ recommendation.blocker }}
-        </p>
+        <div v-if="scoring || recommendation" class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <ScoringFacePill v-if="scoring" :face="scoring" />
+          <p
+            v-if="recommendation"
+            class="whitespace-nowrap text-sm font-medium lg:text-xs"
+            :class="recommendation.owner === 'You' ? 'text-warning' : 'text-muted'"
+          >
+            {{ recommendation.blocker }}
+          </p>
+        </div>
         <p class="text-muted lg:truncate" :title="meta">
           {{ meta }}
         </p>
@@ -463,7 +460,7 @@ defineExpose({
           size="xs"
           square
           class="-me-1.5"
-          :class="[menuButtonClass, shape === 'row' ? 'min-h-11 min-w-11 md:min-h-0 md:min-w-0' : undefined]"
+          :class="menuButtonClass"
           :aria-label="identity ? `More actions for ${identity.repository} number ${identity.number}` : 'More actions'"
         />
       </UDropdownMenu>
@@ -520,7 +517,9 @@ defineExpose({
       </p>
 
       <p class="flex h-5 items-center gap-2 text-xs">
+        <ScoringFacePill v-if="scoring && card._tag !== 'Running'" :face="scoring" />
         <LiveDot
+          v-else
           :tone="stateDot.tone"
           :live="stateDot.live"
           :label="card._tag === 'Running' ? 'Agent running' : undefined"
@@ -531,6 +530,7 @@ defineExpose({
           :title="meta"
           >{{ meta }}</span
         >
+        <ScoringFacePill v-if="scoring && card._tag === 'Running'" :face="scoring" />
         <span v-if="agent" class="shrink-0 font-mono text-dimmed">{{ duration(agent.startedAt) }}</span>
       </p>
     </div>

@@ -187,7 +187,10 @@ export function retireUnmappedRoutines(dependencies: RoutineMappingDependencies)
       at,
     }),
   }))
-  return { retired, deferred: groupByRepository(deferred) }
+  return {
+    retired,
+    deferred: groupByRepository(deferred),
+  }
 }
 
 export interface RoutinePlanDependencies {
@@ -276,5 +279,9 @@ export function planRoutineRuns(dependencies: RoutinePlanDependencies): RoutineP
     skipped.push(run)
   }
 
-  return { opened, skipped, unmapped: groupByRepository(unmapped) }
+  return {
+    opened,
+    skipped,
+    unmapped: groupByRepository(unmapped),
+  }
 }

@@ -28,7 +28,12 @@ it('keeps session inventory and valid history cleanup available when an ended ar
   const damaged = join(f.directory, 'sessions', first.value.id, 'history.json')
   await mkdir(damaged)
   writeTerminalHistory(f.directory, second.value.id, [
-    { id: 'expired', generation: second.value.generation, expiresAt: 0, lines: ['expired'] },
+    {
+      id: 'expired',
+      generation: second.value.generation,
+      expiresAt: 0,
+      lines: ['expired'],
+    },
   ])
 
   expect(await manager.sessions()).toEqual(
@@ -43,7 +48,12 @@ it('keeps session inventory and valid history cleanup available when an ended ar
   })
   await rm(damaged, { recursive: true })
   writeTerminalHistory(f.directory, first.value.id, [
-    { id: 'recovered', generation: first.value.generation, expiresAt: 0, lines: ['expired'] },
+    {
+      id: 'recovered',
+      generation: first.value.generation,
+      expiresAt: 0,
+      lines: ['expired'],
+    },
   ])
   expect(await manager.sessions()).toHaveLength(2)
   await expect(readFile(damaged)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -86,7 +96,12 @@ it('removes expired helper history during manager startup without a reader', asy
   if (launched._tag !== 'Ok') throw new Error('Fixture launch failed')
   const path = join(fixture_.directory, 'sessions', launched.value.id)
   writeTerminalHistory(fixture_.directory, launched.value.id, [
-    { id: 'snapshot', generation: 'generation', expiresAt: 0, lines: ['expired terminal output'] },
+    {
+      id: 'snapshot',
+      generation: 'generation',
+      expiresAt: 0,
+      lines: ['expired terminal output'],
+    },
   ])
   fixture_.empty()
   await helper.close()
@@ -171,8 +186,20 @@ async function fixture(providerArguments: Partial<Record<TerminalProvider, strin
         forcedGiB: 0,
         sessionMemoryGiB: 8,
         memory: { _tag: 'Physical', totalGiB: 64, availableGiB: 48 },
-        manualPolicy: { _tag: 'Enabled', memoryGiB: 32, agentSlotsMax: 4, physicalReserveGiB: 4 },
-        regular: refused ? { _tag: 'AtCapacity', reason: 'Slots', memoryGiB: 16, reservedGiB: 0 } : { _tag: 'Allowed' },
+        manualPolicy: {
+          _tag: 'Enabled',
+          memoryGiB: 32,
+          agentSlotsMax: 4,
+          physicalReserveGiB: 4,
+        },
+        regular: refused
+          ? {
+              _tag: 'AtCapacity',
+              reason: 'Slots',
+              memoryGiB: 16,
+              reservedGiB: 0,
+            }
+          : { _tag: 'Allowed' },
         manual: { _tag: 'Allowed' },
       }),
       reserve: async (value) => {
@@ -337,7 +364,13 @@ describe('durable terminal launch and ownership', () => {
     const launched = await manager.launch(launch)
     if (launched._tag !== 'Ok') throw new Error('Fixture launch failed')
     await writeTerminalExit(f.directory, launched.value.id, launched.value.generation, { code: 23 })
-    expect(await manager.sessions()).toMatchObject([{ id: launched.value.id, state: 'Stopping', exit: { code: 23 } }])
+    expect(await manager.sessions()).toMatchObject([
+      {
+        id: launched.value.id,
+        state: 'Stopping',
+        exit: { code: 23 },
+      },
+    ])
     await manager.close()
     const recovered = await f.manager()
     expect(recovered.intent(launched.value.id)).toMatchObject({
@@ -346,7 +379,13 @@ describe('durable terminal launch and ownership', () => {
     })
     f.empty()
 
-    expect(await recovered.sessions()).toMatchObject([{ id: launched.value.id, state: 'Exited', exit: { code: 23 } }])
+    expect(await recovered.sessions()).toMatchObject([
+      {
+        id: launched.value.id,
+        state: 'Exited',
+        exit: { code: 23 },
+      },
+    ])
   })
   it('continues startup after one persisted running session inspection failure', async () => {
     const f = await fixture()

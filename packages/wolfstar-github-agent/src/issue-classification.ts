@@ -219,11 +219,14 @@ export function createIssueClassificationController(
         questions: issueRouteQuestions(),
         signal,
       })
-      if (result._tag === 'Err')
+      if (result._tag === 'Err') {
         return {
           _tag: 'AgentTriage',
-          reason: `The classification service failed: ${result.error._tag === 'Aborted' ? 'cancelled' : result.error.message}`,
+          reason: `The classification service failed: ${
+            result.error._tag === 'Aborted' ? 'cancelled' : result.error.message
+          }`,
         }
+      }
       const answers = result.value.answers
       const route = answers.route.choice
       const confidence = Math.round(answers.route.confidence * 100) / 100
@@ -232,8 +235,14 @@ export function createIssueClassificationController(
         confidence,
         needsCodebaseReview: answers.needsCodebaseReview.noul,
       })
-      if (reading?.mode === 'Live' && reading.skipsTriage)
-        return { _tag: 'Discussion', reading, title: snapshot.value.title, body: snapshot.value.body }
+      if (reading?.mode === 'Live' && reading.skipsTriage) {
+        return {
+          _tag: 'Discussion',
+          reading,
+          title: snapshot.value.title,
+          body: snapshot.value.body,
+        }
+      }
       const measured = reading === null ? {} : { reading }
       // The Discussion band alone never routes NEEDS_INFO or WAIT_TO_IMPLEMENT.
       if (band === null) return { _tag: 'AgentTriage', reason: 'The Issue triage band is not configured.', ...measured }

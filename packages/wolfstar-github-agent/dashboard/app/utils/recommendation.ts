@@ -31,7 +31,12 @@ export function queueRecommendation(entry: QueueEntry, snapshot: DashboardSnapsh
         description: approvalConsequence(entry),
       }
     case 'Dismissal':
-      return { ...context, _tag: 'Dismiss', label: 'Dismiss', description: attention.instructions }
+      return {
+        ...context,
+        _tag: 'Dismiss',
+        label: 'Dismiss',
+        description: attention.instructions,
+      }
     case 'Checks':
       return {
         ...context,

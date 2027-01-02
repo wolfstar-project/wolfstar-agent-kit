@@ -37,7 +37,11 @@ describe('codex retro transcripts', () => {
         meta,
         event,
         event,
-        { type: 'event_msg', timestamp: '2026-10-12T01:02:00Z', payload: { type: 'task_complete' } },
+        {
+          type: 'event_msg',
+          timestamp: '2026-10-12T01:02:00Z',
+          payload: { type: 'task_complete' },
+        },
       ]),
     )
     expect(result.session?.parts).toHaveLength(1)
@@ -95,7 +99,11 @@ it('exports Codex-only evidence through the existing redaction and Journal pipel
       join(root, 'rollout.jsonl'),
       `${log([
         { ...meta, timestamp: at },
-        { type: 'event_msg', timestamp: at, payload: { type: 'user_message', message: `Inspect ${secret}` } },
+        {
+          type: 'event_msg',
+          timestamp: at,
+          payload: { type: 'user_message', message: `Inspect ${secret}` },
+        },
         {
           type: 'event_msg',
           timestamp: at,
@@ -111,7 +119,11 @@ it('exports Codex-only evidence through the existing redaction and Journal pipel
             },
           },
         },
-        { type: 'event_msg', timestamp: at, payload: { type: 'task_complete' } },
+        {
+          type: 'event_msg',
+          timestamp: at,
+          payload: { type: 'task_complete' },
+        },
       ])}\n{invalid\n`,
     )
     await execute(
@@ -124,7 +136,9 @@ it('exports Codex-only evidence through the existing redaction and Journal pipel
         '--codex-node',
         process.execPath,
       ],
-      { env: { ...process.env, HOME: home } },
+      {
+        env: { ...process.env, HOME: home },
+      },
     )
     const transcript = await readFile(join(home, 'out/adversarial_review/session-a.md'), 'utf8')
     expect(transcript).toContain('TOOL bash (completed exit=0)')

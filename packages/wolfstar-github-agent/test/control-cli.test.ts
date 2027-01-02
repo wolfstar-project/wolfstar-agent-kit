@@ -37,7 +37,13 @@ afterEach(async () => {
 describe('wolfstar GitHub Agent control CLI', () => {
   const revision = 'a'.repeat(64)
   const repository = 'wolfstar-project/example'
-  const pilot = { _tag: 'Enabled', repository, grants: [{ id: 42, login: 'octocat' }], runs: [], error: null }
+  const pilot = {
+    _tag: 'Enabled',
+    repository,
+    grants: [{ id: 42, login: 'octocat' }],
+    runs: [],
+    error: null,
+  }
 
   it.each([
     ['contributor-analysis', [], 'GET', '/api/contributor-analysis', undefined, pilot],
@@ -63,15 +69,11 @@ describe('wolfstar GitHub Agent control CLI', () => {
       'POST',
       '/api/issues/approve',
       { repository, issueNumber: 12, revisionId: revision },
-      { _tag: 'Approved', work: 'issue_work', taskId: 'b'.repeat(64) },
-    ],
-    [
-      'review-and-repair',
-      ['--repository', repository, '--number', '12', '--revision', revision],
-      'POST',
-      '/api/approvals',
-      { repository, pullRequestNumber: 12, revisionId: revision, kind: 'review' },
-      { _tag: 'Duplicate', approval: { _tag: 'ReviewApproved', approvedAt: '2026-11-30T00:00:00.000Z' } },
+      {
+        _tag: 'Approved',
+        work: 'issue_work',
+        taskId: 'b'.repeat(64),
+      },
     ],
   ] as const)(
     'operates contributor analysis and exact approvals through %s',
@@ -126,7 +128,7 @@ describe('wolfstar GitHub Agent control CLI', () => {
     },
   )
 
-  it.each(['approve-issue', 'review-and-repair'])('refuses an unpinned approval through %s', async (command) => {
+  it.each(['approve-issue'])('refuses an unpinned approval through %s', async (command) => {
     const result = await runControlCli([
       'control',
       command,
@@ -151,7 +153,11 @@ describe('wolfstar GitHub Agent control CLI', () => {
     const server = createServer(async (request, response) => {
       let body = ''
       for await (const chunk of request) body += chunk
-      requests.push({ method: request.method, path: request.url, body: JSON.parse(body) })
+      requests.push({
+        method: request.method,
+        path: request.url,
+        body: JSON.parse(body),
+      })
       response.setHeader('content-type', 'application/json')
       response.end(JSON.stringify(paused))
     })
@@ -177,7 +183,15 @@ describe('wolfstar GitHub Agent control CLI', () => {
       confirmed ? paused : expect.objectContaining({ _tag: 'GlobalPauseConfirmationRequired' }),
     )
     expect(requests).toEqual(
-      confirmed ? [{ method: 'POST', path: '/api/agents/pause', body: { source: 'cli', confirmGlobal: true } }] : [],
+      confirmed
+        ? [
+            {
+              method: 'POST',
+              path: '/api/agents/pause',
+              body: { source: 'cli', confirmGlobal: true },
+            },
+          ]
+        : [],
     )
   })
 
@@ -190,14 +204,26 @@ describe('wolfstar GitHub Agent control CLI', () => {
     const error =
       state === 'Missing'
         ? { _tag: 'TaskNotFound', taskId, message: 'The Service has no record of this Task.' }
-        : { _tag: 'TaskActivityUnavailable', taskId, state, message: `This Task is ${state}.` }
+        : {
+            _tag: 'TaskActivityUnavailable',
+            taskId,
+            state,
+            message: `This Task is ${state}.`,
+          }
     const activity = [{ _tag: 'Reasoning', at: '2026-10-13T00:00:00.000Z', text: 'Reading.' }]
     const requests: string[] = []
     const server = createServer((request, response) => {
       requests.push(request.url!)
       response.setHeader('content-type', 'application/json')
       response.end(
-        JSON.stringify(state === 'Running' ? { _tag: 'Ok', value: { taskId, activity } } : { _tag: 'Err', error }),
+        JSON.stringify(
+          state === 'Running'
+            ? {
+                _tag: 'Ok',
+                value: { taskId, activity },
+              }
+            : { _tag: 'Err', error },
+        ),
       )
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -231,7 +257,10 @@ describe('wolfstar GitHub Agent control CLI', () => {
     await writeFile(passwordFile, 'test-password-with-at-least-32-bytes\n', { mode: 0o600 })
     const revisionId = mode === 'invalid' ? 'latest' : 'a'.repeat(64)
     const requests: unknown[] = []
-    const receipt = { _tag: 'Queued', taskId: 'b'.repeat(64) }
+    const receipt = {
+      _tag: 'Queued',
+      taskId: 'b'.repeat(64),
+    }
     const server = createServer(async (request, response) => {
       if (request.method === 'GET') {
         requests.push({ path: request.url })
@@ -241,7 +270,10 @@ describe('wolfstar GitHub Agent control CLI', () => {
       }
       let body = ''
       for await (const chunk of request) body += chunk
-      requests.push({ path: request.url, body: JSON.parse(body) })
+      requests.push({
+        path: request.url,
+        body: JSON.parse(body),
+      })
       response.setHeader('content-type', 'application/json')
       response.statusCode = 202
       response.end(JSON.stringify(receipt))
@@ -298,7 +330,10 @@ describe('wolfstar GitHub Agent control CLI', () => {
     const server = createServer(async (request, response) => {
       let body = ''
       for await (const chunk of request) body += chunk
-      requests.push({ path: request.url, body: JSON.parse(body) })
+      requests.push({
+        path: request.url,
+        body: JSON.parse(body),
+      })
       response.setHeader('content-type', 'application/json')
       response.end(JSON.stringify({ _tag: 'Cancelled' }))
     })
@@ -327,7 +362,12 @@ describe('wolfstar GitHub Agent control CLI', () => {
     }
     expect(result.code).toBe(0)
     expect(JSON.parse(result.stdout)).toEqual({ _tag: 'Cancelled' })
-    expect(requests).toEqual([{ path: '/api/tasks/cancel', body: { taskId } }])
+    expect(requests).toEqual([
+      {
+        path: '/api/tasks/cancel',
+        body: { taskId },
+      },
+    ])
   })
   it('prints one tagged JSON error and exits 1 when a Task ID is missing', async () => {
     const run = await runControlCli(['control', 'cancel'])
@@ -403,7 +443,10 @@ describe('wolfstar GitHub Agent control CLI', () => {
     const run = await runControlCli(['control', 'status', '--config', join(directory, 'missing.yml')])
 
     expect(run.code).toBe(1)
-    expect(JSON.parse(run.stderr)).toEqual({ _tag: 'ConfigurationFailure', message: expect.any(String) })
+    expect(JSON.parse(run.stderr)).toEqual({
+      _tag: 'ConfigurationFailure',
+      message: expect.any(String),
+    })
   })
 
   it('prints one tagged JSON error and exits 1 when the password file is missing', async () => {
@@ -420,14 +463,20 @@ describe('wolfstar GitHub Agent control CLI', () => {
     ])
 
     expect(run.code).toBe(1)
-    expect(JSON.parse(run.stderr)).toEqual({ _tag: 'ConfigurationFailure', message: expect.any(String) })
+    expect(JSON.parse(run.stderr)).toEqual({
+      _tag: 'ConfigurationFailure',
+      message: expect.any(String),
+    })
   })
 
   it('prints one tagged JSON error and exits 1 when the event stream is unknown', async () => {
     const run = await runControlCli(['control', 'events', '--stream', 'nope', '--url', 'http://127.0.0.1:9'])
 
     expect(run.code).toBe(1)
-    expect(JSON.parse(run.stderr)).toEqual({ _tag: 'InvalidStream', message: expect.any(String) })
+    expect(JSON.parse(run.stderr)).toEqual({
+      _tag: 'InvalidStream',
+      message: expect.any(String),
+    })
   })
 
   it('prints machine-readable service status without starting another service', async () => {
@@ -473,7 +522,9 @@ describe('wolfstar GitHub Agent control CLI', () => {
         '--password-file',
         passwordFile,
       ],
-      { cwd: join(import.meta.dirname, '..') },
+      {
+        cwd: join(import.meta.dirname, '..'),
+      },
     ).finally(
       () =>
         new Promise<void>((resolve, reject) =>
@@ -482,7 +533,14 @@ describe('wolfstar GitHub Agent control CLI', () => {
     )
 
     expect(JSON.parse(result.stdout)).toEqual({
-      health: { status: 'ready', mutationsEnabled: false, repositories: 0, issues: 0, pullRequests: 0, tasks: 0 },
+      health: {
+        status: 'ready',
+        mutationsEnabled: false,
+        repositories: 0,
+        issues: 0,
+        pullRequests: 0,
+        tasks: 0,
+      },
       state: snapshot,
     })
     expect(result.stderr).toBe('')
@@ -504,7 +562,10 @@ describe('incident resolution Control CLI', () => {
     const server = createServer(async (request, response) => {
       let body = ''
       for await (const chunk of request) body += chunk
-      requests.push({ path: request.url, body: JSON.parse(body) })
+      requests.push({
+        path: request.url,
+        body: JSON.parse(body),
+      })
       response.setHeader('content-type', 'application/json')
       response.end(JSON.stringify({ _tag: 'Resolved' }))
     })
@@ -537,63 +598,6 @@ describe('incident resolution Control CLI', () => {
   })
 })
 
-it('prints one Review history object filtered to the requested head', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'wolfstar-review-cli-'))
-  temporaryDirectories.push(directory)
-  const passwordFile = join(directory, 'password')
-  await writeFile(passwordFile, 'test-password-with-at-least-32-bytes\n', { mode: 0o600 })
-  const run = {
-    id: 'review-a',
-    repository: 'wolfstar-project/example',
-    pullRequestNumber: 12,
-    headSha: 'a'.repeat(40),
-    outcome: { _tag: 'Ready' },
-    gates: {
-      merge: { _tag: 'Passed', evidence: [] },
-      review: { _tag: 'Passed', evidence: [] },
-      ci: { _tag: 'Passed', evidence: [] },
-    },
-    findings: [],
-    startedAt: '2026-10-12T01:00:00Z',
-    completedAt: '2026-10-12T01:01:00Z',
-  }
-  const requests: unknown[] = []
-  const server = createServer((request, response) => {
-    requests.push({ path: request.url, authorization: request.headers.authorization })
-    response.setHeader('content-type', 'application/json')
-    response.end(JSON.stringify({ runs: [run, { ...run, id: 'review-b', headSha: 'b'.repeat(40) }] }))
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address() as AddressInfo
-  const result = await runControlCli([
-    'control',
-    'reviews',
-    '--repository',
-    run.repository,
-    '--number',
-    '12',
-    '--head',
-    run.headSha,
-    '--url',
-    `http://127.0.0.1:${address.port}`,
-    '--password-file',
-    passwordFile,
-  ]).finally(
-    () =>
-      new Promise<void>((resolve, reject) =>
-        server.close((error) => (error === undefined ? resolve() : reject(error))),
-      ),
-  )
-  expect(result.code).toBe(0)
-  expect(JSON.parse(result.stdout)).toEqual({ runs: [run] })
-  expect(requests).toEqual([
-    {
-      path: '/api/reviews?repository=wolfstar-project%2Fexample&pull_request=12',
-      authorization: `Basic ${Buffer.from('agent:test-password-with-at-least-32-bytes').toString('base64')}`,
-    },
-  ])
-})
-
 describe('trusted contributors Control CLI', () => {
   it('lists, toggles, and removes across-repository trusted contributors', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'wolfstar-trusted-cli-'))
@@ -604,10 +608,20 @@ describe('trusted contributors Control CLI', () => {
     const server = createServer(async (request, response) => {
       let body = ''
       for await (const chunk of request) body += chunk
-      requests.push({ method: request.method, path: request.url, ...(body ? { body: JSON.parse(body) } : {}) })
+      requests.push({
+        method: request.method,
+        path: request.url,
+        ...(body
+          ? {
+              body: JSON.parse(body),
+            }
+          : {}),
+      })
       response.setHeader('content-type', 'application/json')
       response.end(
-        JSON.stringify({ contributors: [{ login: 'tberk', enabled: true, updatedAt: '2026-12-03T00:00:00.000Z' }] }),
+        JSON.stringify({
+          contributors: [{ login: 'tberk', enabled: true, updatedAt: '2026-12-03T00:00:00.000Z' }],
+        }),
       )
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -651,9 +665,21 @@ describe('trusted contributors Control CLI', () => {
       )
     }
     expect(requests).toEqual([
-      { method: 'POST', path: '/api/trusted-contributors', body: { action: 'set', login: 'tberk', enabled: true } },
-      { method: 'POST', path: '/api/trusted-contributors', body: { action: 'set', login: 'tberk', enabled: false } },
-      { method: 'POST', path: '/api/trusted-contributors', body: { action: 'remove', login: 'tberk' } },
+      {
+        method: 'POST',
+        path: '/api/trusted-contributors',
+        body: { action: 'set', login: 'tberk', enabled: true },
+      },
+      {
+        method: 'POST',
+        path: '/api/trusted-contributors',
+        body: { action: 'set', login: 'tberk', enabled: false },
+      },
+      {
+        method: 'POST',
+        path: '/api/trusted-contributors',
+        body: { action: 'remove', login: 'tberk' },
+      },
       { method: 'GET', path: '/api/trusted-contributors' },
     ])
   })

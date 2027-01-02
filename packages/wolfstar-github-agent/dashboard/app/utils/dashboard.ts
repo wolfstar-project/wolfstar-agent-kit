@@ -22,6 +22,7 @@ import type {
 } from '../../../src/types.ts'
 import { hasSpendableCapacity } from '../../../src/capacity.ts'
 import { queueAttention } from './attention.ts'
+import { deriveQueueEntryScoringFace, sortByScoringKey } from './scoring-face.ts'
 
 /** A progress label older than this means the agent may be wedged, not working. */
 export const stalledProgressSeconds = 120
@@ -88,7 +89,11 @@ export function scheduledRoutineRecords(
     )
       results.set(run.routineId, run)
   })
-  return routines.map((routine) => ({ routine, latestRun: newest.get(routine.id), resultRun: results.get(routine.id) }))
+  return routines.map((routine) => ({
+    routine,
+    latestRun: newest.get(routine.id),
+    resultRun: results.get(routine.id),
+  }))
 }
 
 /** Gives one Routine run a label, semantic tone, and durable outcome detail. */
@@ -171,10 +176,20 @@ export function providerCapacityPresentation(entry: ProviderCapacityStatus): Pro
           ? 'Antigravity'
           : 'opencode'
   if (entry.capacity._tag === 'Unavailable') {
-    return { label, value: 'Unavailable', detail: entry.capacity.reason, tone: 'warning' }
+    return {
+      label,
+      value: 'Unavailable',
+      detail: entry.capacity.reason,
+      tone: 'warning',
+    }
   }
   if (entry.capacity._tag === 'Unpublished') {
-    return { label, value: 'Limit not published', detail: 'No Reserve applies', tone: 'neutral' }
+    return {
+      label,
+      value: 'Limit not published',
+      detail: 'No Reserve applies',
+      tone: 'neutral',
+    }
   }
   const remaining = Math.max(0, Math.round((100 - entry.capacity.usedPercent) * 10) / 10)
   const reserveReached = !hasSpendableCapacity(entry.capacity, entry.reservePercent)
@@ -191,8 +206,7 @@ export function systemState(snapshot: DashboardSnapshot): { label: string; tone:
   if (
     snapshot.incidents.some(
       (incident) => incident.recovery._tag === 'Exhausted' || incident.recovery._tag === 'ActionRequired',
-    ) ||
-    snapshot.repairRecoveryCandidates.length > 0
+    )
   )
     return { label: 'Action required', tone: 'error' }
   if (snapshot.incidents.length > 0 || snapshot.status === 'degraded') return { label: 'Retrying', tone: 'warning' }
@@ -315,7 +329,11 @@ export function activeAgentActivity(agent: ActiveAgent): AgentActivityPresentati
   if (activity._tag === 'FileChange') {
     const paths = activity.changes.map((change) => change.path)
     const text = paths.length === 1 ? `Edited ${paths[0]}` : `Edited ${paths.length} files`
-    return { at: activity.at, text: conciseActivityText(text), tone: 'muted' }
+    return {
+      at: activity.at,
+      text: conciseActivityText(text),
+      tone: 'muted',
+    }
   }
 
   /* Percent never shows. The board reports phase and elapsed, not a progress number. */
@@ -441,9 +459,17 @@ export function cardStateLine(entry: QueueEntry, snapshot: DashboardSnapshot, no
     case 'ActionRequired':
       return { text: entry.state.reason, tone: 'error' }
     case 'Pending':
-      return { text: entry.state.reason.length > 0 ? entry.state.reason : 'Waiting on GitHub.', tone: 'muted' }
+      return {
+        text: entry.state.reason.length > 0 ? entry.state.reason : 'Waiting on GitHub.',
+        tone: 'muted',
+      }
     case 'Queued': {
-      if (isIssueWorkThrottled(entry, queueContextOf(snapshot))) return { text: throttledLine(snapshot), tone: 'muted' }
+      if (isIssueWorkThrottled(entry, queueContextOf(snapshot))) {
+        return {
+          text: throttledLine(snapshot),
+          tone: 'muted',
+        }
+      }
       const blocked = startBlockedLine(snapshot)
       if (blocked !== undefined) return { text: blocked, tone: 'muted' }
       return { text: 'Starts when an agent is free.', tone: 'muted' }
@@ -525,8 +551,9 @@ function sentence(value: string): string {
 
 /** Explains a Review outcome without making Review findings read as agent failure. */
 export function reviewOutcomeDetail(agent: ReviewAgent): string {
-  if (agent.outcome._tag === 'Ready')
+  if (agent.outcome._tag === 'Ready') {
     return agent.findings.some((finding) => finding._tag === 'Logged') ? 'No finding above 80/100.' : 'No issues found.'
+  }
 
   const openFindings = agent.findings.filter((finding) => finding._tag === 'Open')
   if (openFindings.length > 0) {
@@ -610,7 +637,9 @@ export function incidentUrl(incident: Incident): string | undefined {
 /** Errors first, then whatever happened most recently. */
 export function incidentEntries(incidents: Incident[]): Incident[] {
   return [...incidents].sort((left, right) => {
-    if (left.severity !== right.severity) return left.severity === 'error' ? -1 : 1
+    if (left.severity !== right.severity) {
+      return left.severity === 'error' ? -1 : 1
+    }
     return right.lastSeenAt.localeCompare(left.lastSeenAt)
   })
 }
@@ -770,10 +799,20 @@ export function buildHistory(
           reviewed.has(`${task.repository}#${taskNumber(task)}@${task.revisionId}`)
         ),
     )
-    .map((task): HistoryRecord => ({ _tag: 'Task', key: task.id, at: task.updatedAt, task }))
+    .map((task): HistoryRecord => ({
+      _tag: 'Task',
+      key: task.id,
+      at: task.updatedAt,
+      task,
+    }))
   const routines = routineRuns
     .filter((run) => run.state._tag !== 'Queued' && run.state._tag !== 'Running')
-    .map((run): HistoryRecord => ({ _tag: 'Routine', key: run.id, at: run.updatedAt, run }))
+    .map((run): HistoryRecord => ({
+      _tag: 'Routine',
+      key: run.id,
+      at: run.updatedAt,
+      run,
+    }))
   // A skipped pull request queues no Task, so it would finish and vanish
   // without this row. Its Review never ran, so nothing else can record it.
   const skips = triageSkips.map((skip): HistoryRecord => ({
@@ -830,8 +869,9 @@ export function taskWork(task: AgentTask): AgentRole {
  */
 export function queueWork(entry: QueueEntry): AgentRole | undefined {
   if (entry.state._tag === 'Active' || entry.state._tag === 'Queued') return entry.state.work
-  if (entry.state._tag === 'AwaitingApproval')
+  if (entry.state._tag === 'AwaitingApproval') {
     return entry.state.kind === 'review' ? 'adversarial_review' : entry.state.kind
+  }
   return undefined
 }
 
@@ -938,8 +978,15 @@ export function boardColumns(snapshot: DashboardSnapshot, filter: AgentRole | 'a
   const finished = finishedRecords(snapshot)
   const done = finished.map((record): BoardCard => ({ _tag: 'Done', key: record.key, record })).filter(keep)
   return {
-    needsYou: humanDecisionEntries(snapshot)
-      .map((entry): BoardCard => ({ _tag: 'NeedsYou', key: entryKey(entry), entry }))
+    needsYou: sortByScoringKey(
+      humanDecisionEntries(snapshot),
+      (entry) => deriveQueueEntryScoringFace(entry, snapshot)?.sortKey,
+    )
+      .map((entry): BoardCard => ({
+        _tag: 'NeedsYou',
+        key: entryKey(entry),
+        entry,
+      }))
       .filter(keep),
     agentTasks: decisionEntries(snapshot.queue)
       .flatMap((entry): BoardCard[] => {
@@ -952,15 +999,30 @@ export function boardColumns(snapshot: DashboardSnapshot, filter: AgentRole | 'a
           Checks: 'adversarial_review',
           Recovery: 'issue_work',
         } as const
-        return [{ _tag: 'AgentTask', key: entryKey(entry), entry, work: roles[attention._tag] }]
+        return [
+          {
+            _tag: 'AgentTask',
+            key: entryKey(entry),
+            entry,
+            work: roles[attention._tag],
+          },
+        ]
       })
       .filter(keep),
     queued: queued
       .filter((entry) => !isIssueWorkThrottled(entry, context))
-      .map((entry): BoardCard => ({ _tag: 'Queued', key: entryKey(entry), entry }))
+      .map((entry): BoardCard => ({
+        _tag: 'Queued',
+        key: entryKey(entry),
+        entry,
+      }))
       .filter(keep),
     waiting: [...queued.filter((entry) => isIssueWorkThrottled(entry, context)), ...waitingEntries(snapshot.queue)]
-      .map((entry): BoardCard => ({ _tag: 'Waiting', key: entryKey(entry), entry }))
+      .map((entry): BoardCard => ({
+        _tag: 'Waiting',
+        key: entryKey(entry),
+        entry,
+      }))
       .filter(keep),
     running: [
       ...activeAgents.map((agent): BoardCard => ({ _tag: 'Running', key: agent.id, agent })),
@@ -1071,7 +1133,14 @@ export function boardCardIdentity(card: BoardCard, snapshot: DashboardSnapshot):
     (candidate) => candidate.repository === task.repository && candidate.number === number,
   )
   if (item === undefined) return undefined
-  return { author: item.author, title: item.title, url: item.url, repository: task.repository, kind: item.kind, number }
+  return {
+    author: item.author,
+    title: item.title,
+    url: item.url,
+    repository: task.repository,
+    kind: item.kind,
+    number,
+  }
 }
 
 /** `6m`, `3h`, `2d`: the age a dense row can afford. Under a minute reads as `now`. */
@@ -1131,13 +1200,18 @@ export function boardCardBadge(card: BoardCard): CardBadge {
           uppercase: false,
         }
       }
-      if (card.record._tag === 'TriageSkip')
+      if (card.record._tag === 'TriageSkip') {
         return {
           label: 'Skipped',
           tone: 'neutral',
           confidence: card.record.skip.confidence ?? undefined,
           uppercase: false,
         }
-      return { label: card.record.task.state._tag, tone: taskStateTone(card.record.task), uppercase: false }
+      }
+      return {
+        label: card.record.task.state._tag,
+        tone: taskStateTone(card.record.task),
+        uppercase: false,
+      }
   }
 }

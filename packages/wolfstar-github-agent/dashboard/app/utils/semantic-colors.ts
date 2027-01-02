@@ -31,7 +31,13 @@ export const semanticColors: Record<SemanticStatus, SemanticColorSet> = {
     border: 'border-success/20',
     hex: '#1a7f37',
   },
-  error: { text: 'status-error', bg: 'bg-error/10', dot: 'bg-error', border: 'border-error/20', hex: '#cf222e' },
+  error: {
+    text: 'status-error',
+    bg: 'bg-error/10',
+    dot: 'bg-error',
+    border: 'border-error/20',
+    hex: '#cf222e',
+  },
   warning: {
     text: 'status-warning',
     bg: 'bg-warning/10',
@@ -39,8 +45,20 @@ export const semanticColors: Record<SemanticStatus, SemanticColorSet> = {
     border: 'border-warning/20',
     hex: '#9a6700',
   },
-  info: { text: 'text-muted', bg: 'bg-accented', dot: 'bg-accented', border: 'border-default', hex: '#78746d' },
-  neutral: { text: 'text-muted', bg: 'bg-accented', dot: 'bg-accented', border: 'border-default', hex: '#78746d' },
+  info: {
+    text: 'text-muted',
+    bg: 'bg-accented',
+    dot: 'bg-accented',
+    border: 'border-default',
+    hex: '#78746d',
+  },
+  neutral: {
+    text: 'text-muted',
+    bg: 'bg-accented',
+    dot: 'bg-accented',
+    border: 'border-default',
+    hex: '#78746d',
+  },
 }
 
 /** Map dashboard health status to semantic status */

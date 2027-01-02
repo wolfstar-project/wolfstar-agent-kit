@@ -28,7 +28,9 @@ routines:
 `)
   expect(result).toMatchObject({
     _tag: 'Ok',
-    value: { routines: [{ name, timeZone: 'Australia/Melbourne', mode: 'propose' }] },
+    value: {
+      routines: [{ name, timeZone: 'Australia/Melbourne', mode: 'propose' }],
+    },
   })
 })
 
@@ -62,7 +64,9 @@ routines:
 
     expect(parsed).toMatchObject({
       _tag: 'Ok',
-      value: { routines: [{ timeZone: 'UTC', mode: 'report', enabled: true }] },
+      value: {
+        routines: [{ timeZone: 'UTC', mode: 'report', enabled: true }],
+      },
     })
   })
 
@@ -77,15 +81,102 @@ routines:
         - cron: "0 17 * * 5"
 `)
 
-    expect(parsed).toMatchObject({ _tag: 'Ok', value: { routines: [{ crons: ['0 9 * * 1', '0 17 * * 5'] }] } })
+    expect(parsed).toMatchObject({
+      _tag: 'Ok',
+      value: {
+        routines: [
+          {
+            crons: ['0 9 * * 1', '0 17 * * 5'],
+          },
+        ],
+      },
+    })
   })
 
   it('treats an empty file as no routines, which is the default', () => {
-    expect(parseRoutineSpec('')).toEqual({ _tag: 'Ok', value: { routines: [] } })
+    expect(parseRoutineSpec('')).toEqual({
+      _tag: 'Ok',
+      value: { routines: [] },
+    })
   })
 
   it('treats a spec with no routines list as no routines', () => {
-    expect(parseRoutineSpec('version: 1')).toEqual({ _tag: 'Ok', value: { routines: [] } })
+    expect(parseRoutineSpec('version: 1')).toEqual({
+      _tag: 'Ok',
+      value: { routines: [] },
+    })
+  })
+
+  it('skips retired routine names while keeping every surviving routine', () => {
+    const parsed = parseRoutineSpec(`
+version: 1
+routines:
+  - name: ready-digest
+    on:
+      schedule:
+        - cron: "0 8 * * *"
+    timezone: Australia/Sydney
+    mode: report
+  - name: sentry-checkin
+    on:
+      schedule:
+        - cron: "0 7 * * *"
+    timezone: Australia/Sydney
+    mode: propose
+  - name: agent-feedback
+    on:
+      schedule:
+        - cron: "0 18 * * 5"
+    mode: propose
+  - name: ci-review
+    on:
+      schedule:
+        - cron: "0 8 * * 1"
+    timezone: Australia/Melbourne
+    mode: propose
+`)
+
+    expect(parsed).toEqual({
+      _tag: 'Ok',
+      value: {
+        routines: [
+          {
+            name: 'sentry-checkin',
+            crons: ['0 7 * * *'],
+            timeZone: 'Australia/Sydney',
+            mode: 'propose',
+            enabled: true,
+          },
+          {
+            name: 'ci-review',
+            crons: ['0 8 * * 1'],
+            timeZone: 'Australia/Melbourne',
+            mode: 'propose',
+            enabled: true,
+          },
+        ],
+      },
+    })
+  })
+
+  it('returns no routines when a spec only contains retired routine names', () => {
+    expect(
+      parseRoutineSpec(`
+version: 1
+routines:
+  - name: ready-digest
+    on:
+      schedule:
+        - cron: "0 8 * * *"
+  - name: agent-feedback
+    on:
+      schedule:
+        - cron: "0 18 * * 5"
+`),
+    ).toEqual({
+      _tag: 'Ok',
+      value: { routines: [] },
+    })
   })
 })
 
@@ -248,7 +339,9 @@ ${extra}
   it('reads when: changed on the daily check-in', () => {
     expect(checkin('    when: changed')).toMatchObject({
       _tag: 'Ok',
-      value: { routines: [{ name: 'daily-checkin', when: 'changed' }] },
+      value: {
+        routines: [{ name: 'daily-checkin', when: 'changed' }],
+      },
     })
   })
 
@@ -440,7 +533,12 @@ describe('storing Routines and their runs', () => {
       const edited = store.syncRoutines({
         repository: 'wolfstar-project/example',
         specSha: 'def',
-        entries: [{ ...entries[0]!, crons: ['0 9 * * *'] }],
+        entries: [
+          {
+            ...entries[0]!,
+            crons: ['0 9 * * *'],
+          },
+        ],
         at: '2026-08-27T08:00:00.000Z',
       })
 
@@ -470,7 +568,10 @@ describe('storing Routines and their runs', () => {
       const first = store.openRoutineRun(input)
       const second = store.openRoutineRun(input)
 
-      expect(first).toMatchObject({ scheduledFor: '2026-08-27T07:00:00.000Z', state: { _tag: 'Queued' } })
+      expect(first).toMatchObject({
+        scheduledFor: '2026-08-27T07:00:00.000Z',
+        state: { _tag: 'Queued' },
+      })
       expect(second).toBeNull()
     } finally {
       store.close()
@@ -553,7 +654,12 @@ describe('the Candidate ledger', () => {
         at: '2026-08-27T09:05:00.000Z',
       })
 
-      expect(recorded).toMatchObject([{ fingerprint: candidate.fingerprint, result: { _tag: 'Proposed' } }])
+      expect(recorded).toMatchObject([
+        {
+          fingerprint: candidate.fingerprint,
+          result: { _tag: 'Proposed' },
+        },
+      ])
     } finally {
       store.close()
     }
@@ -563,7 +669,12 @@ describe('the Candidate ledger', () => {
     const store = openJournalStore(':memory:')
     try {
       const runId = seed(store)
-      store.recordCandidates({ routineId, runId, candidates: [candidate], at: '2026-08-27T09:05:00.000Z' })
+      store.recordCandidates({
+        routineId,
+        runId,
+        candidates: [candidate],
+        at: '2026-08-27T09:05:00.000Z',
+      })
 
       const secondRun = store.openRoutineRun({
         routineId,
@@ -589,7 +700,12 @@ describe('the Candidate ledger', () => {
     const store = openJournalStore(':memory:')
     try {
       const runId = seed(store)
-      store.recordCandidates({ routineId, runId, candidates: [candidate], at: '2026-08-27T09:05:00.000Z' })
+      store.recordCandidates({
+        routineId,
+        runId,
+        candidates: [candidate],
+        at: '2026-08-27T09:05:00.000Z',
+      })
       const mixed = store.recordCandidates({
         routineId,
         runId,

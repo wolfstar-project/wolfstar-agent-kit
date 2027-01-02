@@ -63,18 +63,24 @@ function render(blocks: SessionMarkdownBlock[]): VNodeChild[] {
             start: block.ordered ? block.start : undefined,
           },
           block.items.map((item) =>
-            h('li', { class: item.checked === null ? '' : 'list-none -ml-5' }, [
-              item.checked === null
-                ? null
-                : h('input', {
-                    type: 'checkbox',
-                    checked: item.checked,
-                    disabled: true,
-                    'aria-label': 'Task completed',
-                    class: 'mr-2',
-                  }),
-              ...render(item.blocks),
-            ]),
+            h(
+              'li',
+              {
+                class: item.checked === null ? '' : 'list-none -ml-5',
+              },
+              [
+                item.checked === null
+                  ? null
+                  : h('input', {
+                      type: 'checkbox',
+                      checked: item.checked,
+                      disabled: true,
+                      'aria-label': 'Task completed',
+                      class: 'mr-2',
+                    }),
+                ...render(item.blocks),
+              ],
+            ),
           ),
         )
       case 'table':

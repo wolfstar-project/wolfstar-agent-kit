@@ -63,7 +63,10 @@ export function createGitHubResponseCache(
         if (cached !== undefined && error instanceof RequestError && error.status === 304) {
           return {
             ...structuredClone(cached.response),
-            headers: { ...cached.response.headers, ...error.response?.headers },
+            headers: {
+              ...cached.response.headers,
+              ...error.response?.headers,
+            },
           }
         }
         remove(key)
@@ -84,7 +87,10 @@ export function createGitHubResponseCache(
             if (oldest === undefined) break
             remove(oldest)
           }
-          entries.set(key, { response: structuredClone(response), bytes: size })
+          entries.set(key, {
+            response: structuredClone(response),
+            bytes: size,
+          })
           bytes += size
         }
       }

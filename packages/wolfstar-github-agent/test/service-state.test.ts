@@ -36,7 +36,15 @@ function seedGitHubState(path: string, paused = true): void {
     store.syncRoutines({
       repository: 'wolfstar-project/example',
       specSha: 'old',
-      entries: [{ name: 'sentry-checkin', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'report', enabled: true }],
+      entries: [
+        {
+          name: 'sentry-checkin',
+          crons: ['0 7 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
       at: '2026-08-26T00:00:00.000Z',
     })
     store.skipRoutineRun({
@@ -62,7 +70,15 @@ function seedRoutineState(path: string): void {
     store.syncRoutines({
       repository: 'wolfstar-project/example',
       specSha: 'new',
-      entries: [{ name: 'pr-triage', crons: ['0 8 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+      entries: [
+        {
+          name: 'pr-triage',
+          crons: ['0 8 * * *'],
+          timeZone: 'UTC',
+          mode: 'propose',
+          enabled: true,
+        },
+      ],
       at: '2026-08-28T00:01:00.000Z',
     })
     const run = store.openRoutineRun({
@@ -96,7 +112,14 @@ function seedRoutineState(path: string): void {
         report: {
           _tag: 'Scanned',
           evidence: 'One Candidate found.',
-          tally: { found: 0, fresh: 0, known: 0, outsideScope: 0, oversized: null, fingerprints: [] },
+          tally: {
+            found: 0,
+            fresh: 0,
+            known: 0,
+            outsideScope: 0,
+            oversized: null,
+            fingerprints: [],
+          },
         },
       }),
       at: '2026-08-28T08:05:30.000Z',
@@ -121,7 +144,14 @@ describe('combining service state', () => {
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { routines: 1, routineRuns: 1, candidates: 1, routineReports: 1, routinePublications: 0, incidents: 0 },
+      value: {
+        routines: 1,
+        routineRuns: 1,
+        candidates: 1,
+        routineReports: 1,
+        routinePublications: 0,
+        incidents: 0,
+      },
     })
     const combined = openJournalStore(path.output)
     try {
@@ -154,7 +184,10 @@ describe('combining service state', () => {
       outputPath: path.output,
     })
 
-    expect(result).toEqual({ _tag: 'Err', error: { _tag: 'SourceRunning', source: 'GitHub' } })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'SourceRunning', source: 'GitHub' },
+    })
     expect(existsSync(path.output)).toBe(false)
   })
 
@@ -170,7 +203,10 @@ describe('combining service state', () => {
       outputPath: path.output,
     })
 
-    expect(result).toEqual({ _tag: 'Err', error: { _tag: 'OutputExists', path: path.output } })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'OutputExists', path: path.output },
+    })
     const untouched = openJournalStore(path.output)
     try {
       expect(untouched.getDashboardSnapshot('2026-08-28T08:07:00.000Z').routines[0]?.name).toBe('sentry-checkin')
@@ -243,7 +279,10 @@ it.each(['preserved', 'conflict'])(
       evidence: 'Verified Routine recovery.',
       at: '2026-10-12T01:00:00.000Z',
     }
-    expect(routine.resolveIncident(request)).toEqual({ _tag: 'Ok', value: { _tag: 'Resolved' } })
+    expect(routine.resolveIncident(request)).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Resolved' },
+    })
     routine.close()
     if (mode === 'conflict') {
       const github = openJournalStore(path.github)
@@ -268,13 +307,19 @@ it.each(['preserved', 'conflict'])(
       outputPath: path.output,
     })
     if (mode === 'conflict') {
-      expect(result).toMatchObject({ _tag: 'Err', error: { _tag: 'StateConflict' } })
+      expect(result).toMatchObject({
+        _tag: 'Err',
+        error: { _tag: 'StateConflict' },
+      })
       expect(existsSync(path.output)).toBe(false)
       return
     }
     expect(result._tag).toBe('Ok')
     const combined = openJournalStore(path.output)
-    expect(combined.resolveIncident(request)).toEqual({ _tag: 'Ok', value: { _tag: 'AlreadyResolved' } })
+    expect(combined.resolveIncident(request)).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'AlreadyResolved' },
+    })
     expect(combined.listWorkflowEvents({ stream: 'incident' }).map((event) => event.reason)).toEqual([request.evidence])
     combined.close()
   },

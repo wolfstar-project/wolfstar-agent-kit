@@ -7,14 +7,20 @@ import {
   interruptTerminalSubmission,
 } from '../dashboard/app/utils/terminal-submission.ts'
 
-const enter: TerminalInput = { type: 'Key', event: { action: 1, key: 58, mods: 0 } }
+const enter: TerminalInput = {
+  type: 'Key',
+  event: { action: 1, key: 58, mods: 0 },
+}
 describe('phone terminal delivery', () => {
   it('waits for the paste receipt before pressing Enter, then waits for its receipt', () => {
     const pending = beginTerminalSubmission('Keep my words', enter, 'writer', { _tag: 'Ok', value: 4 })
     expect(pending).toMatchObject({ _tag: 'Pending', phase: 'Paste', text: 'Keep my words' })
     expect(advanceTerminalSubmission(pending, 4, 'other')).toEqual({ state: pending })
     const pasted = advanceTerminalSubmission(pending, 4, 'writer')
-    expect(pasted).toMatchObject({ state: { _tag: 'Pasted', text: 'Keep my words' }, send: enter })
+    expect(pasted).toMatchObject({
+      state: { _tag: 'Pasted', text: 'Keep my words' },
+      send: enter,
+    })
     const submitted = beginTerminalSubmission('Keep my words', enter, 'writer', { _tag: 'Ok', value: 5 }, true)
     expect(advanceTerminalSubmission(submitted, 5, 'writer')).toEqual({
       state: { _tag: 'Acknowledged', text: 'Keep my words' },
@@ -45,7 +51,9 @@ describe('phone terminal delivery', () => {
   })
   it('acknowledges an empty Enter without a paste', () => {
     const pending = beginTerminalSubmission('', enter, 'writer', { _tag: 'Ok', value: 1 })
-    expect(advanceTerminalSubmission(pending, 1, 'writer')).toEqual({ state: { _tag: 'Acknowledged', text: '' } })
+    expect(advanceTerminalSubmission(pending, 1, 'writer')).toEqual({
+      state: { _tag: 'Acknowledged', text: '' },
+    })
   })
 })
 

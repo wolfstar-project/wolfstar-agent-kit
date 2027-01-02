@@ -1,5 +1,5 @@
 import ts from 'typescript'
-import { automatedDisclosure, statusLine } from './review-comment.ts'
+import { automatedDisclosure, statusLine } from './github-comment-format.ts'
 
 /**
  * Which GitHub credential writes a package release.
@@ -186,8 +186,9 @@ function classifyPackageRelease(
         type === undefined ||
         !['feat', 'fix', 'perf', 'docs', 'chore', 'test', 'style', 'refactor', 'build', 'ci', 'revert'].includes(type),
     )
-  )
+  ) {
     return unavailable('An unreleased commit needs a release classification.')
+  }
   const bump = type === 'feat' || types.includes('feat') ? 'minor' : 'patch'
   if (bump === 'minor' && type !== 'feat')
     return unavailable('Unreleased features require minor. Use a feature pull request.')
@@ -413,5 +414,12 @@ export function releaseNoteApproval(event: string, payload: unknown): ReleaseNot
   ) {
     return null
   }
-  return { repository, pullRequestNumber: issue.number, commentId: comment.id, requestedBy, commentAuthor, before }
+  return {
+    repository,
+    pullRequestNumber: issue.number,
+    commentId: comment.id,
+    requestedBy,
+    commentAuthor,
+    before,
+  }
 }

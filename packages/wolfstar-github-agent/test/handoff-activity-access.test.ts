@@ -26,9 +26,21 @@ const events: AgentEvent[] = [
   { _tag: 'Reasoning', text: marker },
   { _tag: 'Progress', percent: 50, text: marker },
   { _tag: 'CommandStarted', command: marker },
-  { _tag: 'CommandCompleted', command: marker, output: marker, exitCode: 0 },
-  { _tag: 'FileChanged', changes: [{ path: marker, kind: 'update' }] },
-  { _tag: 'ContextBudgetWarned', cachedTokensRead: 100, delivery: { _tag: 'Failed', reason: marker } },
+  {
+    _tag: 'CommandCompleted',
+    command: marker,
+    output: marker,
+    exitCode: 0,
+  },
+  {
+    _tag: 'FileChanged',
+    changes: [{ path: marker, kind: 'update' }],
+  },
+  {
+    _tag: 'ContextBudgetWarned',
+    cachedTokensRead: 100,
+    delivery: { _tag: 'Failed', reason: marker },
+  },
 ]
 
 it.each(events)('keeps Handoff-bearing Task activity private for $_tag', async (event) => {
@@ -57,15 +69,29 @@ it.each(events)('keeps Handoff-bearing Task activity private for $_tag', async (
     revisionId: 'revision',
     updatedAt: now.toISOString(),
     progress: { percent: 0, label: 'Starting' },
-    state: { _tag: 'Running', workerId: 'fixture', fence: 1, leaseExpiresAt: '2026-11-25T04:46:00Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'fixture',
+      fence: 1,
+      leaseExpiresAt: '2026-11-25T04:46:00Z',
+    },
   }
-  const handoffs = createHandoffController({ store: journal, repositories: [repository], now: () => now })
+  const handoffs = createHandoffController({
+    store: journal,
+    repositories: [repository],
+    now: () => now,
+  })
   const activityLog = createAgentActivityLog()
   const shutdown = new AbortController()
   try {
-    expect(handoffs.postControl({ repository, agent: 'fixture', requestId: 'fixture', message: marker })._tag).toBe(
-      'Ok',
-    )
+    expect(
+      handoffs.postControl({
+        repository,
+        agent: 'fixture',
+        requestId: 'fixture',
+        message: marker,
+      })._tag,
+    ).toBe('Ok')
     const provider: AgentProvider = {
       name: 'codex',
       async *runTurn(request) {
@@ -76,14 +102,23 @@ it.each(events)('keeps Handoff-bearing Task activity private for $_tag', async (
         yield { _tag: 'TurnCompleted' }
       },
     }
-    const wrapped = withRepositoryHandoffs(provider, { handoffs, now: () => now, readTask: () => task, log: () => {} })
+    const wrapped = withRepositoryHandoffs(provider, {
+      handoffs,
+      now: () => now,
+      readTask: () => task,
+      log: () => {},
+    })
     const labels: string[] = []
     const result = await runAgentTurn(
       {
         now: () => now,
         activityLog,
         runtime: agentRuntime(CODEX_AGENT_PROFILE, wrapped),
-        store: { ...agentTurnLedger, getWorkerSession: () => null, saveWorkerSession: () => {} },
+        store: {
+          ...agentTurnLedger,
+          getWorkerSession: () => null,
+          saveWorkerSession: () => {},
+        },
       },
       {
         taskId: task.id,
@@ -92,7 +127,13 @@ it.each(events)('keeps Handoff-bearing Task activity private for $_tag', async (
         number: 42,
         workspace: directory,
         prompt: 'Implement.',
-        schema: { type: 'object', properties: { outcome: { type: 'string' } }, required: ['outcome'] },
+        schema: {
+          type: 'object',
+          properties: {
+            outcome: { type: 'string' },
+          },
+          required: ['outcome'],
+        },
         progress: {
           current: agentPhase('WorktreeReady', 'Starting'),
           work: 'issue',
@@ -126,12 +167,21 @@ it.each(events)('keeps Handoff-bearing Task activity private for $_tag', async (
           updatedAt: now.toISOString(),
           progress: task.progress,
           activity: [],
-          state: { _tag: 'Working', workerId: 'fixture', fence: 1, leaseExpiresAt: '2026-11-25T04:46:00Z' },
+          state: {
+            _tag: 'Working',
+            workerId: 'fixture',
+            fence: 1,
+            leaseExpiresAt: '2026-11-25T04:46:00Z',
+          },
         },
       ],
     })
     const app = createAgentApp({
-      store: { ...journal, getTask: () => task, getDashboardSnapshot: () => snapshot },
+      store: {
+        ...journal,
+        getTask: () => task,
+        getDashboardSnapshot: () => snapshot,
+      },
       handoffs,
       activityLog,
       allowedOrigin: origin,
@@ -141,7 +191,9 @@ it.each(events)('keeps Handoff-bearing Task activity private for $_tag', async (
       shutdownSignal: shutdown.signal,
     })
     const read = (path: string, credentials: Record<string, string>) =>
-      app.request(`${origin}${path}`, { headers: { host: 'localhost:3210', ...credentials } })
+      app.request(`${origin}${path}`, {
+        headers: { host: 'localhost:3210', ...credentials },
+      })
     const credentials = [
       { cookie: authorities[0]!.issueSession('fixture').split(';')[0]!, 'x-wolfstar-agent-ingress': 'public' },
       { cookie: authorities[1]!.issueSession('fixture').split(';')[0]! },

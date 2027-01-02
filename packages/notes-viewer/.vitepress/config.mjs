@@ -14,8 +14,13 @@ export default {
   },
   vite: {
     plugins: [MermaidPlugin({ securityLevel: 'strict' })],
-    optimizeDeps: { include: ['mermaid'] },
-    server: { strictPort: true, allowedHosts: ['notes.localhost'] },
+    optimizeDeps: {
+      include: ['mermaid'],
+    },
+    server: {
+      strictPort: true,
+      allowedHosts: ['notes.localhost'],
+    },
     build: {
       // Each npm package becomes its own chunk, so the entry chunk shrinks
       // from 676 kB to a few vendor chunks that cache independently. Mermaid

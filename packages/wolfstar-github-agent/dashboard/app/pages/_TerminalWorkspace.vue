@@ -308,7 +308,13 @@ async function select(session: TerminalSession) {
       [session.projectId]: updateTerminalProjectLayout(current, { _tag: 'Open', sessionId: session.id }),
     },
   }
-  await navigateTo({ path: '/sessions', query: { terminal: session.id } }, { replace: true })
+  await navigateTo(
+    {
+      path: '/sessions',
+      query: { terminal: session.id },
+    },
+    { replace: true },
+  )
 }
 
 async function selectProject(id: string) {
@@ -318,7 +324,10 @@ async function selectProject(id: string) {
   launchOpen.value = true
   diffOpen.value = false
   await navigateTo(
-    { path: '/sessions', query: selectedId.value ? { terminal: selectedId.value } : {} },
+    {
+      path: '/sessions',
+      query: selectedId.value ? { terminal: selectedId.value } : {},
+    },
     { replace: true },
   )
 }
@@ -342,7 +351,10 @@ async function closeTab(id: string) {
   }
   if (!selectedId.value) diffOpen.value = false
   await navigateTo(
-    { path: '/sessions', query: selectedId.value ? { terminal: selectedId.value } : {} },
+    {
+      path: '/sessions',
+      query: selectedId.value ? { terminal: selectedId.value } : {},
+    },
     { replace: true },
   )
 }
@@ -361,7 +373,9 @@ function split() {
 
 async function tabKey(event: KeyboardEvent, index: number) {
   const key = event.key
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) {
+    return
+  }
   event.preventDefault()
   const tabs = tabSessions.value
   const next =
@@ -410,7 +424,11 @@ async function launch(mode: 'Regular' | 'Force' = 'Regular', recovery?: Terminal
     ? recovery
     : terminalLaunchIntent(
         previous,
-        { projectId: projectId.value, provider: provider.value, ...(prompt ? { initialPrompt: prompt } : {}) },
+        {
+          projectId: projectId.value,
+          provider: provider.value,
+          ...(prompt ? { initialPrompt: prompt } : {}),
+        },
         crypto.randomUUID(),
         mode,
       )

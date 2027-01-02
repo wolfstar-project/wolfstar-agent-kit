@@ -151,8 +151,19 @@ describe('controller pull request Review handoff', () => {
       pullRequestBody: 'Corrects a defect.',
     }
     return taskKind === 'issue_work'
-      ? { ...common, _tag: 'OpenPullRequest', taskKind, issueNumber: 12, diagram: null }
-      : { ...common, _tag: 'OpenPullRequest', taskKind, pullRequestNumber: 24 }
+      ? {
+          ...common,
+          _tag: 'OpenPullRequest',
+          taskKind,
+          issueNumber: 12,
+          diagram: null,
+        }
+      : {
+          ...common,
+          _tag: 'OpenPullRequest',
+          taskKind,
+          pullRequestNumber: 24,
+        }
   }
 
   function publisher(requests: Parameters<GitHubPullRequestPublisher['ensurePullRequest']>[0][]) {
@@ -206,7 +217,10 @@ describe('controller pull request Review handoff', () => {
       }),
     )
     expect(
-      requests.map((input) => ({ head: input.expectedHeadSha, labels: input.labels?.map((label) => label.name) })),
+      requests.map((input) => ({
+        head: input.expectedHeadSha,
+        labels: input.labels?.map((label) => label.name),
+      })),
     ).toEqual([{ head: publication.commitSha, labels }])
   })
 
@@ -215,7 +229,10 @@ describe('controller pull request Review handoff', () => {
     const publication = command('baseline_repair')
 
     await publisher(requests).finalize(
-      { ...publication, repositoryMapping: { ...publication.repositoryMapping, pullRequestReview: false } },
+      {
+        ...publication,
+        repositoryMapping: { ...publication.repositoryMapping, pullRequestReview: false },
+      },
       new AbortController().signal,
     )
 
@@ -244,7 +261,15 @@ describe('controller pull request Review handoff', () => {
 })
 
 describe('dependency update Auto merge label on publication', () => {
-  const manifest = (h3: string) => `${JSON.stringify({ name: 'example', dependencies: { h3 } }, null, 2)}\n`
+  const manifest = (h3: string) =>
+    `${JSON.stringify(
+      {
+        name: 'example',
+        dependencies: { h3 },
+      },
+      null,
+      2,
+    )}\n`
   // The padding takes a real lockfile past execFile's 1 MiB output limit.
   const lockfile = (h3: string) =>
     `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      h3:\n        specifier: ^${h3}\n        version: ${h3}\n# ${'x'.repeat(1_200_000)}\n`
@@ -314,36 +339,56 @@ describe('dependency update Auto merge label on publication', () => {
     [
       'a clean update',
       ['dependency-updates'],
-      { 'package.json': manifest('^2.3.0'), 'pnpm-lock.yaml': lockfile('2.3.0') },
+      {
+        'package.json': manifest('^2.3.0'),
+        'pnpm-lock.yaml': lockfile('2.3.0'),
+      },
       true,
       ' Auto merge label added. Every changed file is a package manifest or lockfile, and every version stays inside its major.',
     ],
     [
       'a migration',
       ['dependency-updates'],
-      { 'package.json': manifest('^2.3.0'), 'src/module.ts': 'export {}\n' },
+      {
+        'package.json': manifest('^2.3.0'),
+        'src/module.ts': 'export {}\n',
+      },
       false,
       ' Auto merge label not added. src/module.ts is not a package manifest or lockfile.',
     ],
     [
       'a major update',
       ['dependency-updates'],
-      { 'package.json': manifest('^3.0.0') },
+      {
+        'package.json': manifest('^3.0.0'),
+      },
       false,
       ' Auto merge label not added. package.json: h3 moves from ^2.1.0 to ^3.0.0, a new major version.',
     ],
     [
       'a lockfile major',
       ['dependency-updates'],
-      { 'pnpm-lock.yaml': lockfile('3.0.0') },
+      {
+        'pnpm-lock.yaml': lockfile('3.0.0'),
+      },
       false,
       ' Auto merge label not added. pnpm-lock.yaml importer .: h3 moves from 2.1.0 to 3.0.0, a new major version.',
     ],
-    ['another Routine', ['seo-review'], { 'package.json': manifest('^2.3.0') }, false, ''],
+    [
+      'another Routine',
+      ['seo-review'],
+      {
+        'package.json': manifest('^2.3.0'),
+      },
+      false,
+      '',
+    ],
     [
       "a Batch with another Routine's issue",
       ['dependency-updates', 'seo-review'],
-      { 'package.json': manifest('^2.3.0') },
+      {
+        'package.json': manifest('^2.3.0'),
+      },
       false,
       ' Auto merge label not added. The pull request closes an issue the dependency-updates Routine did not file.',
     ],

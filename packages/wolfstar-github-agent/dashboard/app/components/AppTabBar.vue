@@ -16,7 +16,9 @@ const moreItems = computed<DropdownMenuItem[][]>(() => [
   reference.map((item) => ({ label: item.label, icon: item.icon, to: item.to })),
   utilityItems.map((item) => ({ label: item.label, icon: item.icon, to: item.to })),
 ])
-const needsYou = (to: string): number => (to === '/' || to === '/timeline' ? decisions.value.length : 0)
+function needsYou(to: string): number {
+  return to === '/' || to === '/timeline' ? decisions.value.length : 0
+}
 </script>
 
 <template>

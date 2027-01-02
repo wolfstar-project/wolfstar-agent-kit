@@ -17,10 +17,12 @@ export type JobWorkflowContext =
   | { _tag: 'Available'; path: string; ref: string; job: string; steps: Step[]; limitations: string[] }
 
 type ReadFile = (path: string, ref: string) => Promise<Result<string, string>>
-const object = (input: unknown): Record<string, unknown> =>
-  typeof input === 'object' && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
-const text = (input: unknown): string | null =>
-  typeof input === 'string' ? redactSecrets(input).slice(0, 2_000) : null
+function object(input: unknown): Record<string, unknown> {
+  return typeof input === 'object' && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
+}
+function text(input: unknown): string | null {
+  return typeof input === 'string' ? redactSecrets(input).slice(0, 2_000) : null
+}
 function strings(input: unknown): Record<string, string> {
   return Object.fromEntries(
     Object.entries(object(input))
@@ -58,13 +60,20 @@ function localPath(value: string): string | null {
 }
 function invocation(run: string, shell: string | null): Invocation {
   if (run.includes('${{')) return { _tag: 'Unavailable', reason: 'The run command contains unresolved expressions.' }
-  if (shell === 'bash')
+  if (shell === 'bash') {
     return {
       _tag: 'Declared',
       argvTemplate: ['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '{script}'],
       script: run,
     }
-  if (shell === 'sh') return { _tag: 'Declared', argvTemplate: ['sh', '-e', '{script}'], script: run }
+  }
+  if (shell === 'sh') {
+    return {
+      _tag: 'Declared',
+      argvTemplate: ['sh', '-e', '{script}'],
+      script: run,
+    }
+  }
   return { _tag: 'Unavailable', reason: 'The runner default or custom shell needs resolution.' }
 }
 
@@ -78,7 +87,12 @@ export async function collectJobWorkflowContext(input: {
   if (!/^\.github\/workflows\/[^/]+\.ya?ml$/.test(input.path) || !/^[a-f0-9]{40}$/i.test(input.ref))
     return { _tag: 'Unavailable', reason: 'The run has no supported workflow path and head SHA.' }
   const content = await input.readFile(input.path, input.ref)
-  if (content._tag === 'Err') return { _tag: 'Unavailable', reason: redactSecrets(content.error).slice(0, 500) }
+  if (content._tag === 'Err') {
+    return {
+      _tag: 'Unavailable',
+      reason: redactSecrets(content.error).slice(0, 500),
+    }
+  }
   const workflow = document(content.value)
   if (workflow === null) return { _tag: 'Unavailable', reason: 'The workflow YAML is invalid or exceeds its limit.' }
   const candidates = Object.entries(object(workflow.jobs)).filter(
@@ -96,8 +110,14 @@ export async function collectJobWorkflowContext(input: {
     'Text and environment values are bounded and redacted. Declared invocations require review before local execution.',
     'Shell argv templates require a script file. The exact runner executable and temporary script path remain unavailable.',
   ]
-  const defaults = { ...object(object(workflow.defaults).run), ...object(object(job.defaults).run) }
-  const environment = { ...strings(workflow.env), ...strings(job.env) }
+  const defaults = {
+    ...object(object(workflow.defaults).run),
+    ...object(object(job.defaults).run),
+  }
+  const environment = {
+    ...strings(workflow.env),
+    ...strings(job.env),
+  }
   let remainingSteps = 30
   let remainingFiles = 4
   async function steps(
@@ -116,7 +136,10 @@ export async function collectJobWorkflowContext(input: {
       const common = {
         name: text(step.name),
         condition: typeof step.if === 'boolean' ? String(step.if) : text(step.if),
-        environment: { ...environment, ...strings(step.env) },
+        environment: {
+          ...environment,
+          ...strings(step.env),
+        },
       }
       if (typeof step.run === 'string') {
         const run = text(step.run)!

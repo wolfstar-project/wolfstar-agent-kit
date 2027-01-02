@@ -24,8 +24,9 @@ function withPluginRoot(value: unknown, root: string): unknown {
     // eslint-disable-next-line no-template-curly-in-string -- Codex hook files name the plugin root literally.
     return value.replaceAll('${CLAUDE_PLUGIN_ROOT}', root)
   if (Array.isArray(value)) return value.map((item) => withPluginRoot(item, root))
-  if (typeof value === 'object' && value !== null)
+  if (typeof value === 'object' && value !== null) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withPluginRoot(item, root)]))
+  }
   return value
 }
 
@@ -51,7 +52,11 @@ export async function resolveCodexKit(
     if (typeof parsed !== 'object' || parsed === null || !('hooks' in parsed))
       throw new Error('The kit Codex hooks need a hooks object.')
     // Hook commands run the kit scripts at the path the sandbox mounts read only.
-    return { name, skills: skillsDirectory, hooks: JSON.stringify(withPluginRoot(parsed, mount.path)) }
+    return {
+      name,
+      skills: skillsDirectory,
+      hooks: JSON.stringify(withPluginRoot(parsed, mount.path)),
+    }
   }
   return undefined
 }

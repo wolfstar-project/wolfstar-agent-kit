@@ -96,7 +96,11 @@ export function createPullRequestDiffSource(dependencies: Dependencies) {
     ) {
       return malformed()
     }
-    return { base: response.base.sha, head: response.head.sha, count: Number(response.changed_files) }
+    return {
+      base: response.base.sha,
+      head: response.head.sha,
+      count: Number(response.changed_files),
+    }
   }
   function matches(expected: Revision, current: { base: string; head: string }) {
     return expected.base === current.base && expected.head === current.head
@@ -168,7 +172,13 @@ export function createPullRequestDiffSource(dependencies: Dependencies) {
       if (files.length !== Math.min(before.count, 3000)) return err('Unavailable')
       const id = hash(JSON.stringify({ ...value, mergeBase, files }))
       if (snapshots.size >= 8) snapshots.delete(snapshots.keys().next().value!)
-      snapshots.set(id, { ...value, id, mergeBase, files, expiresAt: dependencies.now() + 60000 })
+      snapshots.set(id, {
+        ...value,
+        id,
+        mergeBase,
+        files,
+        expiresAt: dependencies.now() + 60000,
+      })
       return ok({
         id,
         base: mergeBase,

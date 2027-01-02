@@ -18,7 +18,13 @@ it.each(['host', 'worker'])(
       await mkdir(configuration, { recursive: true })
       await writeFile(
         join(configuration, 'opencode.json'),
-        JSON.stringify({ providers: { 'zai-coding-plan': { settings: { apiKey: 'fixture-key' } } } }),
+        JSON.stringify({
+          providers: {
+            'zai-coding-plan': {
+              settings: { apiKey: 'fixture-key' },
+            },
+          },
+        }),
       )
       const worker = join(home, 'worker')
       if (target === 'worker') {
@@ -41,7 +47,9 @@ it.each(['host', 'worker'])(
       await execute(
         process.execPath,
         ['--experimental-strip-types', script, ...(target === 'host' ? [home] : ['--worker'])],
-        { env: { ...process.env, HOME: home } },
+        {
+          env: { ...process.env, HOME: home },
+        },
       )
       expect((await stat(path)).mode & 0o777).toBe(0o600)
     } finally {

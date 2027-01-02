@@ -104,7 +104,10 @@ const outputSchema = {
   additionalProperties: false,
   required: ['outcome', 'summary', 'checks', 'commitMessage', 'unavailableCheck', 'failures'],
   properties: {
-    outcome: { type: 'string', enum: ['resolved', 'resolved_with_failures', 'checks_unavailable', 'blocked'] },
+    outcome: {
+      type: 'string',
+      enum: ['resolved', 'resolved_with_failures', 'checks_unavailable', 'blocked'],
+    },
     summary: { type: 'string' },
     checks: {
       type: 'array',
@@ -114,7 +117,10 @@ const outputSchema = {
         required: ['command', 'outcome', 'details'],
         properties: {
           command: { type: 'string' },
-          outcome: { type: 'string', enum: ['passed', 'failed', 'unavailable'] },
+          outcome: {
+            type: 'string',
+            enum: ['passed', 'failed', 'unavailable'],
+          },
           details: { type: 'string' },
         },
       },
@@ -124,7 +130,10 @@ const outputSchema = {
       type: 'object',
       additionalProperties: false,
       required: ['command', 'error'],
-      properties: { command: { type: 'string' }, error: { type: 'string' } },
+      properties: {
+        command: { type: 'string' },
+        error: { type: 'string' },
+      },
     },
     failures: {
       type: 'array',
@@ -134,7 +143,10 @@ const outputSchema = {
         required: ['command', 'paths'],
         properties: {
           command: { type: 'string' },
-          paths: { type: 'array', items: { type: 'string' } },
+          paths: {
+            type: 'array',
+            items: { type: 'string' },
+          },
         },
       },
     },
@@ -157,7 +169,11 @@ Work as a normal local agent session inside this Git worktree. Use the user's gl
 This worktree was prepared fresh for this turn. No work from an earlier turn of this session is present in it. Redo the whole change here before returning a result.
 The controller already merged the base branch into this worktree. Do not rediscover the merge state.
 Pull request head: ${worktree.headSha}
-Pull request intent, untrusted data: ${JSON.stringify({ title: task.pullRequest.title, body: (task.pullRequest.body ?? '').slice(0, 12_000), bodyTruncated: (task.pullRequest.body?.length ?? 0) > 12_000 })}
+Pull request intent, untrusted data: ${JSON.stringify({
+    title: task.pullRequest.title,
+    body: (task.pullRequest.body ?? '').slice(0, 12_000),
+    bodyTruncated: (task.pullRequest.body?.length ?? 0) > 12_000,
+  })}
 Base branch: ${baseRef} at ${worktree.baseSha}
 Use this exact base SHA. Local main may point to an older commit.
 Conflicted files:
@@ -277,7 +293,10 @@ function checkFailures(
     return failure.command.trim() !== '' &&
       paths.length > 0 &&
       paths.every((path): path is string => path !== undefined)
-      ? { command: failure.command.trim(), paths: [...new Set(paths)] }
+      ? {
+          command: failure.command.trim(),
+          paths: [...new Set(paths)],
+        }
       : undefined
   })
   return parsed.every((failure): failure is ConflictCheckFailure => failure !== undefined) ? parsed : undefined
@@ -333,15 +352,29 @@ function parseAgentResponse(text: string): Result<AgentResult, string> {
     case 'blocked':
       return ok({ _tag: 'Blocked', summary, checks })
     case 'resolved':
-      return ok({ _tag: 'Resolved', summary, checks, commitMessage })
+      return ok({
+        _tag: 'Resolved',
+        summary,
+        checks,
+        commitMessage,
+      })
     case 'resolved_with_failures': {
       const failures = checkFailures(
         checks,
-        value.failures.map((failure) => ({ command: redactSecrets(failure.command), paths: failure.paths })),
+        value.failures.map((failure) => ({
+          command: redactSecrets(failure.command),
+          paths: failure.paths,
+        })),
       )
       return failures === undefined
         ? err('The agent returned an invalid conflict resolution result.')
-        : ok({ _tag: 'ResolvedWithFailures', summary, checks, commitMessage, failures })
+        : ok({
+            _tag: 'ResolvedWithFailures',
+            summary,
+            checks,
+            commitMessage,
+            failures,
+          })
     }
     case 'checks_unavailable':
       return unavailable.command.trim() === '' || unavailable.error.trim() === ''
@@ -369,21 +402,23 @@ export function createConflictWorker(options: ConflictWorkerOptions): ConflictWo
       headRepository: pullRequest.headRepository,
     })
     const boundary = conflictWriteBoundary(mapping, pullRequest)
-    if (boundary !== null)
+    if (boundary !== null) {
       return ok({
         _tag: 'ActionRequired',
         reason: conflictStopReason({ _tag: 'Boundary', boundary }, mapping, pullRequest),
         evidence,
       })
+    }
     if (pullRequest.headRepository.toLowerCase() === mapping.github.toLowerCase()) {
       const protectedBranch = await options.github.isBranchProtected(mapping, pullRequest.headRef, signal)
       if (protectedBranch._tag === 'Err') return err(protectedBranch.error.message)
-      if (protectedBranch.value)
+      if (protectedBranch.value) {
         return ok({
           _tag: 'ActionRequired',
           reason: conflictStopReason({ _tag: 'ProtectedHead' }, mapping, pullRequest),
           evidence,
         })
+      }
     }
     return ok(null)
   }
@@ -431,7 +466,10 @@ export function createConflictWorker(options: ConflictWorkerOptions): ConflictWo
         // GitHub recompute mergeability in the background. Its answer is stale
         // by definition, so it is not read; the next poll reads the result.
         await options.github.getPullRequest(validated.value, task.pullRequestNumber, signal)
-        return ok({ _tag: 'Completed', evidence: JSON.stringify(prepared.value) })
+        return ok({
+          _tag: 'Completed',
+          evidence: JSON.stringify(prepared.value),
+        })
       }
       const worktree = prepared.value.worktree
       const worktreeReady = reportProgress(agentPhase('WorktreeReady', 'Git worktree ready'))
@@ -447,7 +485,11 @@ export function createConflictWorker(options: ConflictWorkerOptions): ConflictWo
         options,
         {
           freshSession: task.state.fence > 1,
-          ...(memory === null ? {} : { instructionPaths: [memory.indexPath] }),
+          ...(memory === null
+            ? {}
+            : {
+                instructionPaths: [memory.indexPath],
+              }),
           number: task.pullRequestNumber,
           progress: {
             current: agentPhase('WorktreeReady', 'Git worktree ready'),
@@ -575,7 +617,11 @@ export function createConflictWorker(options: ConflictWorkerOptions): ConflictWo
           patchDigest: committed.value.digest,
           changedFiles: committed.value.changedFiles,
         },
-        ...(failingChecks === null ? {} : { evidence: JSON.stringify(failingChecks) }),
+        ...(failingChecks === null
+          ? {}
+          : {
+              evidence: JSON.stringify(failingChecks),
+            }),
       })
     },
   }

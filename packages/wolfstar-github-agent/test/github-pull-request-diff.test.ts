@@ -3,7 +3,12 @@ import { createGitHubPullRequestDiff } from '../src/github-pull-request-diff.ts'
 
 const base = 'a'.repeat(40)
 const head = 'b'.repeat(40)
-const target = { repository: 'owner/repo', number: 1, base, head }
+const target = {
+  repository: 'owner/repo',
+  number: 1,
+  base,
+  head,
+}
 describe('gitHub diff read authority', () => {
   it('uses read credentials for every API call and retains no upstream secrets', async () => {
     const accesses: string[] = []
@@ -15,7 +20,10 @@ describe('gitHub diff read authority', () => {
         invalidate: () => {},
         getToken: async (_repository, access) => {
           accesses.push(access)
-          return { _tag: 'Ok', value: { token: 'test-read-token', expiresAt: '2030-01-01T00:00:00Z' } }
+          return {
+            _tag: 'Ok',
+            value: { token: 'test-read-token', expiresAt: '2030-01-01T00:00:00Z' },
+          }
         },
       },
       fetch: async (input, init) => {
@@ -23,16 +31,27 @@ describe('gitHub diff read authority', () => {
         requests.push(`${init?.method} ${url}`)
         expect(new Headers(init?.headers).get('authorization')).toBe('token test-read-token')
         const body = url.includes('/compare/')
-          ? { merge_base_commit: { sha: base } }
+          ? {
+              merge_base_commit: { sha: base },
+            }
           : url.includes('/files')
             ? []
-            : { base: { sha: base }, head: { sha: head }, changed_files: 0 }
-        return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+            : {
+                base: { sha: base },
+                head: { sha: head },
+                changed_files: 0,
+              }
+        return new Response(JSON.stringify(body), {
+          headers: { 'content-type': 'application/json' },
+        })
       },
     })
     expect(await source.list(target, new AbortController().signal)).toMatchObject({
       _tag: 'Ok',
-      value: { files: [], coverage: { _tag: 'Complete' } },
+      value: {
+        files: [],
+        coverage: { _tag: 'Complete' },
+      },
     })
     expect(accesses).toEqual(['read', 'read', 'read', 'read'])
     expect(requests.every((request) => request.startsWith('GET https://api.github.com/repos/owner/repo/'))).toBe(true)
@@ -44,7 +63,10 @@ describe('gitHub diff read authority', () => {
       log: () => {},
       tokens: {
         invalidate: () => {},
-        getToken: async (repository) => ({ _tag: 'Err', error: { repository, message: 'secret upstream error' } }),
+        getToken: async (repository) => ({
+          _tag: 'Err',
+          error: { repository, message: 'secret upstream error' },
+        }),
       },
       fetch: async () => {
         fetched = true

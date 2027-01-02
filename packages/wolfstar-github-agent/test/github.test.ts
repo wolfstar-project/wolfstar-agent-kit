@@ -16,89 +16,17 @@ import { openJournalStore } from '../src/store.ts'
 import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 describe('gitHub subjects', () => {
-  it('reads owner change requests alongside exact rerun commands', async () => {
-    const source = createGitHubSource({
-      actorLogin: () => 'wolfstar-github-agent[bot]',
-      createClient: () =>
-        ({
-          rest: {
-            issues: {
-              listCommentsForRepo: async () => ({
-                data: [
-                  {
-                    id: 6072523996,
-                    body: '@wolfstar-github-agent can we just changing trailingSlash to false ',
-                    user: { login: 'wolfstar-project' },
-                    issue_url: 'https://api.github.com/repos/wolfstar-project/example/issues/109',
-                    updated_at: '2026-10-09T01:41:51Z',
-                  },
-                  {
-                    id: 2,
-                    body: '@wolfstar-agent rerun',
-                    user: { login: 'wolfstar-project' },
-                    issue_url: 'https://api.github.com/repos/wolfstar-project/example/issues/109',
-                    updated_at: '2026-10-09T01:42:00Z',
-                  },
-                  {
-                    id: 3,
-                    body: 'Mentioned @wolfstar-agent fix this',
-                    user: { login: 'wolfstar-project' },
-                    issue_url: 'https://api.github.com/repos/wolfstar-project/example/issues/109',
-                    updated_at: '2026-10-09T01:43:00Z',
-                  },
-                  {
-                    id: 4,
-                    body: '@wolfstar-agent stop',
-                    user: { login: 'wolfstar-project' },
-                    issue_url: 'https://api.github.com/repos/wolfstar-project/example/issues/109',
-                    updated_at: '2026-10-09T01:44:00Z',
-                  },
-                ],
-              }),
-            },
-            pulls: { listReviewCommentsForRepo: async () => ({ data: [] }) },
-          },
-        }) as unknown as Octokit,
-      issueCutoff: '2026-07-01',
-      tokens: {
-        getToken: async () => ok({ token: 'token', expiresAt: '2026-10-10T02:00:00.000Z' }),
-        invalidate: () => undefined,
-      },
-    })
-    expect(await source.listReviewRerunRequests(repositoryMapping())).toEqual(
-      ok([
-        {
-          author: 'wolfstar-project',
-          commentId: 6072523996,
-          origin: 'ChangeRequest',
-          instruction: 'can we just changing trailingSlash to false',
-          pullRequestNumber: 109,
-          updatedAt: '2026-10-09T01:41:51Z',
-        },
-        {
-          author: 'wolfstar-project',
-          commentId: 2,
-          origin: 'Command',
-          pullRequestNumber: 109,
-          updatedAt: '2026-10-09T01:42:00Z',
-        },
-        {
-          author: 'wolfstar-project',
-          commentId: 4,
-          origin: 'Stop',
-          pullRequestNumber: 109,
-          updatedAt: '2026-10-09T01:44:00Z',
-        },
-      ]),
-    )
-  })
-
   it('reads the Routine spec from its canonical repository path', async () => {
     const getContentCalls: Array<Record<string, unknown>> = []
     const client = {
       rest: {
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: 'base-sha' } } }),
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: 'base-sha' },
+              },
+            }),
           getContent: (input: Record<string, unknown>) => {
             getContentCalls.push(input)
             return Promise.resolve({
@@ -309,8 +237,13 @@ describe('gitHub subjects', () => {
           ({
             paginate: async (method: unknown) => (method === listIssues ? [row] : []),
             rest: {
-              issues: { get: async () => ({ data: row }), listForRepo: listIssues },
-              pulls: { list: () => undefined },
+              issues: {
+                get: async () => ({ data: row }),
+                listForRepo: listIssues,
+              },
+              pulls: {
+                list: () => undefined,
+              },
             },
           }) as unknown as Octokit,
       })
@@ -331,7 +264,7 @@ describe('gitHub subjects', () => {
         if (observed._tag !== 'Inserted') throw new Error('Expected an issue Revision.')
         // Exercise the unsafe path too: a READY answer must never authorize work.
         const triage = store.claimNextIssueTriageTask('triage', '2026-08-13T01:00:01.000Z', 60_000)
-        if (triage !== null)
+        if (triage !== null) {
           store.completeWorkerTask({
             taskId: triage.id,
             workerId: triage.state.workerId,
@@ -339,6 +272,7 @@ describe('gitHub subjects', () => {
             at: '2026-08-13T01:00:02.000Z',
             evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
           })
+        }
         expect(store.claimNextIssueWorkTask('work', '2026-08-13T01:00:03.000Z', 60_000)).toBeNull()
         expect(store.isIssueApprovalPending(mapping.github, 31, observed.revisionId)).toBe(true)
         expect(triage).toBeNull()
@@ -523,10 +457,28 @@ describe('open Candidate issue lookup', () => {
   it.each([false, true])('ignores closed updates and reuses only an open issue: %s', async (includeOpen) => {
     const body = candidateFingerprintMarker('dependency-updates')
     const client = {
-      rest: { issues: { listForRepo: () => undefined } },
+      rest: {
+        issues: {
+          listForRepo: () => undefined,
+        },
+      },
       paginate: async () => [
-        { number: 1, html_url: 'https://github.com/example/issues/1', state: 'closed', body },
-        ...(includeOpen ? [{ number: 2, html_url: 'https://github.com/example/issues/2', state: 'open', body }] : []),
+        {
+          number: 1,
+          html_url: 'https://github.com/example/issues/1',
+          state: 'closed',
+          body,
+        },
+        ...(includeOpen
+          ? [
+              {
+                number: 2,
+                html_url: 'https://github.com/example/issues/2',
+                state: 'open',
+                body,
+              },
+            ]
+          : []),
       ],
     } as unknown as Octokit
     const publisher = createGitHubIssuePublisher({
@@ -587,7 +539,9 @@ describe('follow-up issue lookup', () => {
               },
             ]
           },
-          rest: { issues: { listForRepo } },
+          rest: {
+            issues: { listForRepo },
+          },
         }) as unknown as Octokit,
       publicText: testPublicText,
       tokens: {
@@ -596,7 +550,12 @@ describe('follow-up issue lookup', () => {
       },
     })
 
-    expect(await publisher.findFollowUpIssues({ repository: repositoryMapping(), marker })).toEqual(
+    expect(
+      await publisher.findFollowUpIssues({
+        repository: repositoryMapping(),
+        marker,
+      }),
+    ).toEqual(
       ok([
         {
           number: 1,

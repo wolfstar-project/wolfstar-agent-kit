@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest'
 import { dependencyUpdateLabel } from '../src/dependency-update-label.ts'
 
 function manifest(dependencies: Record<string, string>, extra: Record<string, unknown> = {}): string {
-  return `${JSON.stringify({ name: 'example', scripts: { build: 'obuild' }, ...extra, dependencies }, null, 2)}\n`
+  return `${JSON.stringify(
+    {
+      name: 'example',
+      scripts: { build: 'obuild' },
+      ...extra,
+      dependencies,
+    },
+    null,
+    2,
+  )}\n`
 }
 
 function workspace(catalog: Record<string, string>, extra = ''): string {
@@ -68,7 +77,10 @@ function input(overrides: Partial<DependencyUpdateLabelInput> = {}): DependencyU
 
 function withManifest(path: string, before: string, after: string): DependencyUpdateLabelInput {
   const base = input()
-  return { ...base, contents: new Map([...base.contents, [path, { before, after }]]) }
+  return {
+    ...base,
+    contents: new Map([...base.contents, [path, { before, after }]]),
+  }
 }
 
 describe('dependency update Auto merge label', () => {
@@ -95,7 +107,9 @@ describe('dependency update Auto merge label', () => {
   })
 
   it('labels a lockfile refresh that keeps each direct dependency inside its major', () => {
-    const refresh = input({ paths: [{ status: 'M', path: 'pnpm-lock.yaml' }] })
+    const refresh = input({
+      paths: [{ status: 'M', path: 'pnpm-lock.yaml' }],
+    })
 
     expect(dependencyUpdateLabel(refresh)._tag).toBe('Label')
   })
@@ -150,7 +164,12 @@ describe('dependency update Auto merge label', () => {
       withManifest(
         'package.json',
         manifest({ h3: '^2.1.0' }),
-        manifest({ h3: '^2.1.0' }, { scripts: { build: 'tsdown' } }),
+        manifest(
+          { h3: '^2.1.0' },
+          {
+            scripts: { build: 'tsdown' },
+          },
+        ),
       ),
       'package.json changes scripts.',
     ],
@@ -158,8 +177,18 @@ describe('dependency update Auto merge label', () => {
       'a peer range change',
       withManifest(
         'package.json',
-        manifest({}, { peerDependencies: { vue: '^3.5.0' } }),
-        manifest({}, { peerDependencies: { vue: '^3.6.0' } }),
+        manifest(
+          {},
+          {
+            peerDependencies: { vue: '^3.5.0' },
+          },
+        ),
+        manifest(
+          {},
+          {
+            peerDependencies: { vue: '^3.6.0' },
+          },
+        ),
       ),
       'package.json changes peerDependencies.',
     ],
@@ -235,12 +264,16 @@ describe('dependency update Auto merge label', () => {
   it.each([
     [
       'a source file',
-      input({ paths: [...input().paths, { status: 'M', path: 'src/module.ts' }] }),
+      input({
+        paths: [...input().paths, { status: 'M', path: 'src/module.ts' }],
+      }),
       'src/module.ts is not a package manifest or lockfile.',
     ],
     [
       'an added manifest',
-      input({ paths: [...input().paths, { status: 'A', path: 'packages/new/package.json' }] }),
+      input({
+        paths: [...input().paths, { status: 'A', path: 'packages/new/package.json' }],
+      }),
       'packages/new/package.json is added, deleted, or changes type.',
     ],
     [
@@ -248,8 +281,20 @@ describe('dependency update Auto merge label', () => {
       input({ ownership: 'maintained' }),
       'The repository is maintained. Auto merge covers owned repositories only.',
     ],
-    ['an issue another Routine filed', input({ routines: ['dependency-updates', 'seo-review'] }), 'did not file'],
-    ['a manifest the controller could not read', input({ contents: new Map() }), 'package.json could not be read.'],
+    [
+      'an issue another Routine filed',
+      input({
+        routines: ['dependency-updates', 'seo-review'],
+      }),
+      'did not file',
+    ],
+    [
+      'a manifest the controller could not read',
+      input({
+        contents: new Map(),
+      }),
+      'package.json could not be read.',
+    ],
   ])('leaves a pull request with %s for a person', (_case, value, reason) => {
     const decision = dependencyUpdateLabel(value)
 

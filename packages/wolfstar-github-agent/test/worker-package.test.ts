@@ -16,7 +16,13 @@ async function fixture(tool = command) {
   const tools = join(home, '.local/bin')
   const root = join(home, 'installed')
   await Promise.all([mkdir(tools, { recursive: true }), mkdir(root)])
-  await writeFile(join(root, 'package.json'), JSON.stringify({ name: tool.package, bin: { [tool.name]: './cli.js' } }))
+  await writeFile(
+    join(root, 'package.json'),
+    JSON.stringify({
+      name: tool.package,
+      bin: { [tool.name]: './cli.js' },
+    }),
+  )
   await writeFile(join(root, 'cli.js'), 'console.log("fixture")')
   await writeFile(join(tools, tool.name), `#!/bin/sh\n# cmd-shim-target=${root}/cli.js\n`, { mode: 0o755 })
   return { home, root, tools }
@@ -67,10 +73,20 @@ it('rejects a changed shim target instead of executing another package entry', a
 
 it('rejects missing required dependencies and skips absent optional packages', async () => {
   const { home, root } = await fixture()
-  const manifest = { name: 'dev-browser', bin: { 'dev-browser': './cli.js' }, dependencies: { missing: '1' } }
+  const manifest = {
+    name: 'dev-browser',
+    bin: { 'dev-browser': './cli.js' },
+    dependencies: { missing: '1' },
+  }
   await writeFile(join(root, 'package.json'), JSON.stringify(manifest))
   await expect(resolveWorkerPackage(home, command)).rejects.toThrow('dependency is missing: missing')
-  await writeFile(join(root, 'package.json'), JSON.stringify({ ...manifest, optionalDependencies: { missing: '1' } }))
+  await writeFile(
+    join(root, 'package.json'),
+    JSON.stringify({
+      ...manifest,
+      optionalDependencies: { missing: '1' },
+    }),
+  )
   expect((await resolveWorkerPackage(home, command))?.entry).toBe(join(root, 'cli.js'))
 })
 
@@ -78,7 +94,11 @@ it('bounds the installed dependency closure', async () => {
   const { home, root } = await fixture()
   await writeFile(
     join(root, 'package.json'),
-    JSON.stringify({ name: 'dev-browser', bin: { 'dev-browser': './cli.js' }, dependencies: { 'fixture-0': '1' } }),
+    JSON.stringify({
+      name: 'dev-browser',
+      bin: { 'dev-browser': './cli.js' },
+      dependencies: { 'fixture-0': '1' },
+    }),
   )
   await Promise.all(
     Array.from({ length: 128 }, async (_, index) => {
@@ -97,11 +117,20 @@ it('bounds the installed dependency closure', async () => {
 })
 
 it('accepts the trusted npm closure bound and rejects another package beyond it', async () => {
-  const npm = { name: 'npm', package: 'npm', label: 'npm', maximumPackages: 256 as const }
+  const npm = {
+    name: 'npm',
+    package: 'npm',
+    label: 'npm',
+    maximumPackages: 256 as const,
+  }
   const { home, root } = await fixture(npm)
   await writeFile(
     join(root, 'package.json'),
-    JSON.stringify({ name: 'npm', bin: { npm: './cli.js' }, dependencies: { 'fixture-0': '1' } }),
+    JSON.stringify({
+      name: 'npm',
+      bin: { npm: './cli.js' },
+      dependencies: { 'fixture-0': '1' },
+    }),
   )
   await Promise.all(
     Array.from({ length: 256 }, async (_, index) => {
@@ -119,7 +148,10 @@ it('accepts the trusted npm closure bound and rejects another package beyond it'
   expect((await resolveWorkerPackage(home, npm))?.entry).toBe(join(root, 'cli.js'))
   await writeFile(
     join(home, 'node_modules/fixture-254/package.json'),
-    JSON.stringify({ name: 'fixture-254', dependencies: { 'fixture-255': '1' } }),
+    JSON.stringify({
+      name: 'fixture-254',
+      dependencies: { 'fixture-255': '1' },
+    }),
   )
   await expect(resolveWorkerPackage(home, npm)).rejects.toThrow('exceeds 256 packages')
 })

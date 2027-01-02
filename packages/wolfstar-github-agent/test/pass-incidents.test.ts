@@ -22,7 +22,10 @@ describe('reporting live Agent capacity', () => {
       const snapshot = dashboardSnapshot({
         ...stored,
         mutationsEnabled: true,
-        agentSelection: { _tag: 'Automatic', order: ['codex'] },
+        agentSelection: {
+          _tag: 'Automatic',
+          order: ['codex'],
+        },
         providerCapacities: [
           {
             provider: 'codex',
@@ -30,7 +33,11 @@ describe('reporting live Agent capacity', () => {
             capacity:
               state === 'CapacityUnavailable'
                 ? { _tag: 'Unavailable', reason: 'The provider timed out.' }
-                : { _tag: 'Available', usedPercent: state === 'Available' ? 37 : 90, resetsAt: now().toISOString() },
+                : {
+                    _tag: 'Available',
+                    usedPercent: state === 'Available' ? 37 : 90,
+                    resetsAt: now().toISOString(),
+                  },
           },
         ],
       })

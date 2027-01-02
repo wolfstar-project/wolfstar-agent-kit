@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { AgentActivityItem, AgentFeedbackInput } from '../../../src/types.ts'
-import type { FeedbackVerdict, HistoryRow } from '../utils/history.ts'
+import type { AgentActivityItem } from '../../../src/types.ts'
+import type { HistoryRow } from '../utils/history.ts'
 import type { DetailItem } from './DetailList.vue'
 import { useClipboard } from '@vueuse/core'
 import SessionMarkdown from '../pages/_SessionMarkdown.vue'
@@ -16,8 +16,7 @@ import {
   taskSubjectUrl,
 } from '../utils/dashboard.ts'
 import {
-  canRerunReview,
-  feedbackFormState,
+  feedbackLabel,
   feedbackTone,
   gateRows,
   historyRowBadge,
@@ -25,6 +24,11 @@ import {
   historyRowWork,
   reviewCommentUrl,
 } from '../utils/history.ts'
+import {
+  deriveIssueScoringFace,
+  derivePullRequestScoringFace,
+  resolveRepositoryProfileForName,
+} from '../utils/scoring-face.ts'
 
 /**
  * Everything a History row leaves out. For a Review run: the gates, the
@@ -37,37 +41,50 @@ import {
 const { row } = defineProps<{ row: HistoryRow | undefined }>()
 const open = defineModel<boolean>('open', { default: false })
 
-const {
-  snapshot,
-  controlsUnavailable,
-  relativeTime,
-  duration,
-  feedbackPending,
-  feedbackErrors,
-  recordAgentFeedback,
-  rerunPending,
-  rerunErrors,
-  rerunReview,
-  itemKey,
-} = useDashboard()
+const { snapshot, relativeTime, duration } = useDashboard()
 const { copy, copied, isSupported: clipboardSupported } = useClipboard()
-
-const reason = ref('')
-const chosen = ref<FeedbackVerdict>()
-
-/* A new row means a new judgment. The draft never carries over. */
-watch(
-  () => row?.key,
-  () => {
-    reason.value = ''
-    chosen.value = undefined
-  },
-)
 
 const review = computed(() => (row?._tag === 'Review' ? row.agent : undefined))
 const badge = computed(() => (row === undefined ? undefined : historyRowBadge(row)))
 const work = computed(() => (row === undefined ? undefined : historyRowWork(row)))
 const url = computed(() => (row === undefined ? undefined : historyRowUrl(row, snapshot.value)))
+const scoring = computed(() => {
+  if (row === undefined) return undefined
+  if (row._tag === 'Review') {
+    return derivePullRequestScoringFace(
+      {
+        repository: row.agent.repository,
+        number: row.agent.pullRequestNumber,
+        revisionId: row.agent.revisionId,
+        headSha: row.agent.headSha,
+      },
+      snapshot.value,
+    )
+  }
+  if (row._tag === 'Task' && row.task.kind === 'issue_triage') {
+    return deriveIssueScoringFace(
+      {
+        repository: row.task.repository,
+        number: row.task.issueNumber,
+        revisionId: row.task.revisionId,
+      },
+      snapshot.value,
+    )
+  }
+  return undefined
+})
+const repositoryProfile = computed(() => {
+  if (row === undefined) return undefined
+  const repository =
+    row._tag === 'Review'
+      ? row.agent.repository
+      : row._tag === 'Task'
+        ? row.task.repository
+        : row._tag === 'TriageSkip'
+          ? row.skip.repository
+          : row.run.repository
+  return resolveRepositoryProfileForName(repository, snapshot.value.repositories)
+})
 
 const title = computed(() => {
   if (row === undefined) return 'Evidence'
@@ -98,26 +115,6 @@ const gates = computed(() => (review.value === undefined ? [] : gateRows(review.
 const findings = computed(() => review.value?.findings ?? [])
 const candidates = computed(() => (row?._tag === 'Routine' ? row.run.candidates : []))
 
-const rerunKey = computed(() =>
-  review.value === undefined
-    ? undefined
-    : itemKey(review.value.repository, review.value.pullRequestNumber, review.value.revisionId),
-)
-const rerunAllowed = computed(() => review.value !== undefined && canRerunReview(review.value, snapshot.value))
-const rerunning = computed(() => rerunKey.value !== undefined && rerunPending.value === rerunKey.value)
-const rerunError = computed(() => (rerunKey.value === undefined ? undefined : rerunErrors.value[rerunKey.value]))
-
-const feedback = computed(() =>
-  review.value === undefined
-    ? undefined
-    : feedbackFormState(
-        review.value,
-        reason.value,
-        feedbackPending.value === review.value.id,
-        feedbackErrors.value[review.value.id],
-      ),
-)
-
 const details = computed<DetailItem[]>(() => {
   if (row === undefined) return []
   if (row._tag === 'Review') {
@@ -131,38 +128,80 @@ const details = computed<DetailItem[]>(() => {
         value: agent.usage._tag === 'Unavailable' ? 'Unavailable' : reviewUsageLabel(agent.usage),
       },
       { term: 'Session', value: agent.sessionId, mono: true },
-      { term: 'Head commit', value: agent.headSha.slice(0, 7), mono: true, href: agent.commitUrl },
+      {
+        term: 'Head commit',
+        value: agent.headSha.slice(0, 7),
+        mono: true,
+        href: agent.commitUrl,
+      },
       comment === undefined
         ? { term: 'Review comment', value: 'Not posted' }
         : { term: 'Review comment', value: 'Open the comment', href: comment },
-      { term: 'Finished', value: relativeTime(agent.completedAt) },
-      { term: 'Took', value: duration(agent.startedAt, agent.completedAt), mono: true },
+      {
+        term: 'Finished',
+        value: relativeTime(agent.completedAt),
+      },
+      {
+        term: 'Took',
+        value: duration(agent.startedAt, agent.completedAt),
+        mono: true,
+      },
     ]
   }
   if (row._tag === 'Task') {
     const { task } = row
     const items: DetailItem[] = [
-      { term: 'Repository', value: `${task.repository}#${taskNumber(task)}`, mono: true, href: taskSubjectUrl(task) },
+      {
+        term: 'Repository',
+        value: `${task.repository}#${taskNumber(task)}`,
+        mono: true,
+        href: taskSubjectUrl(task),
+      },
       { term: 'State', value: task.state._tag },
     ]
     if (taskProgressDetail(task) !== undefined) items.push({ term: 'Last phase', value: task.progress.label })
-    items.push({ term: 'Finished', value: relativeTime(task.updatedAt) })
+    items.push({
+      term: 'Finished',
+      value: relativeTime(task.updatedAt),
+    })
     items.push({ term: 'Task', value: task.id, mono: true })
     return items
   }
   if (row._tag === 'TriageSkip') {
     const { skip } = row
     return [
-      { term: 'Repository', value: `${skip.repository}#${skip.pullRequestNumber}`, mono: true, href: skip.url },
-      { term: 'Decided by', value: skip.decidedBy === 'rule' ? 'Path rule' : 'Classification' },
-      ...(skip.confidence === null ? [] : [{ term: 'Confidence', value: String(skip.confidence), mono: true }]),
-      { term: 'Finished', value: relativeTime(skip.decidedAt) },
+      {
+        term: 'Repository',
+        value: `${skip.repository}#${skip.pullRequestNumber}`,
+        mono: true,
+        href: skip.url,
+      },
+      {
+        term: 'Decided by',
+        value: skip.decidedBy === 'rule' ? 'Path rule' : 'Classification',
+      },
+      ...(skip.confidence === null
+        ? []
+        : [
+            {
+              term: 'Confidence',
+              value: String(skip.confidence),
+              mono: true,
+            },
+          ]),
+      {
+        term: 'Finished',
+        value: relativeTime(skip.decidedAt),
+      },
     ]
   }
   const { run } = row
   return [
     { term: 'Repository', value: run.repository, href: `https://github.com/${run.repository}` },
-    { term: 'Scheduled', value: relativeTime(run.scheduledFor) },
+    {
+      term: 'Scheduled',
+      value: relativeTime(run.scheduledFor),
+    },
     { term: 'Mode', value: run.mode },
     ...(run.agentSelection === undefined
       ? []
@@ -176,28 +215,20 @@ const details = computed<DetailItem[]>(() => {
       term: ['Queued', 'Running'].includes(run.state._tag) ? 'Updated' : 'Finished',
       value: relativeTime(run.updatedAt),
     },
-    { term: 'Took', value: duration(run.createdAt, run.updatedAt), mono: true },
+    {
+      term: 'Took',
+      value: duration(run.createdAt, run.updatedAt),
+      mono: true,
+    },
   ]
 })
-
-function save(verdict: FeedbackVerdict): void {
-  if (controlsUnavailable.value || review.value === undefined || feedback.value?._tag !== 'Open') return
-  const text = feedback.value.reason
-  const input: AgentFeedbackInput =
-    verdict === 'Useful' ? { _tag: 'Useful', reason: text.length > 0 ? text : null } : { _tag: verdict, reason: text }
-  chosen.value = verdict
-  void recordAgentFeedback(review.value.id, input)
-}
-
-function rerun(): void {
-  if (review.value !== undefined)
-    void rerunReview(review.value.repository, review.value.pullRequestNumber, review.value.revisionId)
-}
 
 function activityLine(item: AgentActivityItem): string {
   switch (item._tag) {
     case 'Command':
-      return `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0 ? ` (exit ${item.exitCode})` : ''}${item.output.length > 0 ? `\n${item.output}` : ''}`
+      return `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0 ? ` (exit ${item.exitCode})` : ''}${
+        item.output.length > 0 ? `\n${item.output}` : ''
+      }`
     case 'FileChange':
       return `edited ${item.changes.map((change) => change.path).join(', ')}`
     case 'Progress':
@@ -243,6 +274,12 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
         <p v-if="outcome" class="text-sm text-default">
           {{ outcome }}
         </p>
+
+        <ScoringBreakdownSection
+          v-if="repositoryProfile && (review || scoring)"
+          :face="scoring"
+          :profile="repositoryProfile"
+        />
         <div v-if="row?._tag === 'Routine' && row.run.report" class="flex flex-col gap-2">
           <p class="text-sm text-muted">
             {{ row.run.state._tag === 'Completed' ? 'Scan completed' : row.run.state._tag }}
@@ -296,65 +333,17 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           <p v-else class="text-sm text-muted">No findings.</p>
         </section>
 
-        <section v-if="review && feedback">
+        <section v-if="review?.feedback">
           <p class="field-label mb-2">Agent feedback</p>
-          <template v-if="feedback._tag === 'Recorded'">
-            <div class="flex flex-wrap items-center gap-2">
-              <StateBadge :tone="feedbackTone(feedback.feedback._tag)" :label="feedback.feedback._tag" />
-              <time class="font-mono text-sm text-dimmed" :datetime="feedback.feedback.updatedAt">{{
-                relativeTime(feedback.feedback.updatedAt)
-              }}</time>
-            </div>
-            <p v-if="feedback.feedback.reason" class="mt-2 text-sm text-muted">
-              {{ feedback.feedback.reason }}
-            </p>
-          </template>
-          <template v-else>
-            <UTextarea
-              v-model="reason"
-              :rows="2"
-              autoresize
-              class="w-full"
-              placeholder="Reason. Noisy and Wrong require one."
-              aria-label="Agent feedback reason"
-              :disabled="controlsUnavailable || feedback.pending"
-            />
-            <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="Agent feedback">
-              <UButton
-                size="xs"
-                variant="outline"
-                color="neutral"
-                :loading="feedback.pending && chosen === 'Useful'"
-                :disabled="controlsUnavailable || !feedback.usefulEnabled"
-                @click="save('Useful')"
-              >
-                Useful
-              </UButton>
-              <UButton
-                size="xs"
-                variant="outline"
-                color="neutral"
-                :loading="feedback.pending && chosen === 'Noisy'"
-                :disabled="controlsUnavailable || !feedback.reasonedEnabled"
-                @click="save('Noisy')"
-              >
-                Noisy
-              </UButton>
-              <UButton
-                size="xs"
-                variant="outline"
-                color="neutral"
-                :loading="feedback.pending && chosen === 'Wrong'"
-                :disabled="controlsUnavailable || !feedback.reasonedEnabled"
-                @click="save('Wrong')"
-              >
-                Wrong
-              </UButton>
-            </div>
-            <p v-if="feedback.error" role="alert" class="status-error mt-2 text-sm">
-              {{ feedback.error }}
-            </p>
-          </template>
+          <div class="flex flex-wrap items-center gap-2">
+            <StateBadge :tone="feedbackTone(review.feedback._tag)" :label="feedbackLabel(review.feedback._tag)" />
+            <time class="font-mono text-sm text-dimmed" :datetime="review.feedback.updatedAt">{{
+              relativeTime(review.feedback.updatedAt)
+            }}</time>
+          </div>
+          <p v-if="review.feedback.reason" class="mt-2 text-sm text-muted">
+            {{ review.feedback.reason }}
+          </p>
         </section>
 
         <section v-if="row._tag === 'Routine'">
@@ -411,10 +400,6 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
             {{ copied ? 'Copied' : 'Copy session id' }}
           </UButton>
         </div>
-
-        <p v-if="rerunError" role="alert" class="status-error text-sm">
-          {{ rerunError }}
-        </p>
       </div>
     </template>
 
@@ -431,18 +416,6 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           rel="noreferrer"
         >
           Open on GitHub
-        </UButton>
-        <UButton
-          v-if="rerunAllowed"
-          size="sm"
-          variant="outline"
-          color="neutral"
-          icon="i-octicon-sync-16"
-          :loading="rerunning"
-          :disabled="rerunPending !== undefined || controlsUnavailable"
-          @click="rerun"
-        >
-          Rerun review
         </UButton>
       </div>
     </template>

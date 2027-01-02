@@ -234,10 +234,11 @@ async function currentWorkerConfiguration(home: string, profilePath: string) {
     ]),
   ]
   const pnpmPackage = await resolvePnpmPackage(home, profile.tools)
-  if (pnpmPackage !== undefined)
+  if (pnpmPackage !== undefined) {
     profile.readOnlyPaths = [
       ...new Set(profile.readOnlyPaths.map((path) => (isPnpmPackagePath(path) ? pnpmPackage : path))),
     ]
+  }
   // A pnpm upgrade can move the runtime that a mounted pnpm shim runs. Find it again for each turn.
   const runtimePackages = await resolvePnpmRuntimePackages(profile.tools)
   return { profile, hostTools, runtimePackages }
@@ -364,7 +365,10 @@ export async function checkAgentWorker(
       '/dev',
       '/usr/bin/true',
     ],
-    { timeout: 10_000, env: { PATH: '/usr/bin:/bin' } },
+    {
+      timeout: 10_000,
+      env: { PATH: '/usr/bin:/bin' },
+    },
   )
   const overlay = options.homeOverlay ?? (await homeOverlaySupport(controllerHome))
   if (overlay._tag === 'Unsupported') throw new Error(overlay.reason)
@@ -432,8 +436,9 @@ export async function prepareAgentSandbox(input: {
         await stat(path)
           .then(() => true)
           .catch((error) => (error.code === 'ENOENT' ? false : Promise.reject(error)))
-      )
+      ) {
         args.push('--ro-bind', path, path)
+      }
     }
     args.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/run', '--dir', '/etc')
     const runtime = fileURLToPath(
@@ -479,8 +484,9 @@ export async function prepareAgentSandbox(input: {
         await stat(path)
           .then(() => true)
           .catch((error) => (error.code === 'ENOENT' ? false : Promise.reject(error)))
-      )
+      ) {
         args.push('--ro-bind', path, path)
+      }
     }
     // Git export needs no home. Omitting it also keeps the export from mounting this turn's layer a second time.
     const homeMountsFrom = args.length
@@ -672,8 +678,12 @@ export async function prepareAgentSandbox(input: {
     for (const path of [...profile.tools, ...profile.readOnlyPaths]) {
       const canonical = await permittedPath(path, controllerHome)
       args.push('--ro-bind', canonical, path)
-      if (profile.readOnlyPaths.includes(path))
-        skillRoots.push({ path: join(canonical, 'skills'), agentPath: join(path, 'skills') })
+      if (profile.readOnlyPaths.includes(path)) {
+        skillRoots.push({
+          path: join(canonical, 'skills'),
+          agentPath: join(path, 'skills'),
+        })
+      }
     }
     // A tool directory inside the shared home is also reachable through the
     // home mount. Without this, one turn could replace a command that every
@@ -695,7 +705,10 @@ export async function prepareAgentSandbox(input: {
     if (skillCatalogPath !== undefined) {
       const relativeRoots = ['.local/share/wolfstar-agent-kit/skilld/skills', '.agents/skills']
       skillRoots.push(
-        ...relativeRoots.map((path) => ({ path: join(isolatedHome, path), agentPath: join(workerHome, path) })),
+        ...relativeRoots.map((path) => ({
+          path: join(isolatedHome, path),
+          agentPath: join(workerHome, path),
+        })),
       )
       const catalog = join(scratch, 'SKILLS.md')
       await writeFile(catalog, await loadAgentSkillCatalog(skillRoots), { mode: 0o600 })
@@ -778,8 +791,9 @@ export async function prepareAgentSandbox(input: {
           await stat(path)
             .then(() => true)
             .catch((error) => (error.code === 'ENOENT' ? false : Promise.reject(error)))
-        )
+        ) {
           args.push('--ro-bind', path, join(workerHome, name))
+        }
       }
     }
     const { stdout } = await execute('git', [
@@ -841,7 +855,11 @@ export async function prepareAgentSandbox(input: {
         : {}
     await writeFile(
       gitConfig,
-      `[core]\n repositoryformatversion = 0\n bare = false\n hooksPath = /home/agent/.config/git/hooks\n${match ? `[remote "origin"]\n url = https://github.com/${match[1]}.git\n fetch = +refs/heads/*:refs/remotes/origin/*\n` : ''}`,
+      `[core]\n repositoryformatversion = 0\n bare = false\n hooksPath = /home/agent/.config/git/hooks\n${
+        match
+          ? `[remote "origin"]\n url = https://github.com/${match[1]}.git\n fetch = +refs/heads/*:refs/remotes/origin/*\n`
+          : ''
+      }`,
       { mode: 0o600 },
     )
     await writeFile(join(privateCommon, 'config'), '', { mode: 0o600 })
@@ -909,7 +927,10 @@ export async function prepareAgentSandbox(input: {
     }
     // Keep secrets out of launcher arguments and files. Decode the opaque
     // environment only inside the guest, after host loaders have started.
-    const guestEnvironment = { PATH: '/usr/bin:/bin', WOLFSTAR_AGENT_SANDBOX_ENVIRONMENT: JSON.stringify(environment) }
+    const guestEnvironment = {
+      PATH: '/usr/bin:/bin',
+      WOLFSTAR_AGENT_SANDBOX_ENVIRONMENT: JSON.stringify(environment),
+    }
     let released: Promise<void> | undefined
     const saveGit = async () => {
       const finalHead = await gitData(privateGit.directory, 'HEAD')

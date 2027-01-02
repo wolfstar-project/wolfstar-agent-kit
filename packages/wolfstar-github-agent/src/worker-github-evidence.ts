@@ -99,8 +99,9 @@ function section(input: unknown, fields: readonly string[], excludePullRequests 
           (value[identity] as number) <= 0
         : typeof value[identity] !== 'string',
     )
-  )
+  ) {
     return { _tag: 'Unavailable', reason: 'GitHub returned an invalid metadata identity.' }
+  }
   const selected = entries.slice(0, maximumEntries).map((value: Record<string, unknown>) =>
     Object.fromEntries(
       fields.flatMap<[string, string | number | null]>((field) => {
@@ -130,12 +131,20 @@ function ownershipBody(body: unknown): OwnershipBody {
   if (body === null) return { _tag: 'Complete', text: '' }
   if (typeof body !== 'string') return { _tag: 'Unavailable', reason: 'GitHub did not supply this body.' }
   const text = redactSecrets(body)
-  return { _tag: text.length > 3_000 ? 'Truncated' : 'Complete', text: text.slice(0, 3_000) }
+  return {
+    _tag: text.length > 3_000 ? 'Truncated' : 'Complete',
+    text: text.slice(0, 3_000),
+  }
 }
 
 /** Reuses open-list responses. Body limits never hide list coverage or request more private reads. */
 function ownershipSection(result: Result<unknown, string>, excludePullRequests = false): OwnershipSection {
-  if (result._tag === 'Err') return { _tag: 'Unavailable', reason: safeText(result.error) }
+  if (result._tag === 'Err') {
+    return {
+      _tag: 'Unavailable',
+      reason: safeText(result.error),
+    }
+  }
   const selected = section(result.value, ['number'], excludePullRequests)
   if (selected._tag === 'Unavailable') return selected
   const rows = result.value as Array<Record<string, unknown>>
@@ -153,7 +162,12 @@ async function collectWorkflowRuns(
   input: { repository: string; read: Read; workflowBranch?: string },
   listed: Result<unknown, string>,
 ): Promise<Section> {
-  if (listed._tag === 'Err') return { _tag: 'Unavailable', reason: safeText(listed.error) }
+  if (listed._tag === 'Err') {
+    return {
+      _tag: 'Unavailable',
+      reason: safeText(listed.error),
+    }
+  }
   if (input.workflowBranch === undefined) return section(metadataList(listed.value, 'workflow_runs'), workflowRunFields)
   const workflows = metadataList(listed.value, 'workflows')
   if (
@@ -176,7 +190,10 @@ async function collectWorkflowRuns(
         `/repos/${input.repository}/actions/workflows/${workflow.id}/runs?per_page=1&branch=${encodeURIComponent(input.workflowBranch!)}`,
       )
       return result._tag === 'Err'
-        ? { _tag: 'Unavailable' as const, reason: safeText(result.error) }
+        ? {
+            _tag: 'Unavailable' as const,
+            reason: safeText(result.error),
+          }
         : section(metadataList(result.value, 'workflow_runs'), workflowRunFields)
     }),
   )
@@ -221,7 +238,12 @@ export async function collectRoutineGitHubEvidence(input: {
   const results = await Promise.all(paths.map((path) => input.read(path)))
   const select = (index: number, fields: readonly string[], key?: string): Section => {
     const result = results[index]!
-    if (result._tag === 'Err') return { _tag: 'Unavailable', reason: safeText(result.error) }
+    if (result._tag === 'Err') {
+      return {
+        _tag: 'Unavailable',
+        reason: safeText(result.error),
+      }
+    }
     const value =
       key === undefined
         ? result.value
@@ -241,7 +263,10 @@ export async function collectRoutineGitHubEvidence(input: {
               deploymentId: entry.id as number,
               evidence:
                 result._tag === 'Err'
-                  ? { _tag: 'Unavailable' as const, reason: safeText(result.error) }
+                  ? {
+                      _tag: 'Unavailable' as const,
+                      reason: safeText(result.error),
+                    }
                   : section(result.value, ['state', 'created_at', 'description']),
             }
           }),
@@ -287,7 +312,13 @@ async function collectRoutineJobLogs(
   for (const run of selected.slice(0, 3)) {
     const listed = await input.read(`/repos/${input.repository}/actions/runs/${run.id}/jobs?per_page=4`)
     if (listed._tag === 'Err') {
-      jobs.push({ runId: run.id as number, evidence: { _tag: 'Unavailable', reason: safeText(listed.error) } })
+      jobs.push({
+        runId: run.id as number,
+        evidence: {
+          _tag: 'Unavailable',
+          reason: safeText(listed.error),
+        },
+      })
       continue
     }
     const payload = listed.value as { jobs?: unknown }
@@ -302,8 +333,14 @@ async function collectRoutineJobLogs(
         runId: run.id as number,
         evidence:
           result._tag === 'Err'
-            ? { _tag: 'Unavailable', reason: safeText(result.error) }
-            : { _tag: 'Available', job: safeJob(result.value) },
+            ? {
+                _tag: 'Unavailable',
+                reason: safeText(result.error),
+              }
+            : {
+                _tag: 'Available',
+                job: safeJob(result.value),
+              },
       })
     }
     if (jobs.length >= 3) break
@@ -343,7 +380,10 @@ function safeJob(job: FailedJobContext): FailedJobContext {
       : {
           workflow:
             job.workflow._tag === 'Unavailable'
-              ? { _tag: 'Unavailable' as const, reason: safeText(job.workflow.reason) }
+              ? {
+                  _tag: 'Unavailable' as const,
+                  reason: safeText(job.workflow.reason),
+                }
               : job.workflow,
         }),
   }
@@ -386,7 +426,11 @@ export function createRoutineGitHubEvidenceSource(options: {
       const client = await pending
       if (client._tag === 'Err') return client
       return client.value
-        .request({ method: 'GET', url: path, request: { signal } })
+        .request({
+          method: 'GET',
+          url: path,
+          request: { signal },
+        })
         .then((response) => ok(response.data as unknown))
         .catch((error: unknown) => err(error instanceof Error ? error.message : String(error)))
     }
@@ -415,11 +459,17 @@ export function createRoutineGitHubEvidenceSource(options: {
         observedAt: options.now().toISOString(),
         issues:
           issues._tag === 'Err'
-            ? { _tag: 'Unavailable', reason: safeText(issues.error) }
+            ? {
+                _tag: 'Unavailable',
+                reason: safeText(issues.error),
+              }
             : section(issues.value, ['number', 'title', 'html_url', 'updated_at'], true),
         pullRequests:
           pullRequests._tag === 'Err'
-            ? { _tag: 'Unavailable', reason: safeText(pullRequests.error) }
+            ? {
+                _tag: 'Unavailable',
+                reason: safeText(pullRequests.error),
+              }
             : section(pullRequests.value, ['number', 'title', 'html_url', 'updated_at']),
         ownership: {
           _tag: 'Available',
@@ -442,7 +492,11 @@ export function jobExecutionContext(
   for (const raw of lines) {
     const line = raw.replace(/^\S+Z\s+/, '')
     if (line.startsWith('##[group]Run ')) {
-      current = { run: safeText(line.slice('##[group]Run '.length)), shell: null, workingDirectory: null }
+      current = {
+        run: safeText(line.slice('##[group]Run '.length)),
+        shell: null,
+        workingDirectory: null,
+      }
       if (result.length >= 30) break
       result.push(current)
       scriptLines = []
@@ -472,7 +526,12 @@ export async function collectRepairGitHubEvidence(input: {
   source: Pick<GitHubAgentSource, 'getFailedJobContext'>
   signal: AbortSignal
 }): Promise<RepairGitHubEvidence> {
-  if (input.snapshot._tag === 'Unavailable') return { _tag: 'Unavailable', reason: safeText(input.snapshot.reason) }
+  if (input.snapshot._tag === 'Unavailable') {
+    return {
+      _tag: 'Unavailable',
+      reason: safeText(input.snapshot.reason),
+    }
+  }
   const failed = input.snapshot.checks.filter(
     (check) =>
       check.source._tag === 'CheckRun' && ['failure', 'timed_out', 'cancelled'].includes(check.conclusion ?? ''),
@@ -481,8 +540,20 @@ export async function collectRepairGitHubEvidence(input: {
     failed.slice(0, 5).map(async (check) => {
       const job = await input.source.getFailedJobContext(input.mapping, check.id, input.signal)
       return job._tag === 'Err'
-        ? { check: safeText(check.name), evidence: { _tag: 'Unavailable' as const, reason: safeText(job.error) } }
-        : { check: safeText(check.name), evidence: { _tag: 'Available' as const, job: safeJob(job.value) } }
+        ? {
+            check: safeText(check.name),
+            evidence: {
+              _tag: 'Unavailable' as const,
+              reason: safeText(job.error),
+            },
+          }
+        : {
+            check: safeText(check.name),
+            evidence: {
+              _tag: 'Available' as const,
+              job: safeJob(job.value),
+            },
+          }
     }),
   )
   return { _tag: 'Available', jobs, truncated: failed.length > 5 }

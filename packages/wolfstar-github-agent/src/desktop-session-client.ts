@@ -137,7 +137,11 @@ export function createDesktopSessionClient(options: {
           throw error
         })
       options.onStopped?.(stopped)
-      await transport.complete({ ...stopped, ...completionPaths(result), outcome: 'stopped' })
+      await transport.complete({
+        ...stopped,
+        ...completionPaths(result),
+        outcome: 'stopped',
+      })
       if (ledger !== null && ledger.turnId === stopped.turnId && ledger.leaseToken === stopped.leaseToken)
         await rm(livePath(stopped.sessionId), { force: true })
     }
@@ -148,7 +152,12 @@ export function createDesktopSessionClient(options: {
         projects = await discoverDesktopSessionProjects(home)
         reported = Date.now()
       }
-      const report = await transport.report({ host: options.host, instanceId, protocol: SESSION_PROTOCOL, projects })
+      const report = await transport.report({
+        host: options.host,
+        instanceId,
+        protocol: SESSION_PROTOCOL,
+        projects,
+      })
       await reconcile(report?.stops ?? [])
     },
     async claim(freeSlots: number): Promise<SessionTurn | null> {
@@ -201,7 +210,11 @@ export function createDesktopSessionClient(options: {
                 process.execPath,
                 ...execution,
               ],
-              { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true },
+              {
+                env,
+                stdio: ['ignore', 'pipe', 'pipe'],
+                detached: true,
+              },
             )
           : spawn(
               options.capacity,
@@ -212,7 +225,11 @@ export function createDesktopSessionClient(options: {
                 process.execPath,
                 ...execution,
               ],
-              { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true },
+              {
+                env,
+                stdio: ['ignore', 'pipe', 'pipe'],
+                detached: true,
+              },
             )
       const reader = createInterface({ input: child.stdout })
       const output = reader[Symbol.asyncIterator]()
@@ -235,7 +252,12 @@ export function createDesktopSessionClient(options: {
         )
         options.onStopped?.(fence(turn))
         try {
-          await transport.complete({ ...fence(turn), ...completionPaths(turn), outcome: 'failed', reason })
+          await transport.complete({
+            ...fence(turn),
+            ...completionPaths(turn),
+            outcome: 'failed',
+            reason,
+          })
         } finally {
           reader.close()
           await rm(input, { force: true })
@@ -289,7 +311,14 @@ export function createDesktopSessionClient(options: {
           if (invocation !== undefined) group = { ...group, invocation }
         }
         const temporary = `${livePath(turn.sessionId)}.${randomUUID()}.tmp`
-        await writeFile(temporary, JSON.stringify({ ...fence(turn), ...group }), { mode: 0o600 })
+        await writeFile(
+          temporary,
+          JSON.stringify({
+            ...fence(turn),
+            ...group,
+          }),
+          { mode: 0o600 },
+        )
         await rename(temporary, livePath(turn.sessionId))
       }
       options.signal.addEventListener('abort', stop, { once: true })
@@ -333,11 +362,17 @@ export function createDesktopSessionClient(options: {
       try {
         await captureGroup()
         if (options.signal.aborted) stop()
-        for await (const line of { [Symbol.asyncIterator]: () => output }) {
+        for await (const line of {
+          [Symbol.asyncIterator]: () => output,
+        }) {
           await captureGroup()
           const event = JSON.parse(line) as AgentEvent
           if ('_tag' in event && (event._tag as string) === 'AtCapacity') continue
-          const batch = { ...fence(turn), seq: ++seq, events: [event] }
+          const batch = {
+            ...fence(turn),
+            seq: ++seq,
+            events: [event],
+          }
           // The local journal keeps exact batches before acknowledging transport.
           await appendFile(join(directory, 'events.jsonl'), `${JSON.stringify(batch)}\n`, { mode: 0o600 })
           let answer: { accepted: boolean } | null = null

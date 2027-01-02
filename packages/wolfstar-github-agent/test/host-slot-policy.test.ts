@@ -22,10 +22,18 @@ async function authority(response: unknown, exitCode = 0, raw = false) {
     `#!${process.execPath} --experimental-strip-types\nimport { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(receipt)}, JSON.stringify(process.argv.slice(2)))\nprocess.stdout.write(${JSON.stringify(output)})\nprocess.exitCode = ${exitCode}\n`,
   )
   await chmod(command, 0o700)
-  return { command, arguments: () => readFile(receipt, 'utf8').then((text) => JSON.parse(text) as string[]) }
+  return {
+    command,
+    arguments: () => readFile(receipt, 'utf8').then((text) => JSON.parse(text) as string[]),
+  }
 }
 function status(slots: number, reserve = Math.min(1, slots)) {
-  return { _tag: 'Status', hostId: 'host', bootId: 'boot', policy: { agentSlots: slots, maintenanceReserve: reserve } }
+  return {
+    _tag: 'Status',
+    hostId: 'host',
+    bootId: 'boot',
+    policy: { agentSlots: slots, maintenanceReserve: reserve },
+  }
 }
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
@@ -51,9 +59,22 @@ describe('shared host slot policy', () => {
     await expect(cli.arguments()).rejects.toMatchObject({ code: 'ENOENT' })
   })
   it.each([
-    { _tag: 'Status', policy: { agentSlots: 2, maintenanceReserve: 1 } },
-    { _tag: 'Admitted', hostId: 'host', bootId: 'boot', policy: { agentSlots: 2, maintenanceReserve: 1 } },
-    { _tag: 'Status', hostId: 'host', bootId: 'boot', policy: { agentSlots: '2', maintenanceReserve: 1 } },
+    {
+      _tag: 'Status',
+      policy: { agentSlots: 2, maintenanceReserve: 1 },
+    },
+    {
+      _tag: 'Admitted',
+      hostId: 'host',
+      bootId: 'boot',
+      policy: { agentSlots: 2, maintenanceReserve: 1 },
+    },
+    {
+      _tag: 'Status',
+      hostId: 'host',
+      bootId: 'boot',
+      policy: { agentSlots: '2', maintenanceReserve: 1 },
+    },
   ])('rejects an invalid authority status', async (response) => {
     const cli = await authority(response)
     await expect(setHostSlotPolicy(cli.command, 2)).rejects.toThrow(
@@ -105,7 +126,12 @@ describe('shared host slot policy', () => {
     })
     expect(await cli.arguments()).toEqual(['status'])
     expect(
-      parseHostSharedMemory({ _tag: 'Status', memoryGiB: 42, reservedGiB: 10, policy: { maintenanceReserve: 1 } }),
+      parseHostSharedMemory({
+        _tag: 'Status',
+        memoryGiB: 42,
+        reservedGiB: 10,
+        policy: { maintenanceReserve: 1 },
+      }),
     ).toEqual({
       memoryGiB: 42,
       actionsMemoryGiB: 42,

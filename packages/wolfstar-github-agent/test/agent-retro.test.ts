@@ -31,7 +31,15 @@ const group: WorkflowFailureGroup = {
   count: 2,
   retried: 1,
   newestOccurredAt: at,
-  examples: [{ id: 1, entityId: 'task-1', repository: 'wolfstar-project/example', itemNumber: 7, occurredAt: at }],
+  examples: [
+    {
+      id: 1,
+      entityId: 'task-1',
+      repository: 'wolfstar-project/example',
+      itemNumber: 7,
+      occurredAt: at,
+    },
+  ],
 }
 
 describe('agent retro evidence', () => {
@@ -89,7 +97,6 @@ describe('agent retro evidence', () => {
     expect(
       getRoutine('agent-retro').prepare('wolfstar-project/example', {
         listAgentFeedback: () => [],
-        listImplicitSignals: () => [],
       })._tag,
     ).toBe('Err')
   })
@@ -111,7 +118,10 @@ describe('agent retro evidence', () => {
         verdict: { severity: 'AMBER', coverage: 'incomplete' },
         candidates: [],
       }),
-    ).toMatchObject({ _tag: 'Ok', value: { candidates: [] } })
+    ).toMatchObject({
+      _tag: 'Ok',
+      value: { candidates: [] },
+    })
   })
 
   it('limits proposed work to two changes inside the Agent service or Skills', () => {

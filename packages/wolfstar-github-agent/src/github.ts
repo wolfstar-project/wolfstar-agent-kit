@@ -1,7 +1,4 @@
 import type { Octokit } from 'octokit'
-import type { ReviewerPolicy, ReviewerEvidence } from './reviewer-policy.ts'
-import { reviewerPolicyRefusal } from './reviewer-policy.ts'
-import type { AutoMergeMethod } from './auto-merge.ts'
 import type { GitHubTokenProvider } from './github-auth.ts'
 import type { UploadUserAsset } from './github-user-assets.ts'
 import type { PublicTextGuard, PublicTextTarget } from './public-text.ts'
@@ -16,21 +13,17 @@ import type {
 } from './types.ts'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { approvalLabels } from './approval-labels.ts'
-import { hasAutoMergeLabel } from './auto-merge.ts'
+import { approvalLabels, hasAutoMergeLabel } from './approval-labels.ts'
 import { isControllerOwned, pullRequestPurpose } from './baseline-repair-state.ts'
 import { candidateFingerprintMarker, hasRoutineIssueLabel } from './candidate-issue-controller.ts'
-import { FOLLOW_UP_ISSUE_LABEL, hasFollowUpIssueLabel } from './follow-up-issue.ts'
 import { githubAccountBody } from './github-account.ts'
 import { createAuthenticatedClient } from './github-auth.ts'
 import { currentBaseSha } from './github-base.ts'
+import { FOLLOW_UP_ISSUE_LABEL, hasFollowUpIssueLabel } from './github-comment-format.ts'
 import { createGitHubResponseCache } from './github-response-cache.ts'
 import { AUTOMATED_ISSUE_TRIAGE_MARKER } from './issue-triage-comment.ts'
 import { publicBody, publicFields } from './public-text.ts'
 import { err, ok } from './result.ts'
-import { priorAutomatedReviewForHead } from './review-comment.ts'
-import { findingDiscussions, inlineReviewComment } from './review-finding-threads.ts'
-import { parsePullRequestCommand } from './review-rerun.ts'
 import { isRoutineTrackingIssue } from './routine-report-controller.ts'
 import { ROUTINE_SPEC_PATH } from './routine-spec.ts'
 
@@ -56,10 +49,10 @@ function publicTitledBody<T>(
   itemNumber?: (written: T) => number,
 ): Promise<T> {
   // A GitHub title occupies one line.
-  return publicFields(guard, target, { title: input.title.replaceAll(/[\r\n]/g, ' '), body: input.body }).send(
-    write,
-    itemNumber,
-  )
+  return publicFields(guard, target, {
+    title: input.title.replaceAll(/[\r\n]/g, ' '),
+    body: input.body,
+  }).send(write, itemNumber)
 }
 
 /** A listed Item whose complete detail is unavailable, never a closure. */
@@ -71,17 +64,6 @@ export interface GitHubUnavailableItem {
 }
 
 export type GitHubOpenItemObservation = GitHubItem | GitHubUnavailableItem
-
-interface GitHubPullRequestComment {
-  author: string
-  commentId: number
-  /** A rerun command on the conversation, or a reply on a finding thread beside the code. */
-  pullRequestNumber: number
-  updatedAt: string
-}
-
-export type GitHubReviewRerunRequest = GitHubPullRequestComment &
-  ({ origin: 'Command' | 'FindingReply' | 'Stop' } | { origin: 'ChangeRequest'; instruction: string })
 
 export interface GitHubSource {
   isBranchProtected: (
@@ -108,10 +90,6 @@ export interface GitHubSource {
     repository: RepositoryMapping,
     signal?: AbortSignal,
   ) => Promise<Result<GitHubOpenItemObservation[], GitHubReadError>>
-  listReviewRerunRequests: (
-    repository: RepositoryMapping,
-    signal?: AbortSignal,
-  ) => Promise<Result<GitHubReviewRerunRequest[], GitHubReadError>>
   /** Reads the Routine spec from the default branch, with the commit it came from. */
   readRoutineSpec: (
     repository: RepositoryMapping,
@@ -376,7 +354,6 @@ function pullRequestItem(
       repository: repository.github,
     }),
     controllerOwned: isControllerOwned(pull.user?.login ?? 'ghost', actorLogin),
-    priorAutomatedReview: { _tag: 'None' },
   }
 }
 
@@ -389,14 +366,19 @@ async function mapConcurrent<Input, Output>(
   let nextIndex = 0
 
   await Promise.all(
-    Array.from({ length: Math.min(concurrency, values.length) }, async () => {
-      while (nextIndex < values.length) {
-        const index = nextIndex
-        nextIndex += 1
-        const value = values[index]
-        if (value !== undefined) output[index] = await transform(value)
-      }
-    }),
+    Array.from(
+      {
+        length: Math.min(concurrency, values.length),
+      },
+      async () => {
+        while (nextIndex < values.length) {
+          const index = nextIndex
+          nextIndex += 1
+          const value = values[index]
+          if (value !== undefined) output[index] = await transform(value)
+        }
+      },
+    ),
   )
   if (output.includes(undefined)) throw new Error('Concurrent mapping completed without every result.')
   return output as Output[]
@@ -426,7 +408,12 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
       const { owner, repo } = repositoryParts(repository.github)
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err') return octokit
-      const request = signal === undefined ? {} : { request: { signal } }
+      const request =
+        signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }
       // The spec is read at the default branch commit and never at a pull
       // request head. A pull request that could change the schedule could
       // schedule local agent work, so its head is never consulted.
@@ -468,7 +455,16 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err') return octokit
       return octokit.value.rest.repos
-        .getBranch({ owner, repo, branch, ...(signal === undefined ? {} : { request: { signal } }) })
+        .getBranch({
+          owner,
+          repo,
+          branch,
+          ...(signal === undefined
+            ? {}
+            : {
+                request: { signal },
+              }),
+        })
         .then((response) => ok(response.data.protected))
         .catch((error: unknown): Result<boolean, GitHubReadError> => {
           const status = errorStatus(error)
@@ -490,7 +486,11 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           state: 'open',
           head: `${owner}:${headRef}`,
           per_page: 1,
-          ...(signal === undefined ? {} : { request: { signal } }),
+          ...(signal === undefined
+            ? {}
+            : {
+                request: { signal },
+              }),
         })
         .then((response) => ok(response.data.length > 0))
         .catch((error: unknown): Result<boolean, GitHubReadError> => {
@@ -506,9 +506,19 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
       const { owner, repo } = repositoryParts(repository.github)
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err') return octokit
-      const request = signal === undefined ? {} : { request: { signal } }
+      const request =
+        signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }
       return Promise.all([
-        octokit.value.rest.issues.get({ owner, repo, issue_number: number, ...request }),
+        octokit.value.rest.issues.get({
+          owner,
+          repo,
+          issue_number: number,
+          ...request,
+        }),
         octokit.value.paginate(octokit.value.rest.issues.listComments, {
           owner,
           repo,
@@ -551,7 +561,16 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err') return octokit
       return octokit.value.rest.pulls
-        .get({ owner, repo, pull_number: number, ...(signal === undefined ? {} : { request: { signal } }) })
+        .get({
+          owner,
+          repo,
+          pull_number: number,
+          ...(signal === undefined
+            ? {}
+            : {
+                request: { signal },
+              }),
+        })
         .then(async (response) => {
           // A closed stacked pull request may outlive its deleted base branch.
           const baseSha =
@@ -569,76 +588,14 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           })
         })
     },
-    listReviewRerunRequests: async (repository, signal) => {
-      const { owner, repo } = repositoryParts(repository.github)
-      const octokit = await client(repository.github, signal)
-      if (octokit._tag === 'Err') return octokit
-      const request = {
-        owner,
-        repo,
-        sort: 'updated' as const,
-        direction: 'desc' as const,
-        per_page: 100,
-        ...(signal === undefined ? {} : { request: { signal } }),
-      }
-      return Promise.all([
-        octokit.value.rest.issues.listCommentsForRepo(request),
-        octokit.value.rest.pulls.listReviewCommentsForRepo(request),
-      ])
-        .then(([issueComments, reviewComments]) =>
-          ok([
-            ...issueComments.data.flatMap((comment): GitHubReviewRerunRequest[] => {
-              const body = comment.body ?? ''
-              const author = comment.user?.login
-              const command = parsePullRequestCommand(body)
-              const pullRequestNumber = Number(comment.issue_url.split('/').at(-1))
-              return author === undefined || !Number.isSafeInteger(pullRequestNumber) || command === null
-                ? []
-                : [
-                    {
-                      author,
-                      commentId: comment.id,
-                      ...(command._tag === 'Change'
-                        ? { origin: 'ChangeRequest' as const, instruction: command.instruction }
-                        : { origin: command._tag === 'Stop' ? ('Stop' as const) : ('Command' as const) }),
-                      pullRequestNumber,
-                      updatedAt: comment.updated_at,
-                    },
-                  ]
-            }),
-            // A reply whose thread root fell off this page is missed until the
-            // root reappears; the next Review still reads it from its snapshot.
-            ...Object.values(Object.groupBy(reviewComments.data, (comment) => comment.pull_request_url)).flatMap(
-              (comments) => {
-                const pullRequestNumber = Number(comments?.[0]?.pull_request_url.split('/').at(-1))
-                return comments === undefined || !Number.isSafeInteger(pullRequestNumber)
-                  ? []
-                  : findingDiscussions(comments.map(inlineReviewComment), options.actorLogin(repository)).flatMap(
-                      (discussion) =>
-                        discussion.replies.map((reply): GitHubReviewRerunRequest => ({
-                          author: reply.author,
-                          commentId: reply.commentId,
-                          origin: 'FindingReply',
-                          pullRequestNumber,
-                          updatedAt: reply.updatedAt,
-                        })),
-                    )
-              },
-            ),
-          ]),
-        )
-        .catch((error: unknown): Result<GitHubReviewRerunRequest[], GitHubReadError> => {
-          const status = errorStatus(error)
-          return err({
-            repository: repository.github,
-            message: error instanceof Error ? error.message : 'GitHub request failed.',
-            ...(status === undefined ? {} : { status }),
-          })
-        })
-    },
     listOpenItems: async (repository, signal) => {
       const { owner, repo } = repositoryParts(repository.github)
-      const requestOptions = signal === undefined ? {} : { request: { signal } }
+      const requestOptions =
+        signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err') return octokit
 
@@ -725,50 +682,17 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           ),
         )
         const pullRequests = await mapConcurrent(eligiblePullRows, 4, (pull): Promise<GitHubOpenItemObservation> =>
-          Promise.allSettled([
-            octokit.value.rest.pulls
-              .get({ owner, repo, pull_number: pull.number, ...requestOptions })
-              .then((response) => response.data),
-            octokit.value.paginate(octokit.value.rest.issues.listComments, {
+          octokit.value.rest.pulls
+            .get({
               owner,
               repo,
-              issue_number: pull.number,
-              per_page: 100,
+              pull_number: pull.number,
               ...requestOptions,
-            }),
-          ])
-            .then(async ([detailRead, commentsRead]): Promise<GitHubItem> => {
-              // A faster 404 must not hide a concurrent authorization or server
-              // failure. Both parallel reads must settle before quarantine.
-              const failedRead = [detailRead, commentsRead].find(
-                (read) => read.status === 'rejected' && errorStatus(read.reason) !== 404,
-              )
-              if (failedRead?.status === 'rejected') throw failedRead.reason
-              if (detailRead.status === 'rejected') throw detailRead.reason
-              if (commentsRead.status === 'rejected') throw commentsRead.reason
-              const detail = detailRead.value
-              const comments = commentsRead.value
+            })
+            .then(async (response): Promise<GitHubItem> => {
+              const detail = response.data
               const baseSha = await baseShaFor(detail.base.ref)
-              return {
-                ...pullRequestItem(repository, detail, baseSha, options.actorLogin(repository)),
-                priorAutomatedReview: priorAutomatedReviewForHead(
-                  comments.flatMap((comment) =>
-                    comment.body === undefined || comment.body === null || comment.user?.login === undefined
-                      ? []
-                      : [
-                          {
-                            authorAssociation: comment.author_association,
-                            authorLogin: comment.user.login,
-                            body: comment.body,
-                            url: comment.html_url,
-                          },
-                        ],
-                  ),
-                  detail.head.sha,
-                  options.actorLogin(repository),
-                  baseSha,
-                ),
-              }
+              return pullRequestItem(repository, detail, baseSha, options.actorLogin(repository))
             })
             .catch((error: unknown): GitHubUnavailableItem => {
               // GitHub can list an open pull request while its exact read is
@@ -915,7 +839,12 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
     const { owner, repo } = repositoryParts(input.repository.github)
     const octokit = await itemWriteClient(input.repository.github, signal)
     if (octokit._tag === 'Err') return octokit
-    const requestOptions = signal === undefined ? {} : { request: { signal } }
+    const requestOptions =
+      signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
     return octokit.value
       .paginate(octokit.value.rest.issues.listForRepo, {
         owner,
@@ -955,7 +884,11 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
         state: 'open',
         labels: FOLLOW_UP_ISSUE_LABEL,
         per_page: 100,
-        ...(signal === undefined ? {} : { request: { signal } }),
+        ...(signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }),
       })
       .then((rows): Result<MarkedIssue[], GitHubReadError> =>
         ok(
@@ -996,14 +929,21 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       return publicTitledBody(
         options.publicText,
         { repository: input.repository.github, itemNumber: input.issueNumber, writer: 'issue' },
-        { title: input.title, body: githubAccountBody(input.body, input.repository.githubAccount) },
+        {
+          title: input.title,
+          body: githubAccountBody(input.body, input.repository.githubAccount),
+        },
         (fields) =>
           client.value.rest.issues.update({
             owner,
             repo,
             issue_number: input.issueNumber,
             ...fields,
-            ...(signal === undefined ? {} : { request: { signal } }),
+            ...(signal === undefined
+              ? {}
+              : {
+                  request: { signal },
+                }),
           }),
       )
         .then(() => ok(undefined))
@@ -1025,18 +965,30 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       const { owner, repo } = repositoryParts(input.repository.github)
       const octokit = await itemWriteClient(input.repository.github, signal, assertRequest)
       if (octokit._tag === 'Err') return octokit
-      const request = signal === undefined ? {} : { request: { signal } }
+      const request =
+        signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }
       return publicTitledBody(
         options.publicText,
         { repository: input.repository.github, itemNumber: null, writer: 'issue' },
-        { title: input.title, body: githubAccountBody(input.body, input.repository.githubAccount) },
+        {
+          title: input.title,
+          body: githubAccountBody(input.body, input.repository.githubAccount),
+        },
         (fields) => {
           assertRequest()
           return octokit.value.rest.issues.create({
             owner,
             repo,
             ...fields,
-            ...(input.labels === undefined ? {} : { labels: [...input.labels] }),
+            ...(input.labels === undefined
+              ? {}
+              : {
+                  labels: [...input.labels],
+                }),
             ...request,
           })
         },
@@ -1067,7 +1019,11 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
             repo,
             issue_number: input.issueNumber,
             body,
-            ...(signal === undefined ? {} : { request: { signal } }),
+            ...(signal === undefined
+              ? {}
+              : {
+                  request: { signal },
+                }),
           }),
         )
         .then((response) => ok({ id: response.data.id }))
@@ -1083,7 +1039,10 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
 
     findOpenIssueByFingerprint: async (input, signal) =>
       findOpenIssueByMarker(
-        { repository: input.repository, marker: candidateFingerprintMarker(input.fingerprint) },
+        {
+          repository: input.repository,
+          marker: candidateFingerprintMarker(input.fingerprint),
+        },
         signal,
       ),
     findOpenIssueByMarker,
@@ -1091,7 +1050,12 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       const { owner, repo } = repositoryParts(input.repository.github)
       const octokit = await itemWriteClient(input.repository.github, signal)
       if (octokit._tag === 'Err') return octokit
-      const requestOptions = signal === undefined ? {} : { request: { signal } }
+      const requestOptions =
+        signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }
       return octokit.value
         .paginate(octokit.value.rest.issues.listForRepo, {
           owner,
@@ -1133,7 +1097,12 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       const { owner, repo } = repositoryParts(input.repository.github)
       const octokit = await itemWriteClient(input.repository.github, signal)
       if (octokit._tag === 'Err') return octokit
-      const requestOptions = signal === undefined ? {} : { request: { signal } }
+      const requestOptions =
+        signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }
       return octokit.value
         .paginate(octokit.value.rest.issues.listComments, {
           owner,
@@ -1158,6 +1127,61 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
   }
 }
 
+export interface GitHubAutoMergeDisabler {
+  /**
+   * Turns off GitHub auto-merge before the controller updates a pull request branch.
+   *
+   * GitHub keeps auto-merge on when an account with write access pushes, so it
+   * could merge a commit that no Review read.
+   */
+  disableAutoMerge: (
+    input: { repository: RepositoryMapping; number: number },
+    signal?: AbortSignal,
+  ) => Promise<Result<void, GitHubReadError>>
+}
+
+const disableAutoMergeMutation = `
+  mutation DisableAutoMerge($pullRequestId: ID!) {
+    disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) {
+      pullRequest { number }
+    }
+  }
+`
+
+export function createGitHubAutoMergeDisabler(options: GitHubPullRequestPublisherOptions): GitHubAutoMergeDisabler {
+  return {
+    async disableAutoMerge(input, signal) {
+      const repository = input.repository.github
+      const credential = await options.tokens.getToken(repository, 'pull_request_merge', signal)
+      if (credential._tag === 'Err') return credential
+      const octokit =
+        options.createClient?.(credential.value.token) ??
+        createAuthenticatedClient({
+          access: 'pull_request_merge',
+          repository,
+          signal,
+          token: credential.value.token,
+          tokens: options.tokens,
+          userAgent: options.userAgent ?? 'wolfstar-github-agent/0.0.0',
+        })
+      const { owner, repo } = repositoryParts(repository)
+      const request = signal === undefined ? {} : { request: { signal } }
+      const failure = (error: unknown): Result<never, GitHubReadError> =>
+        err({ repository, message: error instanceof Error ? error.message : 'GitHub could not turn off Auto merge.' })
+      const pullRequest = await octokit.rest.pulls
+        .get({ owner, repo, pull_number: input.number, ...request })
+        .then((response) => ok(response.data))
+        .catch(failure)
+      if (pullRequest._tag === 'Err') return pullRequest
+      if (!pullRequest.value.auto_merge) return ok(undefined)
+      return octokit
+        .graphql(disableAutoMergeMutation, { pullRequestId: pullRequest.value.node_id, ...request })
+        .then(() => ok(undefined))
+        .catch(failure)
+    },
+  }
+}
+
 export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOptions): GitHubPullRequestPublisher {
   return {
     async ensurePullRequest(input, signal) {
@@ -1174,13 +1198,25 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
           tokens: options.tokens,
           userAgent: options.userAgent ?? 'wolfstar-github-agent/0.0.0',
         })
-      const request = signal === undefined ? {} : { request: { signal } }
+      const request =
+        signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }
       const applyLabels = async (pullRequestNumber: number): Promise<void> => {
         if (input.labels === undefined || input.labels.length === 0) return
         for (const label of input.labels) {
-          await octokit.rest.issues.createLabel({ owner, repo, ...label, ...request }).catch((error: unknown) => {
-            if (errorStatus(error) !== 422) throw error
-          })
+          await octokit.rest.issues
+            .createLabel({
+              owner,
+              repo,
+              ...label,
+              ...request,
+            })
+            .catch((error: unknown) => {
+              if (errorStatus(error) !== 422) throw error
+            })
         }
         await octokit.rest.issues.addLabels({
           owner,
@@ -1193,9 +1229,18 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
       // The picture is worth an upload, never a refusal: a description without
       // it still says why the change exists, and the evidence names the reason.
       const attachDiagram = async (): Promise<{ body: string; diagram: PullRequestDiagramOutcome }> => {
-        if (input.diagram === undefined) return { body: input.body, diagram: { _tag: 'None' } }
-        if (options.uploadAsset === undefined)
-          return { body: input.body, diagram: { _tag: 'Skipped', reason: 'No asset uploader is configured.' } }
+        if (input.diagram === undefined) {
+          return {
+            body: input.body,
+            diagram: { _tag: 'None' },
+          }
+        }
+        if (options.uploadAsset === undefined) {
+          return {
+            body: input.body,
+            diagram: { _tag: 'Skipped', reason: 'No asset uploader is configured.' },
+          }
+        }
         const picture = input.diagram
         const uploadAsset = options.uploadAsset
         // The repository read is part of the picture too, so a transient
@@ -1215,7 +1260,10 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
           )
           .then((uploaded): { body: string; diagram: PullRequestDiagramOutcome } => {
             return uploaded._tag === 'Err'
-              ? { body: input.body, diagram: { _tag: 'Skipped', reason: uploaded.error } }
+              ? {
+                  body: input.body,
+                  diagram: { _tag: 'Skipped', reason: uploaded.error },
+                }
               : {
                   body: withPullRequestDiagram(input.body, { alt: picture.alt, url: uploaded.value }),
                   diagram: { _tag: 'Attached', url: uploaded.value },
@@ -1225,7 +1273,9 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
             body: input.body,
             diagram: {
               _tag: 'Skipped',
-              reason: `could not read the repository for the diagram upload: ${error instanceof Error ? error.message : 'GitHub request failed.'}`,
+              reason: `could not read the repository for the diagram upload: ${
+                error instanceof Error ? error.message : 'GitHub request failed.'
+              }`,
             },
           }))
       }
@@ -1249,7 +1299,11 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
           }
           if (existing !== undefined) {
             await applyLabels(existing.number)
-            return ok({ number: existing.number, url: existing.html_url, diagram: { _tag: 'None' } })
+            return ok({
+              number: existing.number,
+              url: existing.html_url,
+              diagram: { _tag: 'None' },
+            })
           }
           if (response.data.length > 0) {
             return err({
@@ -1291,412 +1345,6 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
             message: error instanceof Error ? error.message : 'GitHub request failed.',
             ...(status === undefined ? {} : { status }),
           })
-        })
-    },
-  }
-}
-
-/**
- * What happened when the controller asked GitHub to merge a pull request.
- *
- * `AutoMergeEnabled` means GitHub owns the merge from here and will perform it
- * when its own branch protection is satisfied. `Merged` means GitHub had
- * nothing left to wait for, so the merge happened in this call.
- */
-export type MergeHandoff =
-  | { _tag: 'AutoMergeEnabled' }
-  | { _tag: 'Merged'; sha: string }
-  | { _tag: 'RepositoryAutoMergeDisabled' }
-
-export interface GitHubPullRequestMerger {
-  /**
-   * Turns off GitHub auto-merge before the controller updates a pull request branch.
-   *
-   * GitHub keeps auto-merge on when an account with write access pushes, so it
-   * could merge a commit that no Review read.
-   */
-  disableAutoMerge: (
-    input: { repository: RepositoryMapping; number: number },
-    signal?: AbortSignal,
-  ) => Promise<Result<void, GitHubReadError>>
-  /** Moves a stack to the default branch only after its exact parent merged there. */
-  retargetMergedParent: (
-    input: {
-      repository: RepositoryMapping
-      number: number
-      expectedHeadSha: string
-      expectedBaseRef: string
-      /** Synchronous current authority, checked immediately before each GitHub mutation. */
-      authorize: (autoMerge: boolean) => Result<void, string>
-    },
-    signal?: AbortSignal,
-  ) => Promise<Result<boolean, GitHubReadError>>
-  merge: (
-    input: {
-      repository: RepositoryMapping
-      number: number
-      expectedHeadSha: string
-      method: AutoMergeMethod
-      reviewerPolicy?: ReviewerPolicy | undefined
-      /** Synchronous current authority, checked again before a fallback merge. */
-      authorize: (autoMerge: boolean) => Result<void, string>
-    },
-    signal?: AbortSignal,
-  ) => Promise<Result<MergeHandoff, GitHubReadError>>
-}
-
-/**
- * GitHub refuses to enable auto-merge on a pull request that has nothing left
- * to wait for. The message differs by API version, so match on the shape of the
- * complaint rather than one exact sentence.
- */
-function refusedBecauseNothingToWaitFor(message: string): boolean {
-  return (
-    /\bclean status\b/i.test(message) ||
-    /\bnot in the correct state\b/i.test(message) ||
-    /\bcannot be enabled\b/i.test(message)
-  )
-}
-
-function graphqlMergeMethod(method: AutoMergeMethod): 'MERGE' | 'REBASE' | 'SQUASH' {
-  return method === 'rebase' ? 'REBASE' : method === 'squash' ? 'SQUASH' : 'MERGE'
-}
-
-const enableAutoMergeMutation = `
-  mutation EnableAutoMerge($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!, $expectedHeadOid: GitObjectID!) {
-    enablePullRequestAutoMerge(input: {
-      pullRequestId: $pullRequestId,
-      mergeMethod: $mergeMethod,
-      expectedHeadOid: $expectedHeadOid
-    }) {
-      pullRequest { number }
-    }
-  }
-`
-
-const disableAutoMergeMutation = `
-  mutation DisableAutoMerge($pullRequestId: ID!) {
-    disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) {
-      pullRequest { number }
-    }
-  }
-`
-
-function autoMergePullRequestRefusal(
-  repository: RepositoryMapping,
-  expectedHeadSha: string,
-  expectedBaseRef: string,
-  pullRequest: Awaited<ReturnType<Octokit['rest']['pulls']['get']>>['data'],
-): string | null {
-  if (pullRequest.head.sha !== expectedHeadSha) return 'The head commit moved before the merge was handed to GitHub.'
-  if (pullRequest.base.ref !== expectedBaseRef) return 'The pull request no longer targets the default branch.'
-  if (
-    !repository.enabled ||
-    repository.ownership !== 'owned' ||
-    pullRequest.state !== 'open' ||
-    pullRequest.draft ||
-    pullRequest.merged_at !== null ||
-    pullRequest.head.repo?.full_name.toLowerCase() !== repository.github.toLowerCase() ||
-    pullRequest.base.repo.full_name.toLowerCase() !== repository.github.toLowerCase() ||
-    !repository.writablePullRequestAuthors.some(
-      (author) => author.toLowerCase() === pullRequest.user?.login.toLowerCase(),
-    )
-  ) {
-    return 'The pull request no longer permits Auto merge.'
-  }
-  return null
-}
-
-export function createGitHubPullRequestMerger(options: GitHubPullRequestPublisherOptions): GitHubPullRequestMerger {
-  return {
-    async disableAutoMerge(input, signal) {
-      const repository = input.repository.github
-      const credential = await options.tokens.getToken(repository, 'pull_request_merge', signal)
-      if (credential._tag === 'Err') return credential
-      const octokit =
-        options.createClient?.(credential.value.token) ??
-        createAuthenticatedClient({
-          access: 'pull_request_merge',
-          repository,
-          signal,
-          token: credential.value.token,
-          tokens: options.tokens,
-          userAgent: options.userAgent ?? 'wolfstar-github-agent/0.0.0',
-        })
-      const { owner, repo } = repositoryParts(repository)
-      const request = signal === undefined ? {} : { request: { signal } }
-      const failure = (error: unknown): Result<never, GitHubReadError> =>
-        err({ repository, message: error instanceof Error ? error.message : 'GitHub could not turn off Auto merge.' })
-      const pullRequest = await octokit.rest.pulls
-        .get({ owner, repo, pull_number: input.number, ...request })
-        .then((response) => ok(response.data))
-        .catch(failure)
-      if (pullRequest._tag === 'Err') return pullRequest
-      if (!pullRequest.value.auto_merge) return ok(undefined)
-      return octokit
-        .graphql(disableAutoMergeMutation, { pullRequestId: pullRequest.value.node_id, ...request })
-        .then(() => ok(undefined))
-        .catch(failure)
-    },
-    async retargetMergedParent(input, signal) {
-      const mapping = input.repository
-      if (!mapping.enabled || mapping.ownership !== 'owned' || input.expectedBaseRef === mapping.defaultBranch)
-        return ok(false)
-      const credential = await options.tokens.getToken(mapping.github, 'pull_request_merge', signal)
-      if (credential._tag === 'Err') return credential
-      const octokit =
-        options.createClient?.(credential.value.token) ??
-        createAuthenticatedClient({
-          access: 'pull_request_merge',
-          repository: mapping.github,
-          signal,
-          token: credential.value.token,
-          tokens: options.tokens,
-          userAgent: options.userAgent ?? 'wolfstar-github-agent/0.0.0',
-        })
-      const { owner, repo } = repositoryParts(mapping.github)
-      const request = signal === undefined ? {} : { request: { signal } }
-      const failure = (error: unknown): Result<never, GitHubReadError> =>
-        err({
-          repository: mapping.github,
-          message: error instanceof Error ? error.message : 'GitHub could not retarget the stack.',
-        })
-      const current = await octokit.rest.pulls
-        .get({ owner, repo, pull_number: input.number, ...request })
-        .then((response) => ok(response.data))
-        .catch(failure)
-      if (current._tag === 'Err') return current
-      const pullRequest = current.value
-      if (autoMergePullRequestRefusal(mapping, input.expectedHeadSha, input.expectedBaseRef, pullRequest) !== null)
-        return ok(false)
-      const parents = await octokit.rest.pulls
-        .list({ owner, repo, head: `${owner}:${input.expectedBaseRef}`, state: 'all', per_page: 100, ...request })
-        .then((response) => ok(response.data))
-        .catch(failure)
-      if (parents._tag === 'Err') return parents
-      const integrated = parents.value.some(
-        (parent) =>
-          parent.merged_at !== null &&
-          parent.base.ref === mapping.defaultBranch &&
-          parent.head.sha === pullRequest.base.sha &&
-          parent.head.repo?.full_name.toLowerCase() === mapping.github.toLowerCase(),
-      )
-      if (!integrated) return ok(false)
-      const latest = await octokit.rest.pulls
-        .get({ owner, repo, pull_number: input.number, ...request })
-        .then((response) => ok(response.data))
-        .catch(failure)
-      if (latest._tag === 'Err') return latest
-      if (
-        autoMergePullRequestRefusal(mapping, input.expectedHeadSha, input.expectedBaseRef, latest.value) !== null ||
-        latest.value.base.sha !== pullRequest.base.sha
-      ) {
-        return ok(false)
-      }
-      // GitHub stores this idempotent change. A restart resumes from the live base ref.
-      const authorization = input.authorize(hasAutoMergeLabel(labelNames(latest.value.labels)))
-      if (authorization._tag === 'Err') return err({ repository: mapping.github, message: authorization.error })
-      return octokit.rest.pulls
-        .update({ owner, repo, pull_number: input.number, base: mapping.defaultBranch, ...request })
-        .then((response) =>
-          response.data.base.ref === mapping.defaultBranch
-            ? ok(true)
-            : err({ repository: mapping.github, message: 'GitHub did not confirm the new stack base.' }),
-        )
-        .catch(failure)
-    },
-    async merge(input, signal) {
-      const { owner, repo } = repositoryParts(input.repository.github)
-      const credential = await options.tokens.getToken(input.repository.github, 'pull_request_merge', signal)
-      if (credential._tag === 'Err') return credential
-      const octokit =
-        options.createClient?.(credential.value.token) ??
-        createAuthenticatedClient({
-          access: 'pull_request_merge',
-          repository: input.repository.github,
-          signal,
-          token: credential.value.token,
-          tokens: options.tokens,
-          userAgent: options.userAgent ?? 'wolfstar-github-agent/0.0.0',
-        })
-      const request = signal === undefined ? {} : { request: { signal } }
-      const failure = (error: unknown): Result<never, GitHubReadError> => {
-        const status = errorStatus(error)
-        return err({
-          repository: input.repository.github,
-          message: error instanceof Error ? error.message : 'GitHub request failed.',
-          ...(status === undefined ? {} : { status }),
-        })
-      }
-
-      const checkReviewers = async (): Promise<string | null> => {
-        if (!input.reviewerPolicy) return null
-        const reviews = await octokit.paginate(octokit.rest.pulls.listReviews, {
-          owner,
-          repo,
-          pull_number: input.number,
-          per_page: 100,
-          ...request,
-        })
-        const threads: ReviewerEvidence['threads'] = []
-        let after: string | null = null
-        do {
-          const page: {
-            repository: {
-              pullRequest: {
-                headRefOid: string
-                reviewThreads: {
-                  nodes: {
-                    isResolved: boolean
-                    comments: { nodes: { author: { login: string } | null; originalCommit: { oid: string } | null }[] }
-                  }[]
-                  pageInfo: { hasNextPage: boolean; endCursor: string | null }
-                }
-              } | null
-            } | null
-          } = await octokit.graphql(
-            `query($owner: String!, $repo: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { headRefOid reviewThreads(first: 100, after: $after) { nodes { isResolved comments(first: 1) { nodes { author { login } originalCommit { oid } } } } pageInfo { hasNextPage endCursor } } } } }`,
-            { owner, repo, number: input.number, after, ...request },
-          )
-          const pull = page.repository?.pullRequest
-          if (!pull || pull.headRefOid !== input.expectedHeadSha)
-            return 'Reviewer evidence no longer belongs to the current head commit.'
-          for (const thread of pull.reviewThreads.nodes) {
-            const comment = thread.comments.nodes[0]
-            if (comment?.author)
-              threads.push({
-                login: comment.author.login,
-                resolved: thread.isResolved,
-                headSha: comment.originalCommit?.oid ?? '',
-              })
-          }
-          if (pull.reviewThreads.pageInfo.hasNextPage && !pull.reviewThreads.pageInfo.endCursor)
-            return 'Reviewer thread pagination is incomplete.'
-          after = pull.reviewThreads.pageInfo.hasNextPage ? pull.reviewThreads.pageInfo.endCursor : null
-        } while (after !== null)
-        return reviewerPolicyRefusal(input.reviewerPolicy, input.expectedHeadSha, {
-          reviews: reviews.map((review) => ({
-            login: review.user?.login ?? '',
-            state: review.state,
-            headSha: review.commit_id ?? '',
-          })),
-          threads,
-        })
-      }
-      const reviewRefusal = async (): Promise<Result<never, GitHubReadError> | null> => {
-        try {
-          const reason = await checkReviewers()
-          return reason === null ? null : err({ repository: input.repository.github, message: reason })
-        } catch (error) {
-          return failure(error)
-        }
-      }
-      const authorizeAfterReviews = async (autoMerge: boolean): Promise<Result<void, GitHubReadError>> => {
-        if (input.reviewerPolicy) {
-          // Reading paginated reviewer evidence adds an asynchronous boundary.
-          // Refresh state and label authority after it, immediately before writing.
-          const latest = await octokit.rest.pulls
-            .get({ owner, repo, pull_number: input.number, ...request })
-            .then((response) => ok(response.data))
-            .catch(failure)
-          if (latest._tag === 'Err') return latest
-          const refusal = autoMergePullRequestRefusal(
-            input.repository,
-            input.expectedHeadSha,
-            input.repository.defaultBranch,
-            latest.value,
-          )
-          if (refusal !== null) return err({ repository: input.repository.github, message: refusal })
-          autoMerge = hasAutoMergeLabel(labelNames(latest.value.labels))
-        }
-        const authorization = input.authorize(autoMerge)
-        return authorization._tag === 'Err'
-          ? err({ repository: input.repository.github, message: authorization.error })
-          : ok(undefined)
-      }
-
-      /**
-       * Merges in this call, pinned to the reviewed head SHA.
-       *
-       * Only reached when GitHub says auto-merge has nothing to wait for, which
-       * means the pull request already satisfies every requirement GitHub knows
-       * about. GitHub rejects the call when `sha` is not the current head, so a
-       * head that moved after the review can still never be merged here.
-       */
-      const mergeNow = async (): Promise<Result<MergeHandoff, GitHubReadError>> => {
-        const latest = await octokit.rest.pulls
-          .get({ owner, repo, pull_number: input.number, ...request })
-          .then((response) => ok(response.data))
-          .catch(failure)
-        if (latest._tag === 'Err') return latest
-        const refusal = autoMergePullRequestRefusal(
-          input.repository,
-          input.expectedHeadSha,
-          input.repository.defaultBranch,
-          latest.value,
-        )
-        if (refusal !== null) return err({ repository: input.repository.github, message: refusal })
-        const authorization = input.authorize(hasAutoMergeLabel(labelNames(latest.value.labels)))
-        if (authorization._tag === 'Err')
-          return err({ repository: input.repository.github, message: authorization.error })
-        const reviewerRefusal = await reviewRefusal()
-        if (reviewerRefusal !== null) return reviewerRefusal
-        const latestAuthorization = await authorizeAfterReviews(hasAutoMergeLabel(labelNames(latest.value.labels)))
-        if (latestAuthorization._tag === 'Err') return latestAuthorization
-        return octokit.rest.pulls
-          .merge({
-            owner,
-            repo,
-            pull_number: input.number,
-            sha: input.expectedHeadSha,
-            merge_method: input.method,
-            ...request,
-          })
-          .then((response): Result<MergeHandoff, GitHubReadError> =>
-            response.data.merged
-              ? ok({ _tag: 'Merged', sha: response.data.sha })
-              : err({ repository: input.repository.github, message: response.data.message }),
-          )
-          .catch(failure)
-      }
-
-      const pullRequest = await octokit.rest.pulls
-        .get({ owner, repo, pull_number: input.number, ...request })
-        .then((response) => ok(response.data))
-        .catch(failure)
-      if (pullRequest._tag === 'Err') return pullRequest
-      const refusal = autoMergePullRequestRefusal(
-        input.repository,
-        input.expectedHeadSha,
-        input.repository.defaultBranch,
-        pullRequest.value,
-      )
-      if (refusal !== null) return err({ repository: input.repository.github, message: refusal })
-
-      // GitHub owns the merge decision from here. `expectedHeadOid` only checks the
-      // head at this moment. The publication remote turns auto-merge off before it
-      // pushes, so a later controller commit never merges without a Review.
-      const autoMerge = hasAutoMergeLabel(labelNames(pullRequest.value.labels))
-      const authorization = input.authorize(autoMerge)
-      if (authorization._tag === 'Err')
-        return err({ repository: input.repository.github, message: authorization.error })
-      const reviewerRefusal = await reviewRefusal()
-      if (reviewerRefusal !== null) return reviewerRefusal
-      const latestAuthorization = await authorizeAfterReviews(autoMerge)
-      if (latestAuthorization._tag === 'Err') return latestAuthorization
-      return octokit
-        .graphql(enableAutoMergeMutation, {
-          pullRequestId: pullRequest.value.node_id,
-          mergeMethod: graphqlMergeMethod(input.method),
-          expectedHeadOid: input.expectedHeadSha,
-          ...request,
-        })
-        .then((): Result<MergeHandoff, GitHubReadError> => ok({ _tag: 'AutoMergeEnabled' }))
-        .catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : 'GitHub request failed.'
-          if (/(?:^|\n\s*-\s*)Auto merge is not allowed for this repository\.?$/i.test(message.trim()))
-            return ok({ _tag: 'RepositoryAutoMergeDisabled' })
-          return refusedBecauseNothingToWaitFor(message) ? mergeNow() : failure(error)
         })
     },
   }

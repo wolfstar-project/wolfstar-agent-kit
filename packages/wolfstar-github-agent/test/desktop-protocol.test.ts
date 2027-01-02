@@ -46,23 +46,56 @@ describe('desktop boundaries', () => {
     const event = {
       _tag: 'Usage',
       scope: 'Session',
-      usage: { _tag: 'Available', input: 46_000, cachedInput: 35_700, cacheWrite: 0, output: 10, reasoning: 0 },
+      usage: {
+        _tag: 'Available',
+        input: 46_000,
+        cachedInput: 35_700,
+        cacheWrite: 0,
+        output: 10,
+        reasoning: 0,
+      },
     }
     expect(parseDesktopEvents([event])).toEqual([event])
     expect(() => parseDesktopEvents([{ _tag: 'Usage', usage: event.usage }])).toThrow('unsupported')
   })
   it('reads a desktop that names no protocol as the revision before the field', () => {
-    expect(parseDesktopReport({ memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 }).protocol).toBe(1)
     expect(
-      parseDesktopReport({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 }).protocol,
+      parseDesktopReport({
+        memoryGiB: 16,
+        reservedGiB: 0,
+        agents: 0,
+        actions: 0,
+      }).protocol,
+    ).toBe(1)
+    expect(
+      parseDesktopReport({
+        protocol: DESKTOP_PROTOCOL,
+        memoryGiB: 16,
+        reservedGiB: 0,
+        agents: 0,
+        actions: 0,
+      }).protocol,
     ).toBe(DESKTOP_PROTOCOL)
-    expect(parseDesktopReport({ protocol: 'two', memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 }).protocol).toBe(
-      1,
-    )
+    expect(
+      parseDesktopReport({
+        protocol: 'two',
+        memoryGiB: 16,
+        reservedGiB: 0,
+        agents: 0,
+        actions: 0,
+      }).protocol,
+    ).toBe(1)
   })
 
   it('preserves memory committed above a newly lowered limit', () => {
-    expect(parseDesktopReport({ memoryGiB: 8, reservedGiB: 16, agents: 1, actions: 1 })).toEqual({
+    expect(
+      parseDesktopReport({
+        memoryGiB: 8,
+        reservedGiB: 16,
+        agents: 1,
+        actions: 1,
+      }),
+    ).toEqual({
       protocol: 1,
       memoryGiB: 8,
       reservedGiB: 16,
@@ -70,7 +103,14 @@ describe('desktop boundaries', () => {
       actions: 1,
       jobs: { _tag: 'Unavailable' },
     })
-    expect(() => parseDesktopReport({ memoryGiB: 16, reservedGiB: -1, agents: 0, actions: 0 })).toThrow()
+    expect(() =>
+      parseDesktopReport({
+        memoryGiB: 16,
+        reservedGiB: -1,
+        agents: 0,
+        actions: 0,
+      }),
+    ).toThrow()
   })
   it('refuses arbitrary provider events and non-GitHub source repositories', () => {
     expect(parseDesktopEvents([{ _tag: 'SessionStarted', sessionId: 'abc' }])).toEqual([
@@ -89,7 +129,11 @@ describe('desktop boundaries', () => {
   })
 
   it.each([
-    { _tag: 'ContextBudgetWarned', cachedTokensRead: 15_000_000, delivery: { _tag: 'Sent' } },
+    {
+      _tag: 'ContextBudgetWarned',
+      cachedTokensRead: 15_000_000,
+      delivery: { _tag: 'Sent' },
+    },
     {
       _tag: 'ContextBudgetWarned',
       cachedTokensRead: 15_000_000,
@@ -118,7 +162,10 @@ describe('desktop boundaries', () => {
     expect(() =>
       parseDesktopWorktree({
         ...worktree,
-        history: { _tag: 'Whole', bundle: 'a'.repeat(DESKTOP_WORKTREE_LIMITS.bundle + 1) },
+        history: {
+          _tag: 'Whole',
+          bundle: 'a'.repeat(DESKTOP_WORKTREE_LIMITS.bundle + 1),
+        },
       }),
     ).toThrow(
       'The desktop cannot run a turn for https://github.com/wolfstar-project/nuxtseo.com. Its history is 257 MiB, and the limit is 256 MiB.',
@@ -133,14 +180,19 @@ describe('desktop boundaries', () => {
       patch: '',
       files: [],
     }
-    expect(parseDesktopWorktree({ ...worktree, history: { _tag: 'Incremental', bundle: 'AAAA' } }).history).toEqual({
-      _tag: 'Incremental',
-      bundle: 'AAAA',
-    })
+    expect(
+      parseDesktopWorktree({
+        ...worktree,
+        history: { _tag: 'Incremental', bundle: 'AAAA' },
+      }).history,
+    ).toEqual({ _tag: 'Incremental', bundle: 'AAAA' })
     // A bundle alongside Held is dropped, so no reader can act on both.
-    expect(parseDesktopWorktree({ ...worktree, history: { _tag: 'Held', bundle: 'AAAA' } }).history).toEqual({
-      _tag: 'Held',
-    })
+    expect(
+      parseDesktopWorktree({
+        ...worktree,
+        history: { _tag: 'Held', bundle: 'AAAA' },
+      }).history,
+    ).toEqual({ _tag: 'Held' })
     for (const history of [undefined, {}, { _tag: 'Incremental' }, { _tag: 'Everything', bundle: 'AAAA' }])
       expect(() => parseDesktopWorktree({ ...worktree, history })).toThrow('history is invalid')
   })

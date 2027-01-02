@@ -93,12 +93,19 @@ describe('planAgentLabels', () => {
   it('never replaces a manual Review override with Review skipped', () => {
     expect(
       planAgentLabels('ADVERSARIAL_REVIEW_SKIPPED', ['wolfstar-agent-review', 'wolfstar-agent-review-skipped']),
-    ).toEqual({ add: null, remove: ['wolfstar-agent-review-skipped'] })
+    ).toEqual({
+      add: null,
+      remove: ['wolfstar-agent-review-skipped'],
+    })
   })
 
   it('treats the Discussion label as one Issue triage route', () => {
     expect(planAgentLabels('DISCUSSION', ['wolfstar-agent-needs-info', 'question'])).toEqual({
-      add: { name: 'wolfstar-agent-discussion', color: expect.any(String), description: expect.any(String) },
+      add: {
+        name: 'wolfstar-agent-discussion',
+        color: expect.any(String),
+        description: expect.any(String),
+      },
       remove: ['wolfstar-agent-needs-info'],
     })
     expect(planAgentLabels('READY_TO_IMPLEMENT', ['wolfstar-agent-discussion']).remove).toEqual([
@@ -135,7 +142,12 @@ describe('agentLabelItem', () => {
   })
 
   it('names no Item for a Routine run, so a clock writes no label', () => {
-    expect(agentLabelItem({ id: 'routine-run', state: { fence: 1 } })).toBeUndefined()
+    expect(
+      agentLabelItem({
+        id: 'routine-run',
+        state: { fence: 1 },
+      }),
+    ).toBeUndefined()
   })
 
   it.each(['adversarial_review', 'review_fix'])(

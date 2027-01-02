@@ -106,9 +106,30 @@ const sizeConfig = computed(() => {
   const map = {
     // `chartH` is the band the chart may draw in; `bgH` minus it is headroom
     // under the value so no peak crosses the numerals.
-    sm: { value: 'text-xl', sparkW: 96, sparkH: 32, ribbonH: 30, bgH: 46, chartH: 26 },
-    md: { value: 'text-2xl', sparkW: 120, sparkH: 32, ribbonH: 38, bgH: 56, chartH: 30 },
-    lg: { value: 'text-3xl', sparkW: 160, sparkH: 36, ribbonH: 46, bgH: 64, chartH: 34 },
+    sm: {
+      value: 'text-xl',
+      sparkW: 96,
+      sparkH: 32,
+      ribbonH: 30,
+      bgH: 46,
+      chartH: 26,
+    },
+    md: {
+      value: 'text-2xl',
+      sparkW: 120,
+      sparkH: 32,
+      ribbonH: 38,
+      bgH: 56,
+      chartH: 30,
+    },
+    lg: {
+      value: 'text-3xl',
+      sparkW: 160,
+      sparkH: 36,
+      ribbonH: 46,
+      bgH: 64,
+      chartH: 34,
+    },
   }
   return map[size]
 })
@@ -155,9 +176,24 @@ const sparklineColor = semanticColors.neutral.hex
 const statusChip = computed(() => {
   if (!status) return null
   const map: Record<string, { label: string; dot: string; bg: string; text: string }> = {
-    crisis: { label: 'Critical', dot: 'bg-error', bg: 'bg-error/10', text: 'status-error' },
-    warning: { label: 'Needs work', dot: 'bg-warning', bg: 'bg-warning/10', text: 'status-warning' },
-    good: { label: 'Healthy', dot: 'bg-success', bg: 'bg-success/10', text: 'status-success' },
+    crisis: {
+      label: 'Critical',
+      dot: 'bg-error',
+      bg: 'bg-error/10',
+      text: 'status-error',
+    },
+    warning: {
+      label: 'Needs work',
+      dot: 'bg-warning',
+      bg: 'bg-warning/10',
+      text: 'status-warning',
+    },
+    good: {
+      label: 'Healthy',
+      dot: 'bg-success',
+      bg: 'bg-success/10',
+      text: 'status-success',
+    },
   }
   return map[status] ?? null
 })

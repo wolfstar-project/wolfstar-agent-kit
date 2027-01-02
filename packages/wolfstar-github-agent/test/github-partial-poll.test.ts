@@ -1,6 +1,5 @@
 import type { Octokit } from 'octokit'
 import { expect, it } from 'vitest'
-import { createApprovalController } from '../src/approval-controller.ts'
 import { createGitHubSource } from '../src/github.ts'
 import { reconcileRepository } from '../src/reconcile.ts'
 import { err, ok } from '../src/result.ts'
@@ -10,9 +9,7 @@ import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 function partialPoll(beforeFailure: () => void = () => undefined) {
   const listIssues = () => undefined
   const listPulls = () => undefined
-  const listComments = () => undefined
   let failure: number | null = 404
-  let commentsFailure: number | null = null
   const reads: number[] = []
   const pull = (number: number) => ({
     number,
@@ -25,20 +22,19 @@ function partialPoll(beforeFailure: () => void = () => undefined) {
     updated_at: '2026-08-13T00:00:00.000Z',
     labels: number === 26 ? [{ name: 'wolfstar-agent-review' }] : [],
     base: { ref: 'main' },
-    head: { sha: `head-${number}`, ref: `fix/change-${number}`, repo: { full_name: 'wolfstar-project/example' } },
+    head: {
+      sha: `head-${number}`,
+      ref: `fix/change-${number}`,
+      repo: { full_name: 'wolfstar-project/example' },
+    },
     merged_at: null,
     draft: false,
     mergeable: true,
   })
   const client = {
-    paginate: (method: unknown, parameters?: { issue_number?: number }) =>
-      method === listComments && parameters?.issue_number === 24 && commentsFailure !== null
-        ? new Promise((resolve, reject) => {
-            setTimeout(() => reject(Object.assign(new Error('Comments unavailable.'), { status: commentsFailure })), 0)
-          })
-        : Promise.resolve(method === listPulls ? [24, 25, 26].map(pull) : []),
+    paginate: (method: unknown) => Promise.resolve(method === listPulls ? [24, 25, 26].map(pull) : []),
     rest: {
-      issues: { listForRepo: listIssues, listComments },
+      issues: { listForRepo: listIssues },
       pulls: {
         list: listPulls,
         get: ({ pull_number: number }: { pull_number: number }) => {
@@ -46,10 +42,18 @@ function partialPoll(beforeFailure: () => void = () => undefined) {
           if (number === 24 && failure !== null) beforeFailure()
           return number === 24 && failure !== null
             ? Promise.reject(Object.assign(new Error('Pull request detail unavailable.'), { status: failure }))
-            : Promise.resolve({ data: pull(number) })
+            : Promise.resolve({
+                data: pull(number),
+              })
         },
       },
-      repos: { getBranch: async () => ({ data: { commit: { sha: 'base123' } } }) },
+      repos: {
+        getBranch: async () => ({
+          data: {
+            commit: { sha: 'base123' },
+          },
+        }),
+      },
     },
   } as unknown as Octokit
   const source = createGitHubSource({
@@ -66,9 +70,6 @@ function partialPoll(beforeFailure: () => void = () => undefined) {
     reads,
     failWith: (status: number | null) => {
       failure = status
-    },
-    failCommentsWith: (status: number) => {
-      commentsFailure = status
     },
   }
 }
@@ -110,14 +111,6 @@ it('propagates cancellation instead of accepting a concurrent detail 404 as a pa
   )
 })
 
-it.each([403, 503])('preserves a concurrent comments failure when the detail returns 404 first: %s', async (status) => {
-  const fixture = partialPoll()
-  fixture.failCommentsWith(status)
-  expect(await fixture.source.listOpenItems(repositoryMapping())).toEqual(
-    err({ repository: 'wolfstar-project/example', status, message: 'Comments unavailable.' }),
-  )
-})
-
 it.each([
   { dismissed: false, approved: false },
   { dismissed: false, approved: true },
@@ -130,13 +123,18 @@ it.each([
     const store = openJournalStore(':memory:', true)
     const before = '2026-08-13T00:01:00.000Z'
     const at = '2026-08-13T01:00:00.000Z'
-    const previous = pullRequestItem({ number: 24, author: 'contributor', mergeState: 'clean' })
+    const previous = pullRequestItem({
+      number: 24,
+      author: 'contributor',
+      headRepository: 'contributor/example',
+      mergeState: 'conflicting',
+    })
     store.syncRepositories([repository], before)
     store.setRepositoryWritesEnabled(repository.github, true)
     store.setSelectionMode('manual')
     store.recordPollSuccess(repository.github, before)
     store.recordPollObservation({ observedAt: before, subject: previous })
-    if (approved)
+    if (approved) {
       expect(
         store.approvePullRequest({
           repository: repository.github,
@@ -146,26 +144,17 @@ it.each([
           at: before,
         })._tag,
       ).toBe('Approved')
+    }
     if (dismissed)
       expect(store.dismissItem({ repository: repository.github, itemNumber: 24, at: before })._tag).toBe('Dismissed')
     const originalTasks = store.listTasks()
-    const approvals = createApprovalController({
-      store,
-      now: () => new Date(at),
-      github: {
-        clearAgentLabels: async () => {
-          throw new Error('No labels should need clearing.')
-        },
-        consumeApprovalLabel: async () => ok(undefined),
-        ensureApprovalLabel: async () => ok(undefined),
-        upsertReviewStatus: async () => {
-          throw new Error('Manual Selection needs no Approval prompt.')
-        },
-      },
-    })
     try {
       const poll = (time: string) =>
-        reconcileRepository(repository, { approvals, github: fixture.source, store, now: () => new Date(time) })
+        reconcileRepository(repository, {
+          github: fixture.source,
+          store,
+          now: () => new Date(time),
+        })
       expect(await poll(at)).toEqual(
         err({ repository: repository.github, message: 'Pull request detail unavailable.' }),
       )
@@ -185,10 +174,8 @@ it.each([
       expect(store.listTasks().filter((task) => task.revisionId === revisionIdFor(previous))).toEqual(originalTasks)
       expect(store.hasPullRequestApproval(repository.github, 24, revisionIdFor(previous), 'review')).toBe(approved)
       expect(store.isItemDismissed(repository.github, 'pull_request', 24)).toBe(dismissed)
-      if (approved)
-        expect(store.claimNextAdversarialReviewTask('previously-approved', at, 10_000)?.pullRequestNumber).toBe(24)
-      expect(store.claimNextAdversarialReviewTask('healthy-review', at, 10_000)?.pullRequestNumber).toBe(26)
-      expect(store.claimNextAdversarialReviewTask('unapproved-review', at, 10_000)).toBeNull()
+      if (approved) expect(store.claimNextConflictTask('previously-approved', at, 10_000)?.pullRequestNumber).toBe(24)
+      expect(store.claimNextConflictTask('unapproved-conflict', at, 10_000)).toBeNull()
       expect(store.getDashboardSnapshot(at).repositories[0]).toMatchObject({
         lastError: 'Pull request detail unavailable.',
         lastSuccessAt: before,
@@ -202,7 +189,7 @@ it.each([
         pullRequest: { headSha: 'head-24' },
       })
       expect(store.isItemDismissed(repository.github, 'pull_request', 24)).toBe(dismissed)
-      expect(store.claimNextAdversarialReviewTask('still-unapproved', recoveredAt, 10_000)).toBeNull()
+      expect(store.claimNextConflictTask('still-unapproved', recoveredAt, 10_000)).toBeNull()
       expect(store.getDashboardSnapshot(recoveredAt).repositories[0]).toMatchObject({
         lastError: null,
         lastSuccessAt: recoveredAt,

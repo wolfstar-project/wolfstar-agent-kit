@@ -147,7 +147,10 @@ export function timelineWindowMessage(error: TimelineWindowError): string {
 export function deliveryBuckets(window: TimelineWindow, now: number): { start: number; length: number } {
   const start = Math.floor(window.from / hour) * hour
   const end = Math.min(window.to, now)
-  return { start, length: Math.max(0, Math.ceil((end - start) / minute)) }
+  return {
+    start,
+    length: Math.max(0, Math.ceil((end - start) / minute)),
+  }
 }
 
 /* ---------- Outcomes ---------- */

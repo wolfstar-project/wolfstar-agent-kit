@@ -58,7 +58,9 @@ function setup(mayPublish = () => true) {
       async ({ tag }) => `https://github.com/wolfstar-project/example/releases/tag/${tag}`,
     ),
   }
-  const logger = { error: vi.fn<(message: string) => void>() }
+  const logger = {
+    error: vi.fn<(message: string) => void>(),
+  }
   const run = (webhookReady = true) =>
     reconcilePackageReleases({
       logger,
@@ -81,7 +83,14 @@ function setup(mayPublish = () => true) {
       requestedBy: 'wolfstar-project',
       commentAuthor: 'wolfstar-github-agent[bot]',
     })
-  return { database, store, source, run, click, logger }
+  return {
+    database,
+    store,
+    source,
+    run,
+    click,
+    logger,
+  }
 }
 
 describe('release controller', () => {
@@ -155,7 +164,7 @@ describe('release controller', () => {
           files: [],
           complete: true,
         })
-      if (requested)
+      if (requested) {
         task.store.queuePackageReleaseCommand({
           repository: repository.github,
           pullRequestNumber: 24,
@@ -163,6 +172,7 @@ describe('release controller', () => {
           requestedBy: 'wolfstar-project',
           bump: 'auto',
         })
+      }
       await task.run()
       expect(task.source.comment).toHaveBeenLastCalledWith(24, expect.stringContaining('Run a manual major release.'))
       const body = vi.mocked(task.source.comment).mock.calls.at(-1)![1]
@@ -215,7 +225,10 @@ describe('release controller', () => {
     const task = setup()
     await task.run()
     task.click()
-    task.source.inspect = async () => ({ ...plan, sourceSha: 'e'.repeat(40) })
+    task.source.inspect = async () => ({
+      ...plan,
+      sourceSha: 'e'.repeat(40),
+    })
     await task.run()
     expect(task.source.prepare).not.toHaveBeenCalled()
     expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe('Blocked')
@@ -252,7 +265,11 @@ describe('release controller', () => {
     const task = setup()
     await task.run()
     task.click()
-    task.source.merge = async () => ({ _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) })
+    task.source.merge = async () => ({
+      _tag: 'Publishing',
+      tag: 'v1.0.1',
+      sha: 'd'.repeat(40),
+    })
     task.source.publish = vi
       .fn()
       .mockRejectedValueOnce(new Error('Connection lost'))
@@ -428,7 +445,10 @@ describe('release note drafts', () => {
       return { id: 100, body }
     })
     task.source.candidates = async () => [30]
-    task.source.inspect = async (number) => ({ ...plan, headSha: number === 30 ? 'e'.repeat(40) : plan.headSha })
+    task.source.inspect = async (number) => ({
+      ...plan,
+      headSha: number === 30 ? 'e'.repeat(40) : plan.headSha,
+    })
     await task.run()
     await task.run()
     expect(task.source.comment).toHaveBeenCalledWith(30, expect.stringContaining('- [ ] Release patch'), undefined)
@@ -475,7 +495,9 @@ describe('release note drafts', () => {
           user: { login: 'wolfstar-github-agent[bot]' },
           body: body.replace('- [ ] Add this draft', '- [x] Add this draft'),
         },
-        changes: { body: { from: body } },
+        changes: {
+          body: { from: body },
+        },
       }),
     ).not.toBeNull()
     task.database.close()
@@ -509,7 +531,10 @@ describe('release note drafts', () => {
     let hosts = ['old-dashboard.example.test']
     const outgoing = (writer: 'release comment' | 'GitHub release', body: string) =>
       publicBody(
-        { details: { paths: [], hosts }, report: () => {} },
+        {
+          details: { paths: [], hosts },
+          report: () => {},
+        },
         { repository: repository.github, itemNumber: 24, writer },
         body,
       )
@@ -554,7 +579,13 @@ describe('release note drafts', () => {
     const task = setup()
     const outgoing = (body: string) =>
       publicBody(
-        { details: { paths: [], hosts: ['notes.localhost'] }, report: () => {} },
+        {
+          details: {
+            paths: [],
+            hosts: ['notes.localhost'],
+          },
+          report: () => {},
+        },
         { repository: repository.github, itemNumber: 24, writer: 'release comment' },
         body,
       )
@@ -674,7 +705,10 @@ describe('release note drafts', () => {
       .mockRejectedValueOnce(new Error('Resource not accessible by integration'))
       .mockResolvedValueOnce(url)
     task.source.candidates = async () => [30]
-    task.source.inspect = async (number) => ({ ...plan, headSha: number === 30 ? 'e'.repeat(40) : plan.headSha })
+    task.source.inspect = async (number) => ({
+      ...plan,
+      headSha: number === 30 ? 'e'.repeat(40) : plan.headSha,
+    })
     await task.run()
     expect(task.store.getReleaseNote(repository.github, '1.0.1')?.state._tag).toBe('Approved')
     expect(task.logger.error).toHaveBeenCalledWith(expect.stringContaining('Resource not accessible by integration'))
@@ -691,19 +725,27 @@ describe('release note drafts', () => {
       action: 'edited',
       repository: { full_name: repository.github },
       issue: { number: 24, pull_request: {} },
-      sender: { login: mode === 'other-sender' ? 'contributor' : 'wolfstar-project' },
+      sender: {
+        login: mode === 'other-sender' ? 'contributor' : 'wolfstar-project',
+      },
       comment: {
         id: 99,
-        user: { login: mode === 'foreign-comment' ? 'contributor' : 'wolfstar-github-agent[bot]' },
+        user: {
+          login: mode === 'foreign-comment' ? 'contributor' : 'wolfstar-github-agent[bot]',
+        },
         body: before.replace('- [ ] Add this draft', '- [x] Add this draft'),
       },
-      changes: { body: { from: before } },
+      changes: {
+        body: { from: before },
+      },
     })
     const app = createWebhookApp({
       secret: 'secret',
       allowedOwners: ['wolfstar-project'],
       onHint: () => {},
-      logger: { info: () => {} },
+      logger: {
+        info: () => {},
+      },
       packageRelease: {
         allowedAuthor: 'wolfstar-project',
         actorLogin: () => 'wolfstar-github-agent[bot]',
@@ -742,19 +784,27 @@ it.each(['valid', 'other-sender', 'foreign-comment', 'bad-signature'])(
       action: 'edited',
       repository: { full_name: repository.github },
       issue: { number: 24, pull_request: {} },
-      sender: { login: mode === 'other-sender' ? 'contributor' : 'wolfstar-project' },
+      sender: {
+        login: mode === 'other-sender' ? 'contributor' : 'wolfstar-project',
+      },
       comment: {
         id: 99,
-        user: { login: mode === 'foreign-comment' ? 'contributor' : 'wolfstar-github-agent[bot]' },
+        user: {
+          login: mode === 'foreign-comment' ? 'contributor' : 'wolfstar-github-agent[bot]',
+        },
         body: before.replace('[ ]', '[x]'),
       },
-      changes: { body: { from: before } },
+      changes: {
+        body: { from: before },
+      },
     })
     const app = createWebhookApp({
       secret: 'secret',
       allowedOwners: ['wolfstar-project'],
       onHint: () => {},
-      logger: { info: () => {} },
+      logger: {
+        info: () => {},
+      },
       packageRelease: {
         allowedAuthor: 'wolfstar-project',
         actorLogin: () => 'wolfstar-github-agent[bot]',
@@ -818,7 +868,9 @@ it.each(['wolfstar-project', 'contributor'])(
       secret: 'secret',
       allowedOwners: ['wolfstar-project'],
       onHint: () => {},
-      logger: { info: () => {} },
+      logger: {
+        info: () => {},
+      },
       packageRelease: {
         allowedAuthor: 'wolfstar-project',
         actorLogin: () => 'wolfstar-github-agent[bot]',
@@ -831,7 +883,11 @@ it.each(['wolfstar-project', 'contributor'])(
       repository: { full_name: repository.github },
       issue: { number: 24, pull_request: {} },
       sender: { login: author },
-      comment: { id: 101, user: { login: author }, body: 'do release patch' },
+      comment: {
+        id: 101,
+        user: { login: author },
+        body: 'do release patch',
+      },
     })
     await app.fetch(
       new Request('http://localhost/webhook', {
@@ -873,10 +929,15 @@ it.each([
     ...repository,
     github: 'nuxt-modules/example',
     ownership: 'maintained' as const,
-    release: { ...repository.release, credential: { _tag: credential } },
+    release: {
+      ...repository.release,
+      credential: { _tag: credential },
+    },
   }
   await reconcilePackageReleases({
-    logger: { error: () => undefined },
+    logger: {
+      error: () => undefined,
+    },
     webhookReady: true,
     repository: maintained,
     mayPublish: () => true,
@@ -968,8 +1029,16 @@ it.each(['push', 'bump', 'closed'])('revokes a pre-merge selection after %s', as
     change === 'closed'
       ? { _tag: 'Unavailable', reason: 'Closed without merge.' }
       : change === 'push'
-        ? { ...preview, headSha: 'e'.repeat(40) }
-        : { ...plan, headSha: preview.headSha, bump: 'minor', version: '1.1.0' }
+        ? {
+            ...preview,
+            headSha: 'e'.repeat(40),
+          }
+        : {
+            ...plan,
+            headSha: preview.headSha,
+            bump: 'minor',
+            version: '1.1.0',
+          }
   await task.run()
   expect(task.source.prepare).not.toHaveBeenCalled()
   expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).not.toBe('AwaitingMerge')

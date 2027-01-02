@@ -123,8 +123,6 @@ export interface AgentTurnRequest {
   instructionPaths?: readonly string[]
   /** Durable Task identity used to fence one provider health canary. */
   taskId?: string
-  /** Captured Review ownership used only by the trusted proof runtime. */
-  toolPolicy?: { _tag: 'Review'; baseSha: string; headSha: string; workerId: string; fence: number }
   /** Provider-specific model identifier taken from the worker profile. */
   model: string
   /** JSON Schema the turn must answer with. */
@@ -185,11 +183,28 @@ export function advanceContextBudget(
   cachedTokensRead: number,
   budget: number,
 ): { phase: ContextBudgetPhase; action: ContextBudgetAction } {
-  if (phase._tag === 'Exhausted') return { phase, action: { _tag: 'Continue' } }
-  if (cachedTokensRead > budget) return { phase: { _tag: 'Exhausted' }, action: { _tag: 'Stop' } }
-  if (phase._tag === 'Normal' && cachedTokensRead >= budget * CONTEXT_BUDGET_WARNING_SHARE)
-    return { phase: { _tag: 'Warned' }, action: { _tag: 'Warn' } }
-  return { phase, action: { _tag: 'Continue' } }
+  if (phase._tag === 'Exhausted') {
+    return {
+      phase,
+      action: { _tag: 'Continue' },
+    }
+  }
+  if (cachedTokensRead > budget) {
+    return {
+      phase: { _tag: 'Exhausted' },
+      action: { _tag: 'Stop' },
+    }
+  }
+  if (phase._tag === 'Normal' && cachedTokensRead >= budget * CONTEXT_BUDGET_WARNING_SHARE) {
+    return {
+      phase: { _tag: 'Warned' },
+      action: { _tag: 'Warn' },
+    }
+  }
+  return {
+    phase,
+    action: { _tag: 'Continue' },
+  }
 }
 
 /** The message a session receives when it reaches the warning share. */

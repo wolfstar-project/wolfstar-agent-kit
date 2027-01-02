@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { createApprovalController } from '../src/approval-controller.ts'
+import { AGENT_ACTOR_LOGIN } from '../src/github-comment-format.ts'
 import { routedResult } from '../src/issue-classification.ts'
 import { reconcileRepository } from '../src/reconcile.ts'
 import { err, ok } from '../src/result.ts'
-import { AGENT_ACTOR_LOGIN } from '../src/review-comment.ts'
 import { routineReportCommand } from '../src/routine-report-controller.ts'
 import { openJournalStore, revisionIdFor } from '../src/store.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
@@ -23,7 +22,10 @@ describe('gitHub reconciliation', () => {
     let subject = pullRequestItem({ mergeState: 'clean', baseSha: 'base-a' })
     const poll = () =>
       reconcileRepository(repository, {
-        github: { ...noFinalRead, listOpenItems: () => Promise.resolve(ok([subject])) },
+        github: {
+          ...noFinalRead,
+          listOpenItems: () => Promise.resolve(ok([subject])),
+        },
         store,
         now: () => new Date(`2026-08-13T01:0${minute++}:00.000Z`),
       })
@@ -38,249 +40,6 @@ describe('gitHub reconciliation', () => {
       expect((await poll())._tag).toBe('Ok')
       expect(store.listIncidents()).toEqual([])
       expect(store.listOpenPullRequestNumbers(repository.github)).toEqual([subject.number])
-    } finally {
-      store.close()
-    }
-  })
-
-  it('keeps a failed Review refresh visible until its own operation recovers', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping()
-    const scope = { _tag: 'Repository' as const, repository: repository.github }
-    const at = '2026-08-13T01:00:00.000Z'
-    store.syncRepositories([repository], at)
-    store.setRepositoryWritesEnabled(repository.github, true)
-    store.recordPollFailure(repository.github, at, 'GitHub could not list open items.')
-    store.recordIncident({
-      scope,
-      kind: 'unknown',
-      severity: 'error',
-      operation: 'review_status_publication',
-      message: 'GitHub could not publish the Review.',
-      recovery: { _tag: 'ActionRequired' },
-      at,
-    })
-    const github = { ...noFinalRead, listOpenItems: () => Promise.resolve(ok([])) }
-    let refreshes = 0
-    let merges = 0
-    try {
-      const failedRefresh = await reconcileRepository(repository, {
-        github,
-        store,
-        now: () => new Date(at),
-        refreshReviewGates: async () => {
-          refreshes++
-          store.recordIncident({
-            scope,
-            kind: 'unknown',
-            severity: 'error',
-            operation: 'review_gate_refresh',
-            message: 'GitHub could not read the Review gates.',
-            recovery: { _tag: 'ActionRequired' },
-            at,
-          })
-          return err('GitHub could not read the Review gates.')
-        },
-        autoMerge: {
-          reconcile: async () => {
-            merges++
-          },
-        },
-      })
-      expect(failedRefresh._tag).toBe('Ok')
-      expect(refreshes).toBe(1)
-      expect(merges).toBe(0)
-      expect(
-        store
-          .listIncidents()
-          .map((incident) => incident.operation)
-          .sort(),
-      ).toEqual(['review_gate_refresh', 'review_status_publication'])
-
-      const recovered = await reconcileRepository(repository, {
-        github,
-        store,
-        now: () => new Date('2026-08-13T01:01:00.000Z'),
-        refreshReviewGates: async () => {
-          store.resolveIncidents(scope, '2026-08-13T01:01:00.000Z', 'review_gate_refresh')
-          return ok(undefined)
-        },
-      })
-      expect(recovered._tag).toBe('Ok')
-      expect(store.listIncidents().map((incident) => incident.operation)).toEqual(['review_status_publication'])
-    } finally {
-      store.close()
-    }
-  })
-
-  it('refreshes settled Review gates after observations and before Auto merge', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping()
-    const order: string[] = []
-    store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
-    store.setRepositoryWritesEnabled(repository.github, true)
-    try {
-      const result = await reconcileRepository(repository, {
-        github: {
-          ...noFinalRead,
-          listOpenItems: () => Promise.resolve(ok([pullRequestItem({ mergeState: 'clean' })])),
-        },
-        store,
-        now: () => new Date('2026-08-13T01:00:00.000Z'),
-        refreshReviewGates: async (mapping) => {
-          expect(store.listOpenPullRequestNumbers(mapping.github)).toEqual([24])
-          order.push('refresh')
-          return ok(undefined)
-        },
-        autoMerge: {
-          reconcile: async () => {
-            order.push('merge')
-          },
-        },
-      })
-      expect(result._tag).toBe('Ok')
-      expect(order).toEqual(['refresh', 'merge'])
-    } finally {
-      store.close()
-    }
-  })
-
-  it('does not Auto merge an eligible pull request when the gate refresh aborts', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping()
-    store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
-    store.setRepositoryWritesEnabled(repository.github, true)
-    const signal = new AbortController()
-    signal.abort()
-    let merges = 0
-    const result = await reconcileRepository(repository, {
-      github: {
-        ...noFinalRead,
-        listOpenItems: () => Promise.resolve(ok([pullRequestItem({ autoMerge: true, mergeState: 'clean' })])),
-      },
-      store,
-      now: () => new Date('2026-08-13T01:00:00.000Z'),
-      signal: signal.signal,
-      refreshReviewGates: async (_repository, refreshSignal) =>
-        refreshSignal.aborted ? err('Review gate refresh was aborted.') : ok(undefined),
-      autoMerge: {
-        reconcile: async () => {
-          merges++
-        },
-      },
-    })
-    expect(result._tag).toBe('Ok')
-    expect(merges).toBe(0)
-    store.close()
-  })
-
-  it('never asks for a triage verdict in Manual Selection without the Review label', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping()
-    const at = '2026-09-18T01:00:00.000Z'
-    store.syncRepositories([repository], at)
-    store.setRepositoryWritesEnabled(repository.github, true)
-    store.setSelectionMode('manual')
-    let verdicts = 0
-    try {
-      const result = await reconcileRepository(repository, {
-        github: {
-          ...noFinalRead,
-          listOpenItems: () => Promise.resolve(ok([pullRequestItem({ mergeState: 'clean' })])),
-        },
-        store,
-        now: () => new Date(at),
-        pullRequestTriage: {
-          verdict: async () => {
-            verdicts++
-            throw new Error('No verdict was asked for.')
-          },
-          settle: async () => {
-            throw new Error('No settle was asked for.')
-          },
-        },
-      })
-      expect(result._tag).toBe('Ok')
-      expect(verdicts).toBe(0)
-    } finally {
-      store.close()
-    }
-  })
-
-  it('never asks for a triage verdict on a draft or untrusted pull request', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping()
-    const at = '2026-09-18T01:00:00.000Z'
-    store.syncRepositories([repository], at)
-    store.setRepositoryWritesEnabled(repository.github, true)
-    let verdicts = 0
-    try {
-      const draft = await reconcileRepository(repository, {
-        github: {
-          ...noFinalRead,
-          listOpenItems: () =>
-            Promise.resolve(
-              ok([
-                pullRequestItem({ draft: true, mergeState: 'clean' }),
-                pullRequestItem({ mergeState: 'conflicting' }),
-                pullRequestItem({ mergeState: 'clean', author: 'outside-contributor' }),
-              ]),
-            ),
-        },
-        store,
-        now: () => new Date(at),
-        pullRequestTriage: {
-          verdict: async () => {
-            verdicts++
-            throw new Error('No verdict was asked for.')
-          },
-          settle: async () => {
-            throw new Error('No settle was asked for.')
-          },
-        },
-      })
-      expect(draft._tag).toBe('Ok')
-      expect(verdicts).toBe(0)
-    } finally {
-      store.close()
-    }
-  })
-
-  it('never asks for a triage verdict on a dismissed pull request', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping()
-    const at = '2026-09-18T01:00:00.000Z'
-    store.syncRepositories([repository], at)
-    store.setRepositoryWritesEnabled(repository.github, true)
-    store.recordObservation({
-      externalId: 'dismissed-pull-request',
-      observedAt: '2026-09-18T00:59:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
-    })
-    if (
-      store.dismissItem({ repository: repository.github, itemNumber: 24, at: '2026-09-18T00:59:30.000Z' })._tag !==
-      'Dismissed'
-    )
-      throw new Error('Expected the pull request to be dismissed.')
-    try {
-      const result = await reconcileRepository(repository, {
-        github: {
-          ...noFinalRead,
-          listOpenItems: () => Promise.resolve(ok([pullRequestItem({ mergeState: 'clean' })])),
-        },
-        store,
-        now: () => new Date(at),
-        pullRequestTriage: {
-          verdict: async () => {
-            throw new Error('No verdict was asked for.')
-          },
-          settle: async () => {
-            throw new Error('No settle was asked for.')
-          },
-        },
-      })
-      expect(result._tag).toBe('Ok')
     } finally {
       store.close()
     }
@@ -335,7 +94,12 @@ describe('gitHub reconciliation', () => {
     const exactReads: number[] = []
     store.syncRepositories([repository], at)
     store.setRepositoryWritesEnabled(repository.github, true)
-    store.recordObservation({ externalId: 'missing-dismissed-issue', observedAt: at, source: 'poll', subject: issue })
+    store.recordObservation({
+      externalId: 'missing-dismissed-issue',
+      observedAt: at,
+      source: 'poll',
+      subject: issue,
+    })
     store.dismissItem({ repository: repository.github, itemNumber: issue.number, at })
     const poll = () =>
       reconcileRepository(repository, {
@@ -374,7 +138,10 @@ describe('gitHub reconciliation', () => {
     let minute = 0
     const poll = () =>
       reconcileRepository(repository, {
-        github: { ...noFinalRead, listOpenItems: () => Promise.resolve(ok([issue])) },
+        github: {
+          ...noFinalRead,
+          listOpenItems: () => Promise.resolve(ok([issue])),
+        },
         store,
         now: () => new Date(`2026-09-18T01:0${minute++}:00.000Z`),
         issueClassification: {
@@ -417,7 +184,7 @@ describe('gitHub reconciliation', () => {
     const at = '2026-09-18T01:00:00.000Z'
     store.syncRepositories([repository], at)
     store.setRepositoryWritesEnabled(repository.github, true)
-    let merges = 0
+    let recoveries = 0
     let settles = 0
     try {
       const result = await reconcileRepository(repository, {
@@ -433,21 +200,25 @@ describe('gitHub reconciliation', () => {
             confidence: 0.95,
             title: 'Button does nothing',
             body: 'Steps: open the app.',
-            result: routedResult({ route: 'NEEDS_INFO', difficulty: 2, impact: 3, hasReproduction: true }),
+            result: routedResult({
+              route: 'NEEDS_INFO',
+              difficulty: 2,
+              impact: 3,
+              hasReproduction: true,
+            }),
           }),
           settle: async () => {
             settles++
             return err('GitHub refused the routed comment.')
           },
         },
-        autoMerge: {
-          reconcile: async () => {
-            merges++
-          },
+        recoverRunnerIncidents: async () => {
+          recoveries++
+          return ok(0)
         },
       })
       expect(result._tag).toBe('Ok')
-      expect(merges).toBe(1)
+      expect(recoveries).toBe(1)
       // The failure is transient by design: the stored decision retries the
       // settle on the next poll, which needs the pass to have continued.
       expect(settles).toBe(1)
@@ -505,7 +276,14 @@ describe('gitHub reconciliation', () => {
         report: {
           _tag: 'Scanned',
           evidence: 'No open Sentry issues.',
-          tally: { found: 0, fresh: 0, known: 0, outsideScope: 0, oversized: null, fingerprints: [] },
+          tally: {
+            found: 0,
+            fresh: 0,
+            known: 0,
+            outsideScope: 0,
+            oversized: null,
+            fingerprints: [],
+          },
         },
       }),
       at: '2026-09-18T07:00:02.000Z',
@@ -558,7 +336,7 @@ describe('gitHub reconciliation', () => {
         mutationsEnabled: false,
         store,
         now: () => new Date(at),
-        pullRequestTriage: {
+        issueClassification: {
           verdict: async () => {
             throw new Error('No verdict was asked for.')
           },
@@ -589,7 +367,14 @@ describe('gitHub reconciliation', () => {
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 0, inserted: 0, duplicates: 0, stale: 0, closed: 0 },
+      value: {
+        repository: repository.github,
+        subjects: 0,
+        inserted: 0,
+        duplicates: 0,
+        stale: 0,
+        closed: 0,
+      },
     })
     expect(store.getDashboardSnapshot('2026-08-13T01:00:00.000Z').items).toEqual([])
     store.close()
@@ -598,7 +383,9 @@ describe('gitHub reconciliation', () => {
   it('closes an allowed bot issue and clears its failed triage incident', async () => {
     const store = openJournalStore(':memory:')
     const botIssue = issueItem({ author: AGENT_ACTOR_LOGIN })
-    const repository = repositoryMapping({ writablePullRequestAuthors: ['wolfstar-project', AGENT_ACTOR_LOGIN] })
+    const repository = repositoryMapping({
+      writablePullRequestAuthors: ['wolfstar-project', AGENT_ACTOR_LOGIN],
+    })
     store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'allowed-bot-issue',
@@ -633,7 +420,14 @@ describe('gitHub reconciliation', () => {
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 0, inserted: 0, duplicates: 0, stale: 0, closed: 1 },
+      value: {
+        repository: repository.github,
+        subjects: 0,
+        inserted: 0,
+        duplicates: 0,
+        stale: 0,
+        closed: 1,
+      },
     })
     expect(store.listIncidents()).toEqual([])
     store.close()
@@ -667,7 +461,14 @@ describe('gitHub reconciliation', () => {
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 0, inserted: 0, duplicates: 0, stale: 0, closed: 0 },
+      value: {
+        repository: repository.github,
+        subjects: 0,
+        inserted: 0,
+        duplicates: 0,
+        stale: 0,
+        closed: 0,
+      },
     })
     expect(exactReads).toBe(1)
     expect(store.getDashboardSnapshot('2026-08-13T01:00:00.000Z').items).toEqual([
@@ -730,13 +531,10 @@ describe('gitHub reconciliation', () => {
     const closedPullRequest = pullRequestItem({ number: 25, mergeState: 'clean' })
     const routineIssue = issueItem({ number: 41, author: AGENT_ACTOR_LOGIN, routineFiled: true })
     const pendingIssue = issueItem({ number: 42 })
-    const approvedIssue = issueItem({ number: 43, approvalLabels: ['review'] })
     const pendingPullRequest = pullRequestItem({ number: 44, mergeState: 'clean' })
-    const approvedPullRequest = pullRequestItem({ number: 45, mergeState: 'clean', approvalLabels: ['review'] })
-    const fresh = [routineIssue, pendingIssue, approvedIssue, pendingPullRequest, approvedPullRequest]
+    const fresh = [routineIssue, pendingIssue, pendingPullRequest]
     const message = `GitHub could not read ${kind} ${unavailable.number}.`
     const failure = err({ repository: repository.github, message, status })
-    const consumed: number[] = []
     store.syncRepositories([repository], before)
     store.setRepositoryWritesEnabled(repository.github, true)
     store.setSelectionMode('manual')
@@ -745,23 +543,9 @@ describe('gitHub reconciliation', () => {
       store.recordPollObservation({ observedAt: before, subject })
     }
     const originalTasks = store.listTasks().filter((task) => task.revisionId === revisionIdFor(unavailable))
-    const approvals = createApprovalController({
-      store,
-      now: () => new Date(at),
-      github: {
-        clearAgentLabels: () => Promise.reject(new Error('No labels should need clearing.')),
-        consumeApprovalLabel: (_repository, _kind, number) => {
-          consumed.push(number)
-          return Promise.resolve(ok(undefined))
-        },
-        ensureApprovalLabel: () => Promise.resolve(ok(undefined)),
-        upsertReviewStatus: () => Promise.reject(new Error('No Approval prompt should be posted in Manual Selection.')),
-      },
-    })
 
     try {
       const result = await reconcileRepository(repository, {
-        approvals,
         github: {
           listOpenItems: () => Promise.resolve(ok(fresh)),
           getIssue: (_repository, number) =>
@@ -795,7 +579,10 @@ describe('gitHub reconciliation', () => {
         ),
       )
       expect(snapshot.items.find((item) => item.kind === kind && item.number === unavailable.number)).toEqual(
-        expect.objectContaining({ state: 'open', revisionId: revisionIdFor(unavailable) }),
+        expect.objectContaining({
+          state: 'open',
+          revisionId: revisionIdFor(unavailable),
+        }),
       )
       expect(store.listTasks().filter((task) => task.revisionId === revisionIdFor(unavailable))).toEqual(originalTasks)
       if (unavailable.kind === 'issue')
@@ -811,9 +598,6 @@ describe('gitHub reconciliation', () => {
       expect(store.isIssueApprovalPending(repository.github, pendingIssue.number, revisionIdFor(pendingIssue))).toBe(
         true,
       )
-      expect(store.isIssueApprovalPending(repository.github, approvedIssue.number, revisionIdFor(approvedIssue))).toBe(
-        false,
-      )
       expect(
         store.hasPullRequestApproval(
           repository.github,
@@ -822,24 +606,12 @@ describe('gitHub reconciliation', () => {
           'review',
         ),
       ).toBe(false)
-      expect(
-        store.hasPullRequestApproval(
-          repository.github,
-          approvedPullRequest.number,
-          revisionIdFor(approvedPullRequest),
-          'review',
-        ),
-      ).toBe(true)
-      expect(consumed).toEqual([approvedIssue.number])
       expect(snapshot.repositories[0]).toEqual(
         expect.objectContaining({ lastError: message, lastSuccessAt: before, lastAttemptAt: at }),
       )
       expect(store.listIncidents()).toEqual([expect.objectContaining({ operation: 'poll', message })])
-      const review = store.claimNextAdversarialReviewTask('review', at, 10_000)
-      expect(review?.pullRequestNumber).toBe(approvedPullRequest.number)
-      const triage = [1, 2].map((index) => store.claimNextIssueTriageTask(`triage-${index}`, at, 10_000)?.issueNumber)
-      expect(triage.sort()).toEqual([routineIssue.number, approvedIssue.number])
-      expect(store.claimNextIssueTriageTask('triage-3', at, 10_000)).toBeNull()
+      expect(store.claimNextIssueTriageTask('triage-1', at, 10_000)?.issueNumber).toBe(routineIssue.number)
+      expect(store.claimNextIssueTriageTask('triage-2', at, 10_000)).toBeNull()
     } finally {
       store.close()
     }
@@ -852,26 +624,26 @@ describe('gitHub reconciliation', () => {
     'observes a partial poll with write authority $repositoryWrites/$mutationsEnabled',
     async ({ repositoryWrites, mutationsEnabled }) => {
       const store = openJournalStore(':memory:', true)
-      const repository = repositoryMapping()
+      const repository = repositoryMapping({ issueWork: true })
       const at = '2026-08-13T01:00:00.000Z'
       const unavailable = issueItem()
-      const fresh = issueItem({ number: 41, approvalLabels: ['review'] })
+      const fresh = issueItem({
+        number: 41,
+        approvalLabels: ['review'],
+      })
       store.syncRepositories([repository], at)
       store.setRepositoryWritesEnabled(repository.github, repositoryWrites)
       store.recordPollObservation({ observedAt: at, subject: unavailable })
-      const approvals = createApprovalController({
-        store,
-        now: () => new Date(at),
-        github: {
-          clearAgentLabels: () => Promise.reject(new Error('Writes are disabled.')),
-          consumeApprovalLabel: () => Promise.reject(new Error('Writes are disabled.')),
-          ensureApprovalLabel: () => Promise.reject(new Error('Writes are disabled.')),
-          upsertReviewStatus: () => Promise.reject(new Error('Writes are disabled.')),
-        },
-      })
       try {
         const result = await reconcileRepository(repository, {
-          approvals,
+          issueClassification: {
+            verdict: async () => {
+              throw new Error('Writes are disabled.')
+            },
+            settle: async () => {
+              throw new Error('Writes are disabled.')
+            },
+          },
           mutationsEnabled,
           github: {
             ...noFinalRead,
@@ -900,8 +672,14 @@ describe('gitHub reconciliation', () => {
     const repository = repositoryMapping()
     const at = '2026-08-13T01:00:00.000Z'
     store.syncRepositories([repository], at)
-    store.recordPollObservation({ observedAt: at, subject: issueItem() })
-    store.recordPollObservation({ observedAt: at, subject: pullRequestItem() })
+    store.recordPollObservation({
+      observedAt: at,
+      subject: issueItem(),
+    })
+    store.recordPollObservation({
+      observedAt: at,
+      subject: pullRequestItem(),
+    })
     const before = store.getDashboardSnapshot(at)
     try {
       const result = await reconcileRepository(repository, {
@@ -985,7 +763,14 @@ describe('gitHub reconciliation', () => {
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 1, inserted: 1, duplicates: 0, stale: 0, closed: 0 },
+      value: {
+        repository: repository.github,
+        subjects: 1,
+        inserted: 1,
+        duplicates: 0,
+        stale: 0,
+        closed: 0,
+      },
     })
     expect(store.claimNextIssueTriageTask('triage', '2026-08-13T01:00:01.000Z', 10_000)).not.toBeNull()
     store.close()
@@ -1032,7 +817,14 @@ describe('gitHub reconciliation', () => {
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 1, inserted: 1, duplicates: 0, stale: 0, closed: 0 },
+      value: {
+        repository: repository.github,
+        subjects: 1,
+        inserted: 1,
+        duplicates: 0,
+        stale: 0,
+        closed: 0,
+      },
     })
     expect(store.claimNextIssueTriageTask('triage', '2026-08-13T01:00:01.000Z', 10_000)).toBeNull()
     expect(store.listIncidents()).toEqual([])
@@ -1059,7 +851,11 @@ describe('gitHub reconciliation', () => {
           ]),
         ),
     }
-    await reconcileRepository(repository, { github, store, now: () => new Date('2026-08-13T01:00:00.000Z') })
+    await reconcileRepository(repository, {
+      github,
+      store,
+      now: () => new Date('2026-08-13T01:00:00.000Z'),
+    })
     expect(store.countOpenPullRequests()).toBe(2)
 
     // A pull request that disappears from the open list closes, so it stops counting.
@@ -1105,37 +901,6 @@ describe('gitHub reconciliation', () => {
       subject: pullRequest,
     })
     if (observed._tag !== 'Inserted') throw new Error('Expected the open pull request.')
-    const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
-    if (review === null) throw new Error('Expected the Review Task.')
-    const staged = store.stageReviewStatus({
-      taskKind: 'adversarial_review',
-      phase: 'terminal',
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      revisionId: review.revisionId,
-      expectedHeadSha: pullRequest.headSha,
-      body: '### 🤖 PENDING',
-    })
-    if (staged._tag === 'Rejected') throw new Error(staged.reason)
-    const command = store.claimReviewStatus(staged.commandId, 'status-agent', '2026-08-13T01:02:01.000Z', 60_000)
-    if (command === null) throw new Error('Expected the review status command.')
-    store.completeReviewStatus({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-08-13T01:02:02.000Z',
-      commentId: 42,
-      url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42',
-    })
-    store.completeWorkerTask({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:03.000Z',
-      evidence: 'Review completed with a PENDING CI gate.',
-    })
 
     const result = await reconcileRepository(repository, {
       github: {
@@ -1157,14 +922,16 @@ describe('gitHub reconciliation', () => {
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 0, inserted: 0, duplicates: 0, stale: 0, closed: 1 },
+      value: {
+        repository: repository.github,
+        subjects: 0,
+        inserted: 0,
+        duplicates: 0,
+        stale: 0,
+        closed: 1,
+      },
     })
-    expect(store.listStoppedReviews()).toEqual([
-      expect.objectContaining({
-        disposition: { _tag: 'Merged' },
-        pullRequestNumber: 24,
-      }),
-    ])
+    expect(store.getPullRequestWatchState(repository.github, pullRequest.number)?._tag).toBe('Merged')
     store.close()
   })
 
@@ -1206,106 +973,6 @@ describe('gitHub reconciliation', () => {
     )
     store.close()
   })
-
-  it.each([false, true])(
-    'rechecks a legacy CLOSED status before trusting its final state, read fails: %s',
-    async (readFails) => {
-      const store = openJournalStore(':memory:')
-      const repository = repositoryMapping()
-      const pullRequest = pullRequestItem({ mergeState: 'clean' })
-      store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
-      const observed = store.recordObservation({
-        externalId: 'legacy-closure-open',
-        observedAt: '2026-08-13T01:00:00.000Z',
-        source: 'poll',
-        subject: pullRequest,
-      })
-      if (observed._tag !== 'Inserted') throw new Error('Expected the open pull request.')
-      const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
-      if (review === null) throw new Error('Expected the Review Task.')
-      const staged = store.stageReviewStatus({
-        taskKind: 'adversarial_review',
-        phase: 'review',
-        taskId: review.id,
-        workerId: review.state.workerId,
-        fence: review.state.fence,
-        at: '2026-08-13T01:02:00.000Z',
-        revisionId: review.revisionId,
-        expectedHeadSha: pullRequest.headSha,
-        body: '### 🤖 REVIEWING',
-      })
-      if (staged._tag === 'Rejected') throw new Error(staged.reason)
-      const command = store.claimReviewStatus(staged.commandId, 'status-agent', '2026-08-13T01:02:01.000Z', 60_000)
-      if (command === null) throw new Error('Expected the Review status command.')
-      store.completeReviewStatus({
-        commandId: command.id,
-        workerId: command.workerId,
-        fence: command.fence,
-        at: '2026-08-13T01:02:02.000Z',
-        commentId: 42,
-        url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42',
-      })
-      store.completeWorkerTask({
-        taskId: review.id,
-        workerId: review.state.workerId,
-        fence: review.state.fence,
-        at: '2026-08-13T01:02:03.000Z',
-        evidence: 'Review stopped before a final outcome.',
-      })
-      store.closeMissingItems(repository.github, [], '2026-08-13T01:03:00.000Z')
-      expect(
-        store.recordStoppedReviewStatus({
-          taskId: review.id,
-          taskKind: 'adversarial_review',
-          revisionId: observed.revisionId,
-          expectedHeadSha: pullRequest.headSha,
-          body: '<!-- workflow-state: {"_tag":"PullRequestClosed","headSha":"abc123"} -->\n### 🤖 CLOSED',
-          at: '2026-08-13T01:03:01.000Z',
-          commentId: 42,
-          url: 'https://github.com/wolfstar-project/example/pull/24#issuecomment-42',
-        }),
-      ).toBe(true)
-      expect(store.listStoppedReviews()).toEqual([])
-      let exactReads = 0
-
-      const result = await reconcileRepository(repository, {
-        github: {
-          ...noFinalRead,
-          listOpenItems: () => Promise.resolve(ok([issueItem({ number: 41, author: 'wolfstar-project' })])),
-          getPullRequest: () => {
-            exactReads += 1
-            if (readFails)
-              return Promise.resolve(
-                err({ repository: repository.github, message: 'Pull request unavailable.', status: 404 }),
-              )
-            return Promise.resolve(
-              ok({
-                ...pullRequest,
-                state: 'closed',
-                mergedAt: '2026-08-13T01:02:30.000Z',
-                updatedAt: '2026-08-13T01:02:30.000Z',
-              }),
-            )
-          },
-        },
-        store,
-        now: () => new Date('2026-08-13T01:05:00.000Z'),
-      })
-
-      expect(exactReads).toBe(1)
-      expect(result._tag).toBe(readFails ? 'Err' : 'Ok')
-      expect(store.getOpenIssueStatus(repository.github, 41)).not.toBeNull()
-      if (readFails) {
-        expect(store.getPullRequestWatchState(repository.github, pullRequest.number)?._tag).toBe('PendingClosure')
-        expect(store.listUnverifiedClosedPullRequestNumbers(repository.github)).toEqual([pullRequest.number])
-        expect(store.listStoppedReviews()).toEqual([])
-      } else {
-        expect(store.getPullRequestWatchState(repository.github, pullRequest.number)?._tag).toBe('Merged')
-        expect(store.listStoppedReviews()).toEqual([expect.objectContaining({ disposition: { _tag: 'Merged' } })])
-      }
-      store.close()
-    },
-  )
 
   it('keeps a newer open head when a delayed exact closure returns', async () => {
     const store = openJournalStore(':memory:')
@@ -1349,7 +1016,14 @@ describe('gitHub reconciliation', () => {
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 0, inserted: 0, duplicates: 0, stale: 0, closed: 0 },
+      value: {
+        repository: repository.github,
+        subjects: 0,
+        inserted: 0,
+        duplicates: 0,
+        stale: 0,
+        closed: 0,
+      },
     })
     expect(store.listOpenPullRequestNumbers(repository.github)).toEqual([pullRequest.number])
     store.close()
@@ -1373,7 +1047,14 @@ describe('gitHub reconciliation', () => {
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 1, inserted: 1, duplicates: 0, stale: 0, closed: 0 },
+      value: {
+        repository: repository.github,
+        subjects: 1,
+        inserted: 1,
+        duplicates: 0,
+        stale: 0,
+        closed: 0,
+      },
     })
     store.close()
   })
@@ -1393,62 +1074,58 @@ describe('gitHub reconciliation', () => {
 
     expect(first).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 1, inserted: 1, duplicates: 0, stale: 0, closed: 0 },
+      value: {
+        repository: repository.github,
+        subjects: 1,
+        inserted: 1,
+        duplicates: 0,
+        stale: 0,
+        closed: 0,
+      },
     })
     expect(second).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 1, inserted: 0, duplicates: 1, stale: 0, closed: 0 },
+      value: {
+        repository: repository.github,
+        subjects: 1,
+        inserted: 0,
+        duplicates: 1,
+        stale: 0,
+        closed: 0,
+      },
     })
     expect(store.getDashboardSnapshot(now().toISOString()).repositories[0]?.lastError).toBeNull()
     store.close()
   })
 
-  it('reconciles Approval labels for issues', async () => {
-    const store = openJournalStore(':memory:')
-    const repository = repositoryMapping()
-    const issue = issueItem({ approvalLabels: ['review'] })
-    const approved: Array<{ kind: string; revisionId: string }> = []
-    store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
-    store.setRepositoryWritesEnabled(repository.github, true)
-
-    const result = await reconcileRepository(repository, {
-      approvals: {
-        reconcile: (_mapping, subject, revisionId) => {
-          approved.push({ kind: subject.kind, revisionId })
-          return Promise.resolve(ok(undefined))
-        },
-      },
-      github: { ...noFinalRead, listOpenItems: () => Promise.resolve(ok([issue])) },
-      store,
-      now: () => new Date('2026-08-13T01:00:00.000Z'),
-    })
-
-    expect(result._tag).toBe('Ok')
-    expect(approved).toEqual([{ kind: 'issue', revisionId: expect.stringMatching(/^[a-f\d]{64}$/) }])
-    store.close()
-  })
-
   it('observes a repository without running mutation controllers while writes are disabled', async () => {
     const store = openJournalStore(':memory:')
-    const repository = repositoryMapping()
-    const issue = issueItem({ approvalLabels: ['review'] })
+    const repository = repositoryMapping({ issueWork: true })
+    const issue = issueItem({
+      approvalLabels: ['review'],
+    })
     let mutationCalls = 0
     store.syncRepositories([repository], '2026-09-02T00:00:00.000Z')
 
     const result = await reconcileRepository(repository, {
-      approvals: {
-        reconcile: () => {
+      issueClassification: {
+        verdict: async () => {
           mutationCalls += 1
-          return Promise.resolve(ok(undefined))
+          return { _tag: 'AgentTriage' as const, reason: 'Writes are disabled.' }
+        },
+        settle: async () => {
+          mutationCalls += 1
+          return ok(undefined)
         },
       },
-      autoMerge: {
-        reconcile: () => {
-          mutationCalls += 1
-          return Promise.resolve()
-        },
+      recoverRunnerIncidents: async () => {
+        mutationCalls += 1
+        return ok(0)
       },
-      github: { ...noFinalRead, listOpenItems: () => Promise.resolve(ok([issue])) },
+      github: {
+        ...noFinalRead,
+        listOpenItems: () => Promise.resolve(ok([issue])),
+      },
       store,
       now: () => new Date('2026-09-02T00:01:00.000Z'),
     })
@@ -1471,7 +1148,10 @@ describe('gitHub reconciliation', () => {
 
     const result = await reconcileRepository(repository, { github, store, now })
 
-    expect(result).toEqual({ _tag: 'Err', error: { repository: repository.github, message: 'Rate limited' } })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: { repository: repository.github, message: 'Rate limited' },
+    })
     expect(store.getDashboardSnapshot(now().toISOString()).repositories[0]?.lastError).toBe('Rate limited')
     store.close()
   })
@@ -1519,14 +1199,24 @@ describe('gitHub reconciliation', () => {
     })
 
     const result = await reconcileRepository(repository, {
-      github: { ...noFinalRead, listOpenItems: () => Promise.resolve(ok([incoming])) },
+      github: {
+        ...noFinalRead,
+        listOpenItems: () => Promise.resolve(ok([incoming])),
+      },
       store,
       now: () => new Date('2026-08-13T01:00:00.000Z'),
     })
 
     expect(result).toEqual({
       _tag: 'Ok',
-      value: { repository: repository.github, subjects: 1, inserted: 1, duplicates: 0, stale: 0, closed: 0 },
+      value: {
+        repository: repository.github,
+        subjects: 1,
+        inserted: 1,
+        duplicates: 0,
+        stale: 0,
+        closed: 0,
+      },
     })
     store.close()
   })

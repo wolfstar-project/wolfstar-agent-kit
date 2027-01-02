@@ -22,7 +22,13 @@ export async function readGitHubAccountToken(account: GitHubAccount): Promise<st
 
 export async function readGitHubAccountLogin(token: string, signal?: AbortSignal): Promise<string> {
   const client = new Octokit({ auth: token })
-  const response = await client.rest.users.getAuthenticated(signal === undefined ? {} : { request: { signal } })
+  const response = await client.rest.users.getAuthenticated(
+    signal === undefined
+      ? {}
+      : {
+          request: { signal },
+        },
+  )
   return response.data.login
 }
 
@@ -55,7 +61,10 @@ export function createGitHubAccountTokenProvider(options: {
           const login = await options.readLogin(token, signal)
           if (login.toLowerCase() !== account.login.toLowerCase())
             return err({ repository, message: `The controller credential does not belong to @${account.login}.` })
-          const credential = { token, expiresAt: new Date(options.now().getTime() + 5 * 60_000).toISOString() }
+          const credential = {
+            token,
+            expiresAt: new Date(options.now().getTime() + 5 * 60_000).toISOString(),
+          }
           verified.set(key, credential)
           return ok(credential)
         })

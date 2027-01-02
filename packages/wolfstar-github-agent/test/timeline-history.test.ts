@@ -4,7 +4,6 @@ import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseTimelineHistory } from '../dashboard/app/utils/timeline.ts'
 import { createAgentApp, createWebhookApp, openJournalStore } from '../src/index.ts'
-import { REVIEW_CANCEL_CONTROL } from '../src/review-cancel.ts'
 import { routineResult, timelineOutcome } from '../src/timeline.ts'
 import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 
@@ -30,7 +29,12 @@ function createStore(at: string): JournalStore {
 }
 
 function timelineApp(store: JournalStore, now: string) {
-  return createAgentApp({ allowedOrigin: origin, dashboardPassword: password, now: () => new Date(now), store })
+  return createAgentApp({
+    allowedOrigin: origin,
+    dashboardPassword: password,
+    now: () => new Date(now),
+    store,
+  })
 }
 
 async function readTimeline(store: JournalStore, now: string, query = '') {
@@ -44,13 +48,20 @@ async function readTimeline(store: JournalStore, now: string, query = '') {
 function webhookApp(store: JournalStore, now: () => number) {
   return createWebhookApp({
     allowedOwners: ['wolfstar-project'],
-    logger: { info: () => {} },
+    logger: {
+      info: () => {},
+    },
     onHint: () => {},
     secret,
     appId: 77,
     now,
     recordDelivery: (delivery) => store.recordDelivery(delivery),
-    reviewCancellation: { actorLogin: () => 'wolfstar-github-agent[bot]', apply: () => {} },
+    packageRelease: {
+      allowedAuthor: 'wolfstar-project',
+      actorLogin: () => 'wolfstar-github-agent[bot]',
+      apply: () => {},
+      command: () => {},
+    },
   })
 }
 
@@ -108,7 +119,10 @@ describe('the Timeline API window', () => {
     await deliver(
       webhookApp(store, () => Date.parse('2026-10-01T08:30:20.000Z')),
       'push',
-      { ref: 'refs/heads/main', repository: { full_name: 'wolfstar-project/example' } },
+      {
+        ref: 'refs/heads/main',
+        repository: { full_name: 'wolfstar-project/example' },
+      },
       'push-1',
     )
     const month = await readTimeline(store, now, '?from=2026-09-13T12:00:00.000Z&to=2026-10-13T12:00:00.000Z')
@@ -137,7 +151,10 @@ describe('the Timeline API window', () => {
 describe('tasks on the Timeline', () => {
   it('draws a finished Task from its last claim to its end, with the item it worked on', async () => {
     const store = createStore('2026-10-13T00:00:00.000Z')
-    store.recordPollObservation({ observedAt: '2026-10-13T00:00:00.000Z', subject: pullRequestItem() })
+    store.recordPollObservation({
+      observedAt: '2026-10-13T00:00:00.000Z',
+      subject: pullRequestItem(),
+    })
     const task = store.claimNextConflictTask('agent-1', '2026-10-13T01:00:00.000Z', 60 * minute)
     if (task === null) throw new Error('Expected a conflict Task.')
     store.completeTask({
@@ -165,59 +182,12 @@ describe('tasks on the Timeline', () => {
     ])
   })
 
-  it('draws one Review per Review Task, capped with its gate outcome', async () => {
-    const store = createStore('2026-10-13T00:00:00.000Z')
-    const pullRequest = pullRequestItem({ number: 31, mergeState: 'clean', title: 'feat: add the Timeline API' })
-    store.recordPollObservation({ observedAt: '2026-10-13T00:00:00.000Z', subject: pullRequest })
-    const review = store.claimNextAdversarialReviewTask('reviewer-1', '2026-10-13T02:00:00.000Z', 60 * minute)
-    if (review === null) throw new Error('Expected a Review Task.')
-    store.recordReviewRun({
-      id: 'timeline-review-run',
-      repository: review.repository,
-      pullRequestNumber: review.pullRequestNumber,
-      revisionId: review.revisionId,
-      headSha: review.pullRequest.headSha,
-      provider: 'codex',
-      sessionId: 'timeline-review-session',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-10-13T02:00:00.000Z',
-      completedAt: '2026-10-13T02:06:00.000Z',
-      gates: {
-        merge: { _tag: 'Passed', evidence: [] },
-        review: { _tag: 'Passed', evidence: [] },
-        ci: { _tag: 'Passed', evidence: [] },
-      },
-      confidence: 95,
-      findings: [],
-    })
-    store.completeWorkerTask({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-10-13T02:06:02.000Z',
-      evidence: 'timeline-review-run',
-    })
-
-    const history = await readTimeline(store, '2026-10-13T12:00:00.000Z')
-
-    expect(history.tasks).toEqual([
-      expect.objectContaining({
-        id: review.id,
-        number: 31,
-        title: 'feat: add the Timeline API',
-        work: 'adversarial_review',
-        startedAt: '2026-10-13T02:00:00.000Z',
-        endedAt: '2026-10-13T02:06:02.000Z',
-        outcome: 'READY',
-      }),
-    ])
-  })
-
   it('leaves out a Task that ended before the window', async () => {
     const store = createStore('2026-10-01T00:00:00.000Z')
-    store.recordPollObservation({ observedAt: '2026-10-01T00:00:00.000Z', subject: pullRequestItem() })
+    store.recordPollObservation({
+      observedAt: '2026-10-01T00:00:00.000Z',
+      subject: pullRequestItem(),
+    })
     const task = store.claimNextConflictTask('agent-1', '2026-10-01T01:00:00.000Z', 60 * minute)
     if (task === null) throw new Error('Expected a conflict Task.')
     store.completeTask({
@@ -242,8 +212,20 @@ describe('routines on the Timeline', () => {
       specSha: 'a',
       at: '2026-10-10T00:00:00.000Z',
       entries: [
-        { name: 'daily-checkin', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'report', enabled: true },
-        { name: 'ci-review', crons: ['0 8 * * *'], timeZone: 'UTC', mode: 'report', enabled: false },
+        {
+          name: 'daily-checkin',
+          crons: ['0 7 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: true,
+        },
+        {
+          name: 'ci-review',
+          crons: ['0 8 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: false,
+        },
       ],
     })
     store.openRoutineRun({
@@ -317,7 +299,12 @@ describe('deliveries on the Timeline', () => {
       await deliver(
         app,
         'pull_request',
-        { action: 'synchronize', number: 24, pull_request: { number: 24 }, repository },
+        {
+          action: 'synchronize',
+          number: 24,
+          pull_request: { number: 24 },
+          repository,
+        },
         'delivery-1',
       ),
     ).toBe(204)
@@ -325,7 +312,12 @@ describe('deliveries on the Timeline', () => {
       await deliver(
         app,
         'pull_request',
-        { action: 'synchronize', number: 24, pull_request: { number: 24 }, repository },
+        {
+          action: 'synchronize',
+          number: 24,
+          pull_request: { number: 24 },
+          repository,
+        },
         'delivery-1',
       ),
     ).toBe(204)
@@ -333,7 +325,13 @@ describe('deliveries on the Timeline', () => {
       await deliver(
         app,
         'check_run',
-        { action: 'completed', check_run: { app: { id: 77 } }, repository },
+        {
+          action: 'completed',
+          check_run: {
+            app: { id: 77 },
+          },
+          repository,
+        },
         'delivery-2',
       ),
     ).toBe(204)
@@ -342,7 +340,12 @@ describe('deliveries on the Timeline', () => {
       await deliver(
         app,
         'issue_comment',
-        { action: 'created', issue: { number: 5 }, comment: { body: 'Looks good.' }, repository },
+        {
+          action: 'created',
+          issue: { number: 5 },
+          comment: { body: 'Looks good.' },
+          repository,
+        },
         'delivery-4',
       ),
     ).toBe(204)
@@ -366,18 +369,20 @@ describe('deliveries on the Timeline', () => {
     const now = '2026-10-13T12:00:30.000Z'
     const store = createStore(now)
     const app = webhookApp(store, () => Date.parse(now) - minute)
-    const before = `<!-- wolfstar-agent-kit:pr-triage -->\n<!-- reviewed-sha: ${'a'.repeat(40)} -->\n${REVIEW_CANCEL_CONTROL}`
-    const click = (sender: string) => ({
-      action: 'edited',
+    const command = (sender: string) => ({
+      action: 'created',
       repository: { full_name: 'wolfstar-project/example' },
       issue: { number: 24, pull_request: {} },
       sender: { login: sender },
-      comment: { id: 42, user: { login: 'wolfstar-github-agent[bot]' }, body: before.replace('[ ]', '[x]') },
-      changes: { body: { from: before } },
+      comment: {
+        id: 42,
+        user: { login: sender },
+        body: 'do release patch',
+      },
     })
 
-    expect(await deliver(app, 'issue_comment', click('contributor'), 'click-by-contributor')).toBe(204)
-    expect(await deliver(app, 'issue_comment', click('wolfstar-project'), 'click-by-owner')).toBe(204)
+    expect(await deliver(app, 'issue_comment', command('contributor'), 'command-by-contributor')).toBe(204)
+    expect(await deliver(app, 'issue_comment', command('wolfstar-project'), 'command-by-owner')).toBe(204)
 
     const history = await readTimeline(store, now)
 
@@ -387,7 +392,7 @@ describe('deliveries on the Timeline', () => {
         repository: 'wolfstar-project/example',
         number: 24,
         at: '2026-10-13T11:59:30.000Z',
-        event: 'issue_comment · edited',
+        event: 'issue_comment · created',
       },
     ])
   })
@@ -399,7 +404,16 @@ describe('deliveries on the Timeline', () => {
     const app = webhookApp(store, () => at)
     const repository = { full_name: 'wolfstar-project/example' }
     const opened = (delivery: string) =>
-      deliver(app, 'issues', { action: 'opened', issue: { number: 9 }, repository }, delivery)
+      deliver(
+        app,
+        'issues',
+        {
+          action: 'opened',
+          issue: { number: 9 },
+          repository,
+        },
+        delivery,
+      )
 
     await opened('day-0')
     at = start + 31 * day
@@ -427,14 +441,43 @@ describe('deliveries on the Timeline', () => {
 describe('the cap a finished run shows', () => {
   it('reads a Routine run the way the Routines page labels it', () => {
     const completed = { end: 'Completed' as const, evidence: 'daily-checkin | 0 found', proposedCandidates: 0 }
-    expect(routineResult({ ...completed, verdict: { severity: 'GREEN', coverage: 'complete' } })).toBe('Clear')
+    expect(
+      routineResult({
+        ...completed,
+        verdict: { severity: 'GREEN', coverage: 'complete' },
+      }),
+    ).toBe('Clear')
     expect(routineResult({ ...completed, verdict: null })).toBe('Clear')
-    expect(routineResult({ ...completed, verdict: { severity: 'AMBER', coverage: 'incomplete' } })).toBe('Blocked')
-    expect(routineResult({ ...completed, verdict: { severity: 'RED', coverage: 'complete' } })).toBe('Action required')
+    expect(
+      routineResult({
+        ...completed,
+        verdict: { severity: 'AMBER', coverage: 'incomplete' },
+      }),
+    ).toBe('Blocked')
+    expect(
+      routineResult({
+        ...completed,
+        verdict: { severity: 'RED', coverage: 'complete' },
+      }),
+    ).toBe('Action required')
     expect(routineResult({ ...completed, verdict: null, proposedCandidates: 2 })).toBe('Action required')
     expect(routineResult({ ...completed, evidence: 'unchanged since run 2026-10-12', verdict: null })).toBe('Unchanged')
-    expect(routineResult({ end: 'Failed', evidence: null, verdict: null, proposedCandidates: 0 })).toBe('Blocked')
-    expect(routineResult({ end: 'Superseded', evidence: null, verdict: null, proposedCandidates: 0 })).toBe('Skipped')
+    expect(
+      routineResult({
+        end: 'Failed',
+        evidence: null,
+        verdict: null,
+        proposedCandidates: 0,
+      }),
+    ).toBe('Blocked')
+    expect(
+      routineResult({
+        end: 'Superseded',
+        evidence: null,
+        verdict: null,
+        proposedCandidates: 0,
+      }),
+    ).toBe('Skipped')
   })
 
   it('never shows replaced work as a failure, and names an Issue triage that asked for information', () => {

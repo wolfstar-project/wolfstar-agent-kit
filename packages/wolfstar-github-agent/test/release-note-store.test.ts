@@ -20,13 +20,21 @@ const lease = 60_000
 
 function setup() {
   const database = new DatabaseSync(':memory:')
-  return { database, store: createPackageReleaseStore(database) }
+  return {
+    database,
+    store: createPackageReleaseStore(database),
+  }
 }
 
 it('queues one draft per released version', () => {
   const { database, store } = setup()
   expect(store.queueReleaseNote(subject)).toBe(true)
-  expect(store.queueReleaseNote({ ...subject, sha: 'e'.repeat(40) })).toBe(false)
+  expect(
+    store.queueReleaseNote({
+      ...subject,
+      sha: 'e'.repeat(40),
+    }),
+  ).toBe(false)
   expect(store.getReleaseNote(subject.repository, subject.version)).toMatchObject({
     sha: subject.sha,
     state: { _tag: 'Queued' },
@@ -39,9 +47,18 @@ it('stores the draft only for the current lease holder', () => {
   const { database, store } = setup()
   store.queueReleaseNote(subject)
   const claimed = store.claimNextReleaseNote('worker', '2026-11-18T00:00:00.000Z', lease)
-  expect(claimed).toMatchObject({ ...subject, attempts: 1, state: { _tag: 'Running', workerId: 'worker' } })
+  expect(claimed).toMatchObject({
+    ...subject,
+    attempts: 1,
+    state: { _tag: 'Running', workerId: 'worker' },
+  })
   expect(store.claimNextReleaseNote('other', '2026-11-18T00:00:01.000Z', lease)).toBeNull()
-  const owner = { taskId: claimed!.id, workerId: 'worker', fence: claimed!.state.fence, at: '2026-11-18T00:00:02.000Z' }
+  const owner = {
+    taskId: claimed!.id,
+    workerId: 'worker',
+    fence: claimed!.state.fence,
+    at: '2026-11-18T00:00:02.000Z',
+  }
   expect(store.completeReleaseNote({ ...owner, fence: owner.fence + 1, notes: 'Stale.' })).toBe(false)
   expect(store.completeReleaseNote({ ...owner, notes: 'Empty input no longer throws.' })).toBe(true)
   expect(store.getReleaseNote(subject.repository, subject.version)?.state).toEqual({

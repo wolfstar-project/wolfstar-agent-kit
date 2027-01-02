@@ -13,6 +13,7 @@ import { startAgentServer } from '../src/server.ts'
 import { createRepositoryPoller } from '../src/service.ts'
 import { openJournalStore } from '../src/store.ts'
 import { runCompletionTask } from '../src/take-ownership-completion.ts'
+import { COMPLETION_QUEUE_RECENCY_MS } from '../src/take-ownership-store.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const at = (second: number) => new Date(Date.parse('2026-10-05T00:00:00Z') + second * 1000).toISOString()
@@ -26,10 +27,19 @@ const repository = repositoryMapping({
   },
 })
 
-function published(store: ReturnType<typeof openJournalStore>) {
-  store.syncRepositories([repository], at(0))
-  store.setRepositoryWritesEnabled(repository.github, true)
-  store.recordPollObservation({ observedAt: at(1), subject: issueItem({ author: 'wolfstar-project' }) })
+function published(
+  store: ReturnType<typeof openJournalStore>,
+  options: { repository?: typeof repository; issueNumber?: number; pullRequestNumber?: number } = {},
+) {
+  const mapping = options.repository ?? repository
+  const issueNumber = options.issueNumber ?? 12
+  const pullRequestNumber = options.pullRequestNumber ?? 24
+  store.syncRepositories([mapping], at(0))
+  store.setRepositoryWritesEnabled(mapping.github, true)
+  store.recordPollObservation({
+    observedAt: at(1),
+    subject: issueItem({ number: issueNumber, author: 'wolfstar-project' }),
+  })
   const triage = store.claimNextIssueTriageTask('triage', at(2), 600_000)!
   store.completeWorkerTask({
     taskId: triage.id,
@@ -47,15 +57,15 @@ function published(store: ReturnType<typeof openJournalStore>) {
     publication: {
       _tag: 'OpenPullRequest',
       taskKind: 'issue_work',
-      issueNumber: 12,
+      issueNumber,
       pullRequestTitle: 'fix: repair the issue',
-      pullRequestBody: 'Closes #12.',
+      pullRequestBody: `Closes #${issueNumber}.`,
       diagram: null,
       commitSha: 'h'.repeat(40),
       baseSha: 'b'.repeat(40),
       baseRef: 'main',
       expectedHeadSha: 'b'.repeat(40),
-      headRef: 'fix/issue-12',
+      headRef: `fix/issue-${issueNumber}`,
       artifactRef: 'refs/artifact',
       patchDigest: 'digest',
       changedFiles: 1,
@@ -69,22 +79,25 @@ function published(store: ReturnType<typeof openJournalStore>) {
       workerId: 'publisher',
       fence: command.fence,
       at: at(7),
-      evidence: 'Opened pull request #24.',
-      pullRequestNumber: 24,
+      evidence: `Opened pull request #${pullRequestNumber}.`,
+      pullRequestNumber,
     }),
   ).toBe(true)
 }
 
-function merged(store: ReturnType<typeof openJournalStore>, number = 24) {
+function merged(store: ReturnType<typeof openJournalStore>, number = 24, mergedAt = at(8)) {
   const subject = pullRequestItem({
     number,
     state: 'closed',
-    mergedAt: at(8),
+    mergedAt,
     updatedAt: at(8),
     headSha: 'h'.repeat(40),
     mergeCommitSha: 'm'.repeat(40),
   })
-  const write = store.recordPollObservation({ observedAt: at(9), subject })
+  const write = store.recordPollObservation({
+    observedAt: at(9),
+    subject,
+  })
   if (write._tag !== 'Inserted' && write._tag !== 'Duplicate') throw new Error('The merge observation did not land.')
   return () =>
     store.recordVerifiedPullRequestClosure({
@@ -115,7 +128,10 @@ it('queues only an exactly confirmed Service-created merge, once across restart'
     expect(store.getDashboardSnapshot(at(13)).completionTasks).toMatchObject([
       {
         repository: repository.github,
-        target: { pullRequestNumber: 24, mergeSha: 'm'.repeat(40) },
+        target: {
+          pullRequestNumber: 24,
+          mergeSha: 'm'.repeat(40),
+        },
         state: { _tag: 'Queued' },
       },
     ])
@@ -147,10 +163,17 @@ it('checks a manual merge after the submitting CLI exits and the Service restart
     const baseSha = await git('rev-parse', 'HEAD')
     await git('switch', '-c', 'feature')
     await git('commit', '--allow-empty', '-m', 'feat: open test pull request')
-    const subject = pullRequestItem({ updatedAt: at(1), baseSha, headSha: await git('rev-parse', 'HEAD') })
+    const subject = pullRequestItem({
+      updatedAt: at(1),
+      baseSha,
+      headSha: await git('rev-parse', 'HEAD'),
+    })
     store.syncRepositories([repository], at(0))
     store.setRepositoryWritesEnabled(repository.github, true)
-    store.recordPollObservation({ observedAt: at(1), subject })
+    store.recordPollObservation({
+      observedAt: at(1),
+      subject,
+    })
     let app: ReturnType<typeof createAgentApp> | undefined
     const gateway = new H3()
     gateway.post('/api/tasks/register-completion', (event) => {
@@ -217,7 +240,15 @@ it('checks a manual merge after the submitting CLI exits and the Service restart
           mergeCommitSha: mergeSha,
         }),
     }
-    expect((await reconcileRepository(repository, { github, store, now: () => new Date(at(5)) }))._tag).toBe('Ok')
+    expect(
+      (
+        await reconcileRepository(repository, {
+          github,
+          store,
+          now: () => new Date(at(5)),
+        })
+      )._tag,
+    ).toBe('Ok')
     await runCompletionTask(
       {
         repository,
@@ -225,6 +256,7 @@ it('checks a manual merge after the submitting CLI exits and the Service restart
         now: () => new Date(at(6)),
         workerId: 'completion',
         source: {
+          isAncestor: async () => ok(false),
           workflows: async () =>
             ok([
               {
@@ -270,22 +302,46 @@ it('checks a manual merge after the submitting CLI exits and the Service restart
 
 it('drops registration when GitHub confirms an unmerged closure', async () => {
   const store = openJournalStore(':memory:')
-  const subject = pullRequestItem({ updatedAt: at(1) })
+  const subject = pullRequestItem({
+    updatedAt: at(1),
+  })
   try {
     store.syncRepositories([repository], at(0))
     store.setRepositoryWritesEnabled(repository.github, true)
-    store.recordPollObservation({ observedAt: at(1), subject })
+    store.recordPollObservation({
+      observedAt: at(1),
+      subject,
+    })
     expect(store.registerCompletion({ repository: repository.github, number: subject.number })).toEqual({
       _tag: 'Registered',
     })
     const github = {
       listOpenItems: async () => ok([]),
       getIssue: async () => ok(issueItem()),
-      getPullRequest: async () => ok({ ...subject, state: 'closed' as const, updatedAt: at(3) }),
+      getPullRequest: async () =>
+        ok({
+          ...subject,
+          state: 'closed' as const,
+          updatedAt: at(3),
+        }),
     }
-    expect((await reconcileRepository(repository, { github, store, now: () => new Date(at(4)) }))._tag).toBe('Ok')
+    expect(
+      (
+        await reconcileRepository(repository, {
+          github,
+          store,
+          now: () => new Date(at(4)),
+        })
+      )._tag,
+    ).toBe('Ok')
     expect(store.queueCompletionTasks(repository, at(5))).toBe(0)
-    store.recordPollObservation({ observedAt: at(6), subject: { ...subject, updatedAt: at(6) } })
+    store.recordPollObservation({
+      observedAt: at(6),
+      subject: {
+        ...subject,
+        updatedAt: at(6),
+      },
+    })
     expect(merged(store, subject.number)()).toBe(true)
     expect(store.queueCompletionTasks(repository, at(11))).toBe(0)
   } finally {
@@ -295,19 +351,37 @@ it('drops registration when GitHub confirms an unmerged closure', async () => {
 
 it('only registers open pull requests targeting the default branch with Take Ownership enabled', () => {
   const store = openJournalStore(':memory:')
-  const subject = pullRequestItem({ baseRef: 'release', updatedAt: at(1) })
+  const subject = pullRequestItem({
+    baseRef: 'release',
+    updatedAt: at(1),
+  })
   const target = { repository: repository.github, number: subject.number }
   try {
-    store.syncRepositories([{ ...repository, takeOwnership: { _tag: 'Disabled' } }], at(0))
+    store.syncRepositories(
+      [
+        {
+          ...repository,
+          takeOwnership: { _tag: 'Disabled' },
+        },
+      ],
+      at(0),
+    )
     store.setRepositoryWritesEnabled(repository.github, true)
     expect(store.registerCompletion(target)).toEqual({ _tag: 'NotEnabled' })
     store.syncRepositories([repository], at(1))
     expect(store.registerCompletion(target)).toEqual({ _tag: 'Unavailable' })
-    store.recordPollObservation({ observedAt: at(2), subject })
+    store.recordPollObservation({
+      observedAt: at(2),
+      subject,
+    })
     expect(store.registerCompletion(target)).toEqual({ _tag: 'Unavailable' })
     store.recordPollObservation({
       observedAt: at(3),
-      subject: { ...subject, baseRef: repository.defaultBranch, updatedAt: at(3) },
+      subject: {
+        ...subject,
+        baseRef: repository.defaultBranch,
+        updatedAt: at(3),
+      },
     })
     expect(store.registerCompletion(target)).toEqual({ _tag: 'Registered' })
   } finally {
@@ -332,7 +406,10 @@ it('fences old claims and respects repository pause and policy revocation', () =
     expect(
       store.settleCompletionTask(
         second,
-        { _tag: 'Completed', evidence: { mergeSha: first.target.mergeSha, workflows: [], smoke: [] } },
+        {
+          _tag: 'Completed',
+          evidence: { mergeSha: first.target.mergeSha, workflows: [], smoke: [] },
+        },
         at(106),
       ),
     ).toBe(false)
@@ -355,6 +432,7 @@ it('resumes Pending delivery, then stores workflow and smoke evidence', async ()
       workerId: 'completion',
       now: () => new Date(at(seconds)),
       source: {
+        isAncestor: async () => ok(false),
         workflows: async () =>
           ok(
             delivered
@@ -362,7 +440,11 @@ it('resumes Pending delivery, then stores workflow and smoke evidence', async ()
                   {
                     id: 1,
                     path: '.github/workflows/deploy.yml',
-                    source: { _tag: 'Push' as const, sha: 'm'.repeat(40), branch: 'main' },
+                    source: {
+                      _tag: 'Push' as const,
+                      sha: 'm'.repeat(40),
+                      branch: 'main',
+                    },
                     status: 'completed',
                     conclusion: 'success',
                     url: 'https://github.com/run/1',
@@ -377,12 +459,19 @@ it('resumes Pending delivery, then stores workflow and smoke evidence', async ()
       },
     }
     await runCompletionTask(options, new AbortController().signal)
-    expect(store.listCompletionTasks()[0]).toMatchObject({ state: { _tag: 'Queued' } })
+    expect(store.listCompletionTasks()[0]).toMatchObject({
+      state: { _tag: 'Queued' },
+    })
     seconds = 72
     delivered = true
     await runCompletionTask(options, new AbortController().signal)
     expect(store.listCompletionTasks()[0]).toMatchObject({
-      state: { _tag: 'Completed', evidence: { mergeSha: 'm'.repeat(40) } },
+      state: {
+        _tag: 'Completed',
+        evidence: {
+          mergeSha: 'm'.repeat(40),
+        },
+      },
     })
     expect(smokeRequests).toBe(1)
     seconds = 140
@@ -398,7 +487,10 @@ it('runs a verified Completion Task when a different final pull request read fai
   try {
     published(store)
     merged(store)()
-    store.recordPollObservation({ observedAt: at(11), subject: pullRequestItem({ number: 25 }) })
+    store.recordPollObservation({
+      observedAt: at(11),
+      subject: pullRequestItem({ number: 25 }),
+    })
     const now = () => new Date(at(12))
     const signal = new AbortController().signal
     const results = await reconcileAllRepositories([repository], {
@@ -418,12 +510,17 @@ it('runs a verified Completion Task when a different final pull request read fai
             workerId: 'completion',
             now,
             source: {
+              isAncestor: async () => ok(false),
               workflows: async () =>
                 ok([
                   {
                     id: 1,
                     path: '.github/workflows/deploy.yml',
-                    source: { _tag: 'Push', sha: 'm'.repeat(40), branch: 'main' },
+                    source: {
+                      _tag: 'Push',
+                      sha: 'm'.repeat(40),
+                      branch: 'main',
+                    },
                     status: 'completed',
                     conclusion: 'success',
                     url: 'https://github.com/run/1',
@@ -435,9 +532,17 @@ it('runs a verified Completion Task when a different final pull request read fai
           signal,
         ),
     })
-    expect(results).toMatchObject([{ _tag: 'Err', error: { message: 'Lookup failed for #25.' } }])
+    expect(results).toMatchObject([
+      {
+        _tag: 'Err',
+        error: { message: 'Lookup failed for #25.' },
+      },
+    ])
     expect(store.listCompletionTasks()).toMatchObject([
-      { target: { pullRequestNumber: 24 }, state: { _tag: 'Completed' } },
+      {
+        target: { pullRequestNumber: 24 },
+        state: { _tag: 'Completed' },
+      },
     ])
   } finally {
     store.close()
@@ -486,7 +591,10 @@ it('settles verified Completion work despite repeated repository lookup deadline
   published(store)
   merged(store)()
   store.queueCompletionTasks(repository, at(11))
-  store.recordPollObservation({ observedAt: at(11), subject: pullRequestItem({ number: 25 }) })
+  store.recordPollObservation({
+    observedAt: at(11),
+    subject: pullRequestItem({ number: 25 }),
+  })
   const now = () => new Date(at(12 + Date.now() / 1000))
   vi.setSystemTime(0)
   const poller = createRepositoryPoller(
@@ -522,6 +630,7 @@ it('settles verified Completion work despite repeated repository lookup deadline
           workerId: 'completion',
           now,
           source: {
+            isAncestor: async () => ok(false),
             workflows: async () => {
               deliveries++
               return ok(
@@ -531,7 +640,11 @@ it('settles verified Completion work despite repeated repository lookup deadline
                       {
                         id: 1,
                         path: '.github/workflows/deploy.yml',
-                        source: { _tag: 'Push', sha: 'm'.repeat(40), branch: 'main' },
+                        source: {
+                          _tag: 'Push',
+                          sha: 'm'.repeat(40),
+                          branch: 'main',
+                        },
                         status: 'completed',
                         conclusion: 'success',
                         url: 'https://github.com/run/1',
@@ -551,7 +664,10 @@ it('settles verified Completion work despite repeated repository lookup deadline
     expect(lookups).toBeGreaterThan(1)
     expect(errors).not.toEqual([])
     expect(store.listCompletionTasks()).toMatchObject([
-      { target: { pullRequestNumber: 24 }, state: { _tag: 'Completed' } },
+      {
+        target: { pullRequestNumber: 24 },
+        state: { _tag: 'Completed' },
+      },
     ])
     expect(deliveries).toBe(2)
   } finally {
@@ -572,13 +688,30 @@ it('recovers a published pull request that merged before the first observation',
       getPullRequest: async () => {
         reads++
         return ok(
-          pullRequestItem({ state: 'closed', mergedAt: at(8), updatedAt: at(8), mergeCommitSha: 'm'.repeat(40) }),
+          pullRequestItem({
+            state: 'closed',
+            mergedAt: at(8),
+            updatedAt: at(8),
+            mergeCommitSha: 'm'.repeat(40),
+          }),
         )
       },
     }
-    expect((await reconcileRepository(repository, { github, store, now: () => new Date(at(11)) }))._tag).toBe('Ok')
+    expect(
+      (
+        await reconcileRepository(repository, {
+          github,
+          store,
+          now: () => new Date(at(11)),
+        })
+      )._tag,
+    ).toBe('Ok')
     expect(store.queueCompletionTasks(repository, at(12))).toBe(1)
-    await reconcileRepository(repository, { github, store, now: () => new Date(at(13)) })
+    await reconcileRepository(repository, {
+      github,
+      store,
+      now: () => new Date(at(13)),
+    })
     expect(reads).toBe(1)
   } finally {
     store.close()
@@ -609,7 +742,10 @@ it('retires queued work when Take Ownership is disabled', () => {
     published(store)
     merged(store)()
     store.queueCompletionTasks(repository, at(11))
-    const disabled = { ...repository, takeOwnership: { _tag: 'Disabled' as const } }
+    const disabled = {
+      ...repository,
+      takeOwnership: { _tag: 'Disabled' as const },
+    }
     store.syncRepositories([disabled], at(12))
     expect(store.queueCompletionTasks(disabled, at(13))).toBe(0)
     expect(store.listCompletionTasks()[0]?.state).toEqual({
@@ -621,3 +757,83 @@ it('retires queued work when Take Ownership is disabled', () => {
     store.close()
   }
 })
+
+it('queues a pull request merged 2 hours before now and preserves existing tasks past the cutoff', () => {
+  const store = openJournalStore(':memory:')
+  try {
+    const nowMs = Date.parse('2026-10-05T12:00:00.000Z')
+    const mergedAt = new Date(nowMs - 2 * 60 * 60 * 1000).toISOString()
+    published(store)
+    expect(merged(store, 24, mergedAt)()).toBe(true)
+
+    expect(store.queueCompletionTasks(repository, new Date(nowMs).toISOString())).toBe(1)
+    expect(store.listCompletionTasks(repository.github)).toMatchObject([
+      {
+        target: { pullRequestNumber: 24, mergedAt },
+        state: { _tag: 'Queued' },
+      },
+    ])
+
+    const later = new Date(nowMs + COMPLETION_QUEUE_RECENCY_MS + 24 * 60 * 60 * 1000).toISOString()
+    expect(store.queueCompletionTasks(repository, later)).toBe(0)
+    expect(store.listCompletionTasks(repository.github)).toMatchObject([
+      {
+        target: { pullRequestNumber: 24, mergedAt },
+        state: { _tag: 'Queued' },
+      },
+    ])
+  } finally {
+    store.close()
+  }
+})
+
+it('skips stale merged pull requests when Take Ownership is enabled on a repository', () => {
+  const store = openJournalStore(':memory:')
+  const disabled = {
+    ...repository,
+    takeOwnership: { _tag: 'Disabled' as const },
+  }
+  try {
+    const nowMs = Date.parse('2026-10-05T12:00:00.000Z')
+    const seventyTwoHoursAgo = new Date(nowMs - 72 * 60 * 60 * 1000).toISOString()
+    const twoMonthsAgo = new Date(nowMs - 60 * 24 * 60 * 60 * 1000).toISOString()
+    const exactCutoff = new Date(nowMs - COMPLETION_QUEUE_RECENCY_MS).toISOString()
+    const justPastCutoff = new Date(nowMs - COMPLETION_QUEUE_RECENCY_MS - 1000).toISOString()
+
+    published(store, { repository: disabled, issueNumber: 12, pullRequestNumber: 24 })
+    expect(merged(store, 24, seventyTwoHoursAgo)()).toBe(true)
+    published(store, { repository: disabled, issueNumber: 13, pullRequestNumber: 25 })
+    expect(merged(store, 25, twoMonthsAgo)()).toBe(true)
+    published(store, { repository: disabled, issueNumber: 14, pullRequestNumber: 26 })
+    expect(merged(store, 26, justPastCutoff)()).toBe(true)
+    published(store, { repository: disabled, issueNumber: 15, pullRequestNumber: 27 })
+    expect(merged(store, 27, exactCutoff)()).toBe(true)
+
+    store.syncRepositories([repository], new Date(nowMs).toISOString())
+    expect(store.queueCompletionTasks(repository, new Date(nowMs).toISOString())).toBe(1)
+    expect(store.listCompletionTasks(repository.github)).toMatchObject([
+      {
+        target: { pullRequestNumber: 27, mergedAt: exactCutoff },
+        state: { _tag: 'Queued' },
+      },
+    ])
+  } finally {
+    store.close()
+  }
+})
+
+it.each(['not-a-date', '', '2026-99-99T00:00:00Z', 'hello 2099'])(
+  'skips malformed mergedAt (%s) safely without queuing or throwing',
+  (badMergedAt) => {
+    const store = openJournalStore(':memory:')
+    try {
+      published(store)
+      expect(merged(store, 24, badMergedAt)()).toBe(true)
+
+      expect(store.queueCompletionTasks(repository, at(11))).toBe(0)
+      expect(store.listCompletionTasks(repository.github)).toEqual([])
+    } finally {
+      store.close()
+    }
+  },
+)

@@ -87,11 +87,26 @@ describe('repositoryActions', () => {
 })
 
 describe('openItemsFilter', () => {
-  const open = { revisionId: 'a'.repeat(64), observedAt: '2026-08-13T00:00:00.000Z', dismissed: false }
+  const open = {
+    revisionId: 'a'.repeat(64),
+    observedAt: '2026-08-13T00:00:00.000Z',
+    dismissed: false,
+  }
   const items = [
-    { ...pullRequestItem({ number: 1 }), ...open, approval: { _tag: 'NotRequired' as const } },
-    { ...issueItem({ number: 2 }), ...open },
-    { ...issueItem({ number: 3 }), ...open, dismissed: true },
+    {
+      ...pullRequestItem({ number: 1 }),
+      ...open,
+      approval: { _tag: 'NotRequired' as const },
+    },
+    {
+      ...issueItem({ number: 2 }),
+      ...open,
+    },
+    {
+      ...issueItem({ number: 3 }),
+      ...open,
+      dismissed: true,
+    },
   ]
 
   it('keeps only issues under the Issues filter and never a dismissed one', () => {

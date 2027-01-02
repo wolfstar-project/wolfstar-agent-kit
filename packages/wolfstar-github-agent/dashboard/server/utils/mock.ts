@@ -15,7 +15,11 @@ import { dashboardSnapshot, pullRequestItem } from '../../../test/fixtures.ts'
  */
 export function assertDevMock(event: H3Event): void {
   if (!import.meta.dev) {
-    throw createError({ statusCode: 404, statusMessage: 'Not Found', data: { path: event.path } })
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'Not Found',
+      data: { path: event.path },
+    })
   }
 }
 
@@ -67,9 +71,17 @@ function fixture(): DashboardSnapshot {
         agents: 1,
       },
     },
-    agentSlots: { hogwildCeiling: 4, hogwildMemoryMaximum: 4, desktopCeiling: 2, memoryPerAgentGiB: 8 },
+    agentSlots: {
+      hogwildCeiling: 4,
+      hogwildMemoryMaximum: 4,
+      desktopCeiling: 2,
+      memoryPerAgentGiB: 8,
+    },
     hostTasks: [
-      { taskId: hex('1'), host: 'desktop' },
+      {
+        taskId: hex('1'),
+        host: 'desktop',
+      },
       { taskId: 'run-1', host: 'hogwild' },
     ],
     desktop: {
@@ -110,10 +122,22 @@ function fixture(): DashboardSnapshot {
       {
         provider: 'codex',
         reservePercent: 20,
-        capacity: { _tag: 'Available', usedPercent: 63.4, resetsAt: daysAhead(3) },
+        capacity: {
+          _tag: 'Available',
+          usedPercent: 63.4,
+          resetsAt: daysAhead(3),
+        },
       },
-      { provider: 'opencode', reservePercent: 0, capacity: { _tag: 'Unpublished' } },
-      { provider: 'agy', reservePercent: 0, capacity: { _tag: 'Unpublished' } },
+      {
+        provider: 'opencode',
+        reservePercent: 0,
+        capacity: { _tag: 'Unpublished' },
+      },
+      {
+        provider: 'agy',
+        reservePercent: 0,
+        capacity: { _tag: 'Unpublished' },
+      },
     ],
     repositories: [
       {
@@ -199,22 +223,15 @@ function fixture(): DashboardSnapshot {
             changes: [{ path: 'src/runtime/sitemap/urlset.ts', kind: 'update' }],
           },
         ],
-        state: { _tag: 'Working', workerId: 'lease-1', fence: 3, leaseExpiresAt: daysAhead(0.01) },
+        state: {
+          _tag: 'Working',
+          workerId: 'lease-1',
+          fence: 3,
+          leaseExpiresAt: daysAhead(0.01),
+        },
       },
     ],
     incidents: [
-      {
-        id: 'retained-repair',
-        scope: { _tag: 'Task', taskId: `logged-finding:${hex('d')}`, repository: nuxtSeo, itemNumber: 412 },
-        kind: 'unknown',
-        severity: 'error',
-        message: 'Repair recovery was interrupted. Apply the retained commit again.',
-        operation: 'publication',
-        recovery: { _tag: 'ActionRequired' },
-        occurrences: 1,
-        firstSeenAt: minutesAgo(35),
-        lastSeenAt: minutesAgo(2),
-      },
       {
         id: 'incident-1',
         scope: { _tag: 'Repository', repository: unhead },
@@ -222,20 +239,14 @@ function fixture(): DashboardSnapshot {
         severity: 'error',
         message: 'GitHub answered 403 for unjs/unhead. The installation may have lost access.',
         operation: 'poll',
-        recovery: { _tag: 'Retrying', attempt: 2, nextAttemptAt: daysAhead(0.002) },
+        recovery: {
+          _tag: 'Retrying',
+          attempt: 2,
+          nextAttemptAt: daysAhead(0.002),
+        },
         occurrences: 3,
         firstSeenAt: minutesAgo(35),
         lastSeenAt: minutesAgo(2),
-      },
-    ],
-    repairRecoveryCandidates: [
-      {
-        _tag: 'Plan',
-        taskId: `logged-finding:${hex('d')}`,
-        commitSha: 'e'.repeat(40),
-        repository: nuxtSeo,
-        pullRequestNumber: 412,
-        reason: 'Repair recovery was interrupted. Apply the retained commit again.',
       },
     ],
     queue: [
@@ -339,7 +350,12 @@ function fixture(): DashboardSnapshot {
         repository: nuxtSeo,
         pullRequestNumber: 412,
         revisionId: hex('a'),
-        state: { _tag: 'Running', workerId: 'lease-1', fence: 3, leaseExpiresAt: daysAhead(0.01) },
+        state: {
+          _tag: 'Running',
+          workerId: 'lease-1',
+          fence: 3,
+          leaseExpiresAt: daysAhead(0.01),
+        },
         updatedAt: minutesAgo(0),
         progress: { percent: 40, label: 'Repair' },
       },
@@ -388,7 +404,11 @@ function fixture(): DashboardSnapshot {
         scheduledFor: minutesAgo(600),
         specSha: hex('7'),
         mode: 'report',
-        state: { _tag: 'Running', workerId: 'routine-agent', leaseExpiresAt: daysAhead(0.01) },
+        state: {
+          _tag: 'Running',
+          workerId: 'routine-agent',
+          leaseExpiresAt: daysAhead(0.01),
+        },
         fence: 1,
         attempts: 1,
         progress: { percent: 55, label: 'Reviewing pull requests' },
@@ -406,13 +426,19 @@ function fixture(): DashboardSnapshot {
           },
         ],
         reportState: 'Published',
+        report: null,
       },
     ],
     batches: [
       {
         id: hex('b1'),
         repository: nuxtSeo,
-        state: { _tag: 'Running', workerId: 'lease-2', fence: 1, leaseExpiresAt: daysAhead(0.1) },
+        state: {
+          _tag: 'Running',
+          workerId: 'lease-2',
+          fence: 1,
+          leaseExpiresAt: daysAhead(0.1),
+        },
         issues: [
           {
             taskId: hex('c1'),
@@ -450,7 +476,12 @@ function fixture(): DashboardSnapshot {
             issueNumbers: [795, 796],
             dependsOnUnitId: null,
             rationale: 'Both change the DataForSEO pipeline and its runbook.',
-            state: { _tag: 'Published', pullRequestNumber: 801, headRef: 'fix/issue-795', headSha: hex('5') },
+            state: {
+              _tag: 'Published',
+              pullRequestNumber: 801,
+              headRef: 'fix/issue-795',
+              headSha: hex('5'),
+            },
           },
           {
             id: 'unit-1',
@@ -468,7 +499,12 @@ function fixture(): DashboardSnapshot {
       {
         id: hex('b2'),
         repository: unhead,
-        state: { _tag: 'Running', workerId: 'lease-3', fence: 1, leaseExpiresAt: daysAhead(0.1) },
+        state: {
+          _tag: 'Running',
+          workerId: 'lease-3',
+          fence: 1,
+          leaseExpiresAt: daysAhead(0.1),
+        },
         issues: [
           {
             taskId: hex('c4'),
@@ -503,7 +539,6 @@ function scenario(base: DashboardSnapshot): DashboardSnapshot {
       return {
         ...base,
         incidents: [],
-        repairRecoveryCandidates: [],
         desktop:
           base.desktop === undefined
             ? undefined
@@ -535,7 +570,11 @@ function scenario(base: DashboardSnapshot): DashboardSnapshot {
             message: `Network request ${index + 1} could not complete.`,
             recovery:
               index === 0
-                ? { _tag: 'Retrying' as const, attempt: 1, nextAttemptAt: minutesAgo(5) }
+                ? {
+                    _tag: 'Retrying' as const,
+                    attempt: 1,
+                    nextAttemptAt: minutesAgo(5),
+                  }
                 : { _tag: 'OnNextOperation' as const },
             firstSeenAt: minutesAgo(6),
             lastSeenAt: minutesAgo(5),
@@ -572,17 +611,29 @@ function scenario(base: DashboardSnapshot): DashboardSnapshot {
           {
             provider: 'codex',
             reservePercent: 20,
-            capacity: { _tag: 'Available', usedPercent: 5, resetsAt: daysAhead(6) },
+            capacity: {
+              _tag: 'Available',
+              usedPercent: 5,
+              resetsAt: daysAhead(6),
+            },
           },
           {
             provider: 'opencode',
             reservePercent: 0,
-            capacity: { _tag: 'Available', usedPercent: 100, resetsAt: daysAhead(2) },
+            capacity: {
+              _tag: 'Available',
+              usedPercent: 100,
+              resetsAt: daysAhead(2),
+            },
           },
         ],
         agentModelCapacities: {
           opencodeGo: { _tag: 'Unpublished' },
-          zaiCodingPlan: { _tag: 'Available', usedPercent: 100, resetsAt: daysAhead(2) },
+          zaiCodingPlan: {
+            _tag: 'Available',
+            usedPercent: 100,
+            resetsAt: daysAhead(2),
+          },
         },
       }
     case 'routine-ux': {
@@ -633,26 +684,47 @@ Weekly/Monthly Limit Exhausted
           {
             provider: 'codex',
             reservePercent: 20,
-            capacity: { _tag: 'Available', usedPercent: 8, resetsAt: daysAhead(6) },
+            capacity: {
+              _tag: 'Available',
+              usedPercent: 8,
+              resetsAt: daysAhead(6),
+            },
           },
           {
             provider: 'opencode',
             reservePercent: 0,
-            capacity: { _tag: 'Available', usedPercent: 100, resetsAt: daysAhead(2) },
+            capacity: {
+              _tag: 'Available',
+              usedPercent: 100,
+              resetsAt: daysAhead(2),
+            },
           },
         ],
         agentModelCapacities: {
           opencodeGo: { _tag: 'Unpublished' },
-          zaiCodingPlan: { _tag: 'Available', usedPercent: 100, resetsAt: daysAhead(2) },
+          zaiCodingPlan: {
+            _tag: 'Available',
+            usedPercent: 100,
+            resetsAt: daysAhead(2),
+          },
         },
         routines: [routine, other],
         routineRuns: [
-          { ...template, id: 'latest-queued', state: { _tag: 'Queued' }, report: null, scheduledFor: minutesAgo(5) },
+          {
+            ...template,
+            id: 'latest-queued',
+            state: { _tag: 'Queued' },
+            report: null,
+            scheduledFor: minutesAgo(5),
+          },
           {
             ...template,
             id: 'last-blocked',
             state: { _tag: 'Completed', evidence: 'Coverage incomplete.' },
-            report: { body: report, verdict: { severity: 'AMBER', coverage: 'incomplete' } },
+            report: {
+              body: report,
+              verdict: { severity: 'AMBER', coverage: 'incomplete' },
+            },
             scheduledFor: minutesAgo(60),
           },
           {
@@ -693,7 +765,11 @@ Weekly/Monthly Limit Exhausted
     case 'paused':
       return {
         ...base,
-        agentControl: { _tag: 'Paused', pausedAt: minutesAgo(5), safeToRestart: true },
+        agentControl: {
+          _tag: 'Paused',
+          pausedAt: minutesAgo(5),
+          safeToRestart: true,
+        },
         agentStart: { _tag: 'Paused' },
         hostCapacity: {
           localActive: 0,
@@ -717,7 +793,6 @@ Weekly/Monthly Limit Exhausted
         ...base,
         status: 'ready',
         incidents: [],
-        repairRecoveryCandidates: [],
         queue: base.queue.filter((entry) => entry.state._tag !== 'AwaitingApproval'),
         repositories: base.repositories.map((repository) => ({ ...repository, lastError: null })),
       }
@@ -755,6 +830,8 @@ function historyReviewAgents(): MockReviewAgent[] {
   return [
     {
       _tag: 'ReviewAgent',
+      baseRef: 'main',
+      gatePublication: { _tag: 'Unpublished' },
       role: 'adversarial_review',
       id: 'review-1',
       repository: nuxtSeo,
@@ -808,6 +885,8 @@ function historyReviewAgents(): MockReviewAgent[] {
     },
     {
       _tag: 'ReviewAgent',
+      baseRef: 'main',
+      gatePublication: { _tag: 'Unpublished' },
       role: 'adversarial_review',
       id: 'review-2',
       repository: nuxtSeo,
@@ -869,6 +948,8 @@ function historyReviewAgents(): MockReviewAgent[] {
     },
     {
       _tag: 'ReviewAgent',
+      baseRef: 'main',
+      gatePublication: { _tag: 'Unpublished' },
       role: 'adversarial_review',
       id: 'review-3',
       repository: kit,
@@ -888,7 +969,10 @@ function historyReviewAgents(): MockReviewAgent[] {
       author: 'wolfstar-project',
       subjectUrl: `https://github.com/${kit}/pull/122`,
       commitUrl: `https://github.com/${kit}/commit/${kitHead}`,
-      pullRequestStatus: { _tag: 'Merged', mergedAt: minutesAgo(380) },
+      pullRequestStatus: {
+        _tag: 'Merged',
+        mergedAt: minutesAgo(380),
+      },
       usage: { _tag: 'Unavailable' },
       gates: {
         merge: { _tag: 'Passed', evidence: [] },
@@ -897,7 +981,11 @@ function historyReviewAgents(): MockReviewAgent[] {
       },
       outcome: { _tag: 'Pending' },
       findings: [],
-      feedback: { _tag: 'Useful', reason: 'Caught the missing null guard before merge.', updatedAt: minutesAgo(400) },
+      feedback: {
+        _tag: 'Useful',
+        reason: 'Caught the missing null guard before merge.',
+        updatedAt: minutesAgo(400),
+      },
       publications: [],
     },
   ]
@@ -934,4 +1022,8 @@ function historyTriageSkips(): DashboardSnapshot['triageSkips'] {
   ]
 }
 
-state = { ...state, agents: [...state.agents, ...historyReviewAgents()], triageSkips: historyTriageSkips() }
+state = {
+  ...state,
+  agents: [...state.agents, ...historyReviewAgents()],
+  triageSkips: historyTriageSkips(),
+}

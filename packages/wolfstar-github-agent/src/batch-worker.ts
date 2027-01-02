@@ -42,8 +42,15 @@ export const BATCH_PLAN_SCHEMA = {
         additionalProperties: false,
         required: ['issueNumbers', 'dependsOn', 'rationale'],
         properties: {
-          issueNumbers: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1 },
-          dependsOn: { type: ['integer', 'null'], minimum: 0 },
+          issueNumbers: {
+            type: 'array',
+            items: { type: 'integer', minimum: 1 },
+            minItems: 1,
+          },
+          dependsOn: {
+            type: ['integer', 'null'],
+            minimum: 0,
+          },
           rationale: { type: 'string' },
         },
       },
@@ -86,7 +93,10 @@ export function parseBatchPlan(text: string): Result<BatchPlan, string> {
       rationale: typeof unit.rationale === 'string' ? cleanLine(unit.rationale) : '',
     })
   }
-  return ok({ summary: cleanLine(record.summary), units })
+  return ok({
+    summary: cleanLine(record.summary),
+    units,
+  })
 }
 
 export interface BatchPlanPromptInput {
@@ -203,7 +213,11 @@ function sleep(milliseconds: number, signal: AbortSignal): Promise<void> {
 
 /** Every issue as one unit on the default branch. The answer when planning cannot be trusted. */
 function singleUnits(issues: readonly BatchIssue[], rationale: string): PlannedBatchUnit[] {
-  return issues.map((issue) => ({ issueNumbers: [issue.issueNumber], dependsOn: null, rationale }))
+  return issues.map((issue) => ({
+    issueNumbers: [issue.issueNumber],
+    dependsOn: null,
+    rationale,
+  }))
 }
 
 export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
@@ -258,7 +272,11 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
       },
       {
         freshSession: true,
-        ...(memory === null ? {} : { instructionPaths: [memory.indexPath] }),
+        ...(memory === null
+          ? {}
+          : {
+              instructionPaths: [memory.indexPath],
+            }),
         // A Batch belongs to several issues and to no single one, so no session is saved.
         number: 0,
         prompt: batchPlanPrompt({ repository: batch.repository, issues, memory }),
@@ -280,7 +298,11 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
         units: singleUnits(batch.issues, `The planning turn failed: ${turn.error}`),
       })
     }
-    const recorded = options.store.recordBatchPlan({ ...fenced, at: at(), units: turn.value.value.units })
+    const recorded = options.store.recordBatchPlan({
+      ...fenced,
+      at: at(),
+      units: turn.value.value.units,
+    })
     if (recorded._tag === 'Err') {
       options.logger.error(
         `${batch.repository}: the Batch plan was rejected, so every issue runs alone: ${recorded.error}`,
@@ -307,13 +329,14 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
     while (!signal.aborted) {
       if (!canWait()) return { _tag: 'Unavailable', reason: 'Issue work must wait before the next unit starts.' }
       const dependency = options.store.getBatchDependency(unitId)
-      if (dependency._tag === 'Published')
+      if (dependency._tag === 'Published') {
         return {
           _tag: 'Stacked',
           ref: dependency.headRef,
           pullRequestNumber: dependency.pullRequestNumber,
           headSha: dependency.headSha,
         }
+      }
       if (dependency._tag === 'Unavailable') return dependency
       if (options.now().getTime() >= deadline)
         return { _tag: 'Unavailable', reason: 'The base pull request did not open in time.' }
@@ -329,10 +352,18 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
         // settled once a dependant or the final pass reads it.
         return
       case 'ActionRequired':
-        options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'ActionRequired', reason: result.reason } })
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: { _tag: 'ActionRequired', reason: result.reason },
+        })
         return
       case 'Failed':
-        options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'Failed', reason: result.reason } })
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: { _tag: 'Failed', reason: result.reason },
+        })
         return
       case 'Completed':
         options.store.settleBatchUnit({
@@ -414,7 +445,9 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
       onError: options.logger.error,
       signal,
       store: options.store,
-      worker: { run: (claimed, taskSignal) => options.issueWork.run(claimed, taskSignal, work) },
+      worker: {
+        run: (claimed, taskSignal) => options.issueWork.run(claimed, taskSignal, work),
+      },
       workerId: options.workerId,
     })
     options.onTaskSettled?.(task.id, task)
@@ -428,7 +461,7 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
     for (const unit of units) {
       const dependency = await awaitDependency(unit.id, signal)
       const at = options.now().toISOString()
-      if (dependency._tag === 'Stacked')
+      if (dependency._tag === 'Stacked') {
         options.store.settleBatchUnit({
           unitId: unit.id,
           at,
@@ -439,7 +472,13 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
             headSha: dependency.headSha,
           },
         })
-      else options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'Failed', reason: dependency.reason } })
+      } else {
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: { _tag: 'Failed', reason: dependency.reason },
+        })
+      }
     }
   }
 

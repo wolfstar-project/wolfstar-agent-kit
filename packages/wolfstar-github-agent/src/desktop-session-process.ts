@@ -26,7 +26,12 @@ async function readProcess(pid: number): Promise<ProcessState | null> {
   })
   if (text === null) return null
   const fields = text.slice(text.lastIndexOf(')') + 2).split(' ')
-  return { pid, birth: fields[19]!, state: fields[0]!, group: Number(fields[2]) }
+  return {
+    pid,
+    birth: fields[19]!,
+    state: fields[0]!,
+    group: Number(fields[2]),
+  }
 }
 /** Zombies cannot write files. They may remain until an unrelated parent reaps them. */
 export async function readDesktopSessionGroup(pid: number, owner?: string): Promise<DesktopSessionProcess[]> {
@@ -107,7 +112,10 @@ async function stopProcesses(
   if (leader !== undefined && leader.birth !== group.birth && group.owner === undefined) return
   if (group.owner === undefined && !ownsGroup(group, members))
     throw new Error('The previous session process group cannot be verified.')
-  const known = { ...group, members: [...group.members, ...members] }
+  const known = {
+    ...group,
+    members: [...group.members, ...members],
+  }
   await signalMembers(members, 'SIGTERM')
   const graceEnd = Date.now() + (options.graceMs ?? 10_000)
   while (Date.now() < graceEnd) {

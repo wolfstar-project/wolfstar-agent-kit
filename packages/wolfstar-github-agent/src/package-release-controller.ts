@@ -8,6 +8,7 @@ import type {
 import type { PackageReleaseOffer, PackageReleasePlan } from './package-release.ts'
 import type { RepositoryMapping } from './types.ts'
 import { publicFailureCause } from './failure.ts'
+import { statusLine } from './github-comment-format.ts'
 import { parseRateLimit } from './github-rate-limit.ts'
 import {
   RELEASE_NOTE_APPLY_LABEL,
@@ -18,7 +19,6 @@ import {
 } from './package-release.ts'
 import { isPublishedForm } from './public-text.ts'
 import { canReleasePackages } from './repository-policy.ts'
-import { statusLine } from './review-comment.ts'
 import { cleanLine } from './text.ts'
 
 export interface PackageReleaseSource {
@@ -338,7 +338,9 @@ export async function reconcilePackageReleases(options: {
         await report(completed).catch((error: unknown) => {
           if (error === paused || signal.aborted) throw error
           options.logger.error(
-            `${repository.github}#${completed.pullRequestNumber}: the published release comment could not change: ${error instanceof Error ? error.message : String(error)}`,
+            `${repository.github}#${completed.pullRequestNumber}: the published release comment could not change: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
           )
         })
       } else {

@@ -48,7 +48,9 @@ it('rejects a command pointing to a different package', async () => {
 })
 
 it('rejects an incomplete package dependency closure before starting a Routine', async () => {
-  const input = await fixture({ dependencies: { missing: '1' } })
+  const input = await fixture({
+    dependencies: { missing: '1' },
+  })
   await expect(resolveWorkerNuxtseo(input.home)).rejects.toThrow('dependency is missing: missing')
 })
 
@@ -60,7 +62,14 @@ async function credentials() {
   await writeFile(environmentFile, 'NUXTSEO_TOKEN=fixture-viewer\nCLOUDFLARE_API_TOKEN=unrelated\nHOME=/other\n', {
     mode: 0o600,
   })
-  await writeFile(configurationPath, JSON.stringify({ environmentFile, repositories: ['owner/site'] }), { mode: 0o600 })
+  await writeFile(
+    configurationPath,
+    JSON.stringify({
+      environmentFile,
+      repositories: ['owner/site'],
+    }),
+    { mode: 0o600 },
+  )
   return {
     root,
     environmentFile,
@@ -128,11 +137,18 @@ it('leaves an unselected repository without the shared token', async () => {
 
 it.each([true, false])('matches GitHub repository casing with shared configuration %s', async (configured) => {
   const { input, environmentFile } = await credentials()
-  if (configured)
-    await writeFile(input.configurationPath, JSON.stringify({ environmentFile, repositories: ['OWNER/SITE'] }), {
-      mode: 0o600,
-    })
-  else await rm(input.configurationPath)
+  if (configured) {
+    await writeFile(
+      input.configurationPath,
+      JSON.stringify({
+        environmentFile,
+        repositories: ['OWNER/SITE'],
+      }),
+      { mode: 0o600 },
+    )
+  } else {
+    await rm(input.configurationPath)
+  }
   expect(await workerNuxtseoEnvironment({ ...input, repository: 'Owner/Site' })).toEqual(
     configured ? { NUXTSEO_TOKEN: 'fixture-viewer' } : {},
   )
@@ -173,9 +189,15 @@ it('refuses an aliased credential source', async () => {
 })
 
 it.each([
-  { environmentFile: 'relative.env', repositories: ['owner/site'] },
+  {
+    environmentFile: 'relative.env',
+    repositories: ['owner/site'],
+  },
   { environmentFile: '/unused', repositories: [] },
-  { environmentFile: '/unused', repositories: ['owner/site:seo-review'] },
+  {
+    environmentFile: '/unused',
+    repositories: ['owner/site:seo-review'],
+  },
 ])('refuses invalid shared credential configuration %#', async (value) => {
   const { input } = await credentials()
   await writeFile(input.configurationPath, JSON.stringify(value), { mode: 0o600 })

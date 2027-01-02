@@ -27,7 +27,13 @@ async function fixture() {
   await file(join(sourceRoot, 'writing/references/clarity.md'), 'Current reference.')
   await file(join(destination, 'writing/SKILL.md'), 'Old writing rules.')
   await file(join(destination, 'writing/obsolete.md'), 'Old extra file.')
-  return { root, sourceRoot, workerHome, destination, file }
+  return {
+    root,
+    sourceRoot,
+    workerHome,
+    destination,
+    file,
+  }
 }
 
 it('refreshes a complete Skill and References while preserving unrelated worker files', async () => {
@@ -40,7 +46,13 @@ it('refreshes a complete Skill and References while preserving unrelated worker 
     '.local/share/wolfstar-agent-kit/skilld/skills/custom/SKILL.md',
   ]
   for (const path of untouched) await file(join(workerHome, path), `Preserve ${path}`)
-  expect(await refreshWorkerSkills({ sourceRoot, workerHome, skills: ['writing'] })).toEqual({
+  expect(
+    await refreshWorkerSkills({
+      sourceRoot,
+      workerHome,
+      skills: ['writing'],
+    }),
+  ).toEqual({
     _tag: 'Ok',
     value: ['writing'],
   })
@@ -59,7 +71,13 @@ it('replaces a stale pull request summary and keeps the direct path current on l
   await file(join(workerHome, '.agents/skills/custom/SKILL.md'), 'Custom Skill.')
   for (const version of ['Current Skill.', 'Next Skill.']) {
     await file(join(sourceRoot, skill, 'SKILL.md'), version)
-    expect(await refreshWorkerSkills({ sourceRoot, workerHome, skills: [skill] })).toMatchObject({ _tag: 'Ok' })
+    expect(
+      await refreshWorkerSkills({
+        sourceRoot,
+        workerHome,
+        skills: [skill],
+      }),
+    ).toMatchObject({ _tag: 'Ok' })
     expect(await realpath(direct)).toBe(managed)
     expect(await readFile(join(direct, 'SKILL.md'), 'utf8')).toBe(version)
   }
@@ -110,23 +128,45 @@ it('restores the managed and direct copies if publishing the direct link fails',
     if (to === direct && (await lstat(from)).isSymbolicLink()) throw failure
     await rename(from, to)
   }
-  await expect(refreshWorkerSkills({ sourceRoot, workerHome, skills: [skill] }, move)).rejects.toBe(failure)
+  await expect(
+    refreshWorkerSkills(
+      {
+        sourceRoot,
+        workerHome,
+        skills: [skill],
+      },
+      move,
+    ),
+  ).rejects.toBe(failure)
   expect(await readFile(join(managed, 'SKILL.md'), 'utf8')).toBe('Previous managed Skill.')
   expect(await readFile(join(direct, 'SKILL.md'), 'utf8')).toBe('Previous direct Skill.')
 })
 
 it('prepares every declared Skill before changing any current copy', async () => {
   const { sourceRoot, workerHome, destination } = await fixture()
-  expect(await refreshWorkerSkills({ sourceRoot, workerHome, skills: ['writing', 'missing'] })).toMatchObject({
-    _tag: 'Err',
-  })
+  expect(
+    await refreshWorkerSkills({
+      sourceRoot,
+      workerHome,
+      skills: ['writing', 'missing'],
+    }),
+  ).toMatchObject({ _tag: 'Err' })
   expect(await readFile(join(destination, 'writing/SKILL.md'), 'utf8')).toBe('Old writing rules.')
 })
 
 it.each(['previous', 'prepared'])('refreshes the valid Skill name %s', async (name) => {
   const { sourceRoot, workerHome, destination, file } = await fixture()
   await file(join(sourceRoot, name, 'SKILL.md'), 'Valid named Skill.')
-  expect(await refreshWorkerSkills({ sourceRoot, workerHome, skills: [name] })).toEqual({ _tag: 'Ok', value: [name] })
+  expect(
+    await refreshWorkerSkills({
+      sourceRoot,
+      workerHome,
+      skills: [name],
+    }),
+  ).toEqual({
+    _tag: 'Ok',
+    value: [name],
+  })
   expect(await readFile(join(destination, name, 'SKILL.md'), 'utf8')).toBe('Valid named Skill.')
 })
 
@@ -134,7 +174,13 @@ it('rejects a Skill whose required entry is a directory', async () => {
   const { sourceRoot, workerHome, destination } = await fixture()
   await rm(join(sourceRoot, 'writing/SKILL.md'))
   await mkdir(join(sourceRoot, 'writing/SKILL.md'))
-  expect(await refreshWorkerSkills({ sourceRoot, workerHome, skills: ['writing'] })).toMatchObject({ _tag: 'Err' })
+  expect(
+    await refreshWorkerSkills({
+      sourceRoot,
+      workerHome,
+      skills: ['writing'],
+    }),
+  ).toMatchObject({ _tag: 'Err' })
   expect(await readFile(join(destination, 'writing/SKILL.md'), 'utf8')).toBe('Old writing rules.')
 })
 
@@ -153,9 +199,16 @@ it('restores every previous complete copy if publication fails', async () => {
       throw failure
     await rename(source, target)
   }
-  await expect(refreshWorkerSkills({ sourceRoot, workerHome, skills: ['writing', 'review'] }, move)).rejects.toBe(
-    failure,
-  )
+  await expect(
+    refreshWorkerSkills(
+      {
+        sourceRoot,
+        workerHome,
+        skills: ['writing', 'review'],
+      },
+      move,
+    ),
+  ).rejects.toBe(failure)
   expect(await readFile(join(destination, 'writing/SKILL.md'), 'utf8')).toBe('Old writing rules.')
   expect(await readFile(join(destination, 'review/SKILL.md'), 'utf8')).toBe('Old review rules.')
 })
@@ -163,7 +216,13 @@ it('restores every previous complete copy if publication fails', async () => {
 it('copies contained Reference aliases as ordinary readable files', async () => {
   const { sourceRoot, workerHome, destination } = await fixture()
   await symlink('references/clarity.md', join(sourceRoot, 'writing/linked.md'))
-  expect(await refreshWorkerSkills({ sourceRoot, workerHome, skills: ['writing'] })).toMatchObject({ _tag: 'Ok' })
+  expect(
+    await refreshWorkerSkills({
+      sourceRoot,
+      workerHome,
+      skills: ['writing'],
+    }),
+  ).toMatchObject({ _tag: 'Ok' })
   expect(await readFile(join(destination, 'writing/linked.md'), 'utf8')).toBe('Current reference.')
 })
 
@@ -171,7 +230,13 @@ it('rejects an escaping source alias before changing the worker', async () => {
   const { root, sourceRoot, workerHome, destination, file } = await fixture()
   await file(join(root, 'private-token'), 'Private token fixture.')
   await symlink(join(root, 'private-token'), join(sourceRoot, 'writing/leak.md'))
-  expect(await refreshWorkerSkills({ sourceRoot, workerHome, skills: ['writing'] })).toMatchObject({ _tag: 'Err' })
+  expect(
+    await refreshWorkerSkills({
+      sourceRoot,
+      workerHome,
+      skills: ['writing'],
+    }),
+  ).toMatchObject({ _tag: 'Err' })
   expect(await readFile(join(destination, 'writing/SKILL.md'), 'utf8')).toBe('Old writing rules.')
 })
 
@@ -182,13 +247,25 @@ it.each(['skill', 'ancestor'])('rejects an escaping destination %s alias', async
   const target = alias === 'skill' ? join(destination, 'writing') : join(workerHome, '.local')
   await rm(target, { recursive: true })
   await symlink(external, target)
-  expect(await refreshWorkerSkills({ sourceRoot, workerHome, skills: ['writing'] })).toMatchObject({ _tag: 'Err' })
+  expect(
+    await refreshWorkerSkills({
+      sourceRoot,
+      workerHome,
+      skills: ['writing'],
+    }),
+  ).toMatchObject({ _tag: 'Err' })
   expect(await readFile(join(external, 'SKILL.md'), 'utf8')).toBe('Leave external files unchanged.')
 })
 
 it.each(['../escape', '', 'writing/child'])('rejects unsafe declared Skill name %j', async (name) => {
   const { sourceRoot, workerHome, destination } = await fixture()
-  expect(await refreshWorkerSkills({ sourceRoot, workerHome, skills: [name] })).toMatchObject({ _tag: 'Err' })
+  expect(
+    await refreshWorkerSkills({
+      sourceRoot,
+      workerHome,
+      skills: [name],
+    }),
+  ).toMatchObject({ _tag: 'Err' })
   expect(await readFile(join(destination, 'writing/SKILL.md'), 'utf8')).toBe('Old writing rules.')
 })
 
@@ -200,7 +277,10 @@ it('leaves a host without an isolated worker unchanged', async () => {
       sourceRoot,
       skills: ['writing'],
     }),
-  ).toEqual({ _tag: 'Ok', value: { _tag: 'NotConfigured' } })
+  ).toEqual({
+    _tag: 'Ok',
+    value: { _tag: 'NotConfigured' },
+  })
 })
 
 it('uses only the configured worker home and preserves its full profile', async () => {
@@ -214,9 +294,18 @@ it('uses only the configured worker home and preserves its full profile', async 
     readOnlyPaths: ['/plugin'],
   })
   await file(profilePath, profile)
-  expect(await refreshConfiguredWorkerSkills({ profilePath, sourceRoot, skills: ['writing'] })).toEqual({
+  expect(
+    await refreshConfiguredWorkerSkills({
+      profilePath,
+      sourceRoot,
+      skills: ['writing'],
+    }),
+  ).toEqual({
     _tag: 'Ok',
-    value: { _tag: 'Refreshed', skills: ['writing'] },
+    value: {
+      _tag: 'Refreshed',
+      skills: ['writing'],
+    },
   })
   expect(await readFile(profilePath, 'utf8')).toBe(profile)
   expect(await readFile(join(destination, 'writing/SKILL.md'), 'utf8')).toBe('Current writing rules.')

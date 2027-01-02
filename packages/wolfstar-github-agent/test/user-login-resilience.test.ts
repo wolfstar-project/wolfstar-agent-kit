@@ -3,7 +3,9 @@ import type { GitHubUserAccess } from '../src/github-user-access.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { resolveUserLogin, serviceNeedsUserLogin } from '../src/service.ts'
 
-const silentLogger = { info: (() => undefined) as unknown as ConsolaInstance['info'] }
+const silentLogger = {
+  info: (() => undefined) as unknown as ConsolaInstance['info'],
+}
 
 function userAccess(login: () => Promise<string>): Pick<GitHubUserAccess, 'login'> {
   return { login }
@@ -99,7 +101,12 @@ it('resolves the human account for signed checkbox controls with only App reposi
   expect(
     serviceNeedsUserLogin(
       {
-        webhook: { _tag: 'Enabled', host: '127.0.0.1', port: 3211, secretPath: '/secret' },
+        webhook: {
+          _tag: 'Enabled',
+          host: '127.0.0.1',
+          port: 3211,
+          secretPath: '/secret',
+        },
         mutationsEnabled: true,
         repositories: [],
       },
@@ -107,13 +114,25 @@ it('resolves the human account for signed checkbox controls with only App reposi
       'secret',
     ),
   ).toBe(true)
-  expect(serviceNeedsUserLogin({ webhook: { _tag: 'Disabled' }, mutationsEnabled: true, repositories: [] }, 0)).toBe(
-    false,
-  )
   expect(
     serviceNeedsUserLogin(
       {
-        webhook: { _tag: 'Enabled', host: '127.0.0.1', port: 3211, secretPath: '/secret' },
+        webhook: { _tag: 'Disabled' },
+        mutationsEnabled: true,
+        repositories: [],
+      },
+      0,
+    ),
+  ).toBe(false)
+  expect(
+    serviceNeedsUserLogin(
+      {
+        webhook: {
+          _tag: 'Enabled',
+          host: '127.0.0.1',
+          port: 3211,
+          secretPath: '/secret',
+        },
         mutationsEnabled: true,
         repositories: [],
       },

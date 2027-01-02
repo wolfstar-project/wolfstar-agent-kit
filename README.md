@@ -100,7 +100,6 @@ The personal kit does not bundle this Skill in its marketplace package. Run `pnp
 | Skill                                                                                                           | Description                                                                                                    |
 | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | [`adversarial-review`](./wolfstar-agent-kit/skills/adversarial-review/SKILL.md)                                 | Review a pull request, send findings to Repair, and report the result on GitHub                                |
-| [`agent-feedback`](./wolfstar-agent-kit/skills/agent-feedback/SKILL.md)                                         | Improve one Agent Skill from explicit Review feedback                                                          |
 | [`browser`](./wolfstar-agent-kit/skills/browser/SKILL.md)                                                       | Select Chrome identities, use prompt-free debugging, and clean up task tabs                                    |
 | [`content-refresh`](./wolfstar-agent-kit/skills/content-refresh/SKILL.md)                                       | Refresh articles through verified sources, reviewed briefs, screenshots, and publication checks                |
 | [`demo-video`](./wolfstar-agent-kit/skills/demo-video/SKILL.md)                                                 | Capture real product demos and render short launch videos with HyperFrames                                     |
@@ -198,14 +197,15 @@ Turn a hook off for one project with `.claude/hooks.json`:
 
 [`packages/wolfstar-github-agent`](./packages/wolfstar-github-agent/README.md) is a
 local service. It watches my repositories, runs Agents on the issues and pull
-requests it finds, and shows the result on a dashboard. Reviews are read only,
-and every material finding goes to a fresh Repair Agent, so nothing merges on
-the reviewer's own word.
+requests it finds, and shows the result on a dashboard. Pull request reviews run
+in Pulld, not in this service.
 
 ```bash
 pnpm service:status    # Show the service state
 pnpm service:update    # Rebuild and restart
 ```
+
+[Pulld](https://github.com/harlan-zw/pulld) runs standalone pull request reviews and automations via `.github/workflows/pulld.yml` and the Pulld relay. The workflow runs only after the `PULLD_RELAY_URL` repository or organization variable is set.
 
 ## Reference
 

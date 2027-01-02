@@ -161,7 +161,11 @@ describe('lab series', () => {
       scan(2, 1150),
       scan(3, 1120),
       scan(4, 2600),
-      { ...scan(5, 0), status: 'failed', lcp: null },
+      {
+        ...scan(5, 0),
+        status: 'failed',
+        lcp: null,
+      },
       scan(6, 2700),
     ]
     expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', 'lcp')?._tag).toBe('Drop')
@@ -171,8 +175,14 @@ describe('lab series', () => {
     'requires the latest completed %s measurement before judging older Poor points',
     (metric) => {
       const poor = metric === 'cls' ? 0.4 : 5000
-      const rows = [1, 2, 3].map((day) => ({ ...scan(day, 5000), [metric]: poor }))
-      rows.push({ ...scan(4, 5000), [metric]: null })
+      const rows = [1, 2, 3].map((day) => ({
+        ...scan(day, 5000),
+        [metric]: poor,
+      }))
+      rows.push({
+        ...scan(4, 5000),
+        [metric]: null,
+      })
 
       expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', metric)).toEqual({
         _tag: 'MissingMetric',
@@ -182,7 +192,15 @@ describe('lab series', () => {
   )
 
   it('requires the previous completed metric even when the latest one is Poor', () => {
-    const rows = [scan(1, 5000), scan(2, 5000), { ...scan(3, 5000), lcp: null }, scan(4, 5000)]
+    const rows = [
+      scan(1, 5000),
+      scan(2, 5000),
+      {
+        ...scan(3, 5000),
+        lcp: null,
+      },
+      scan(4, 5000),
+    ]
 
     expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', 'lcp')).toEqual({
       _tag: 'MissingMetric',
@@ -198,13 +216,31 @@ describe('lab series', () => {
   })
 
   it('reports missing latest metrics instead of keeping an older drop current', () => {
-    const rows = [scan(1, 1100), scan(2, 1150), scan(3, 2600), scan(4, 2700), { ...scan(5, 2700), lcp: null }]
+    const rows = [
+      scan(1, 1100),
+      scan(2, 1150),
+      scan(3, 2600),
+      scan(4, 2700),
+      {
+        ...scan(5, 2700),
+        lcp: null,
+      },
+    ]
 
     expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', 'lcp')?._tag).toBe('MissingMetric')
   })
 
   it('keeps a measured Poor pair without dating its onset across an older missing metric', () => {
-    const rows = [scan(1, 5000), scan(2, 5000), { ...scan(3, 5000), lcp: null }, scan(4, 5000), scan(5, 5100)]
+    const rows = [
+      scan(1, 5000),
+      scan(2, 5000),
+      {
+        ...scan(3, 5000),
+        lcp: null,
+      },
+      scan(4, 5000),
+      scan(5, 5100),
+    ]
 
     expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', 'lcp')).toEqual({
       _tag: 'Poor',
@@ -216,7 +252,15 @@ describe('lab series', () => {
   })
 
   it('excludes a failed latest Scan from a measured Poor pair', () => {
-    const rows = [scan(1, 5000), scan(2, 5100), { ...scan(3, 0), status: 'failed', lcp: null }]
+    const rows = [
+      scan(1, 5000),
+      scan(2, 5100),
+      {
+        ...scan(3, 0),
+        status: 'failed',
+        lcp: null,
+      },
+    ]
 
     expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', 'lcp')).toMatchObject({
       _tag: 'Poor',
@@ -227,8 +271,14 @@ describe('lab series', () => {
 
   it.each(['13.6.0', '13.5.1', null])('requires another comparable Scan after Lighthouse changes to %s', (version) => {
     const rows = [
-      { ...scan(1, 5000), lighthouseVersion: '13.5.0' },
-      { ...scan(2, 5100), lighthouseVersion: version },
+      {
+        ...scan(1, 5000),
+        lighthouseVersion: '13.5.0',
+      },
+      {
+        ...scan(2, 5100),
+        lighthouseVersion: version,
+      },
     ]
 
     expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', 'lcp')).toEqual({ _tag: 'ShortSeries', count: 1 })
@@ -236,9 +286,18 @@ describe('lab series', () => {
 
   it('dates Poor persistence only within the current Lighthouse release', () => {
     const rows = [
-      { ...scan(1, 5000), lighthouseVersion: '13.4.1' },
-      { ...scan(2, 5100), lighthouseVersion: '13.5.0' },
-      { ...scan(3, 5200), lighthouseVersion: '13.5.0' },
+      {
+        ...scan(1, 5000),
+        lighthouseVersion: '13.4.1',
+      },
+      {
+        ...scan(2, 5100),
+        lighthouseVersion: '13.5.0',
+      },
+      {
+        ...scan(3, 5200),
+        lighthouseVersion: '13.5.0',
+      },
     ]
 
     expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', 'lcp')).toEqual({
@@ -261,7 +320,10 @@ describe('lab series', () => {
 
   it('still dates a drop entirely within the current Lighthouse release', () => {
     const rows = [
-      { ...scan(1, 5000), lighthouseVersion: '13.5.0' },
+      {
+        ...scan(1, 5000),
+        lighthouseVersion: '13.5.0',
+      },
       ...[scan(2, 1100), scan(3, 1150), scan(4, 2600), scan(5, 2700)].map((row) => ({
         ...row,
         lighthouseVersion: '13.6.0',
@@ -278,9 +340,18 @@ describe('lab series', () => {
 
   it('does not join an older matching version across a different release', () => {
     const rows = [
-      { ...scan(1, 5000), lighthouseVersion: '13.5.0' },
-      { ...scan(2, 5000), lighthouseVersion: '13.6.0' },
-      { ...scan(3, 5000), lighthouseVersion: '13.5.0' },
+      {
+        ...scan(1, 5000),
+        lighthouseVersion: '13.5.0',
+      },
+      {
+        ...scan(2, 5000),
+        lighthouseVersion: '13.6.0',
+      },
+      {
+        ...scan(3, 5000),
+        lighthouseVersion: '13.5.0',
+      },
     ]
 
     expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', 'lcp')).toEqual({ _tag: 'ShortSeries', count: 1 })
@@ -288,9 +359,19 @@ describe('lab series', () => {
 
   it('keeps a missing current metric after a Lighthouse release boundary', () => {
     const rows = [
-      { ...scan(1, 5000), lighthouseVersion: '13.5.0' },
-      { ...scan(2, 5000), lighthouseVersion: '13.6.0', lcp: null },
-      { ...scan(3, 5000), lighthouseVersion: '13.6.0' },
+      {
+        ...scan(1, 5000),
+        lighthouseVersion: '13.5.0',
+      },
+      {
+        ...scan(2, 5000),
+        lighthouseVersion: '13.6.0',
+        lcp: null,
+      },
+      {
+        ...scan(3, 5000),
+        lighthouseVersion: '13.6.0',
+      },
     ]
 
     expect(verdictFor(judgeLabScans(scans(rows)), '/blog', 'desktop', 'lcp')).toEqual({
@@ -300,13 +381,25 @@ describe('lab series', () => {
   })
 
   it('rejects malformed Lighthouse provenance instead of treating it as an absent version', () => {
-    expect(parseScanRows([{ ...scan(1, 5000), lighthouseVersion: 13.5 }])._tag).toBe('Err')
+    expect(
+      parseScanRows([
+        {
+          ...scan(1, 5000),
+          lighthouseVersion: 13.5,
+        },
+      ])._tag,
+    ).toBe('Err')
   })
 
   it('refuses a scan list that is not the CLI shape', () => {
     expect(
       parseScanRows([
-        { url: 'https://example.com', strategy: 'tablet', status: 'complete', completedAt: '2026-09-01T00:00:00.000Z' },
+        {
+          url: 'https://example.com',
+          strategy: 'tablet',
+          status: 'complete',
+          completedAt: '2026-09-01T00:00:00.000Z',
+        },
       ])._tag,
     ).toBe('Err')
   })
@@ -326,7 +419,11 @@ describe('lab verification', () => {
 
 describe('field findings', () => {
   it('files one Candidate for a Poor finding above the view floor', () => {
-    const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(answer({ fieldFindings: [fieldFinding()] }))
+    const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(
+      answer({
+        fieldFindings: [fieldFinding()],
+      }),
+    )
     expect(parsed._tag).toBe('Ok')
     if (parsed._tag === 'Ok')
       expect(parsed.value.candidates.map((candidate) => candidate.fingerprint)).toEqual([
@@ -339,7 +436,9 @@ describe('field findings', () => {
     ['rated needs-improvement', { severity: 'needs-improvement' }],
   ])('files nothing for a finding %s, and says why in the report', (_label, overrides) => {
     const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(
-      answer({ fieldFindings: [fieldFinding(overrides)] }),
+      answer({
+        fieldFindings: [fieldFinding(overrides)],
+      }),
     )
     expect(parsed._tag).toBe('Ok')
     if (parsed._tag === 'Ok') {
@@ -349,7 +448,11 @@ describe('field findings', () => {
   })
 
   it('takes the view floor from its configuration', () => {
-    const parsed = createVitalsReview({ minimumViews: 5000 }).parseResponse(answer({ fieldFindings: [fieldFinding()] }))
+    const parsed = createVitalsReview({ minimumViews: 5000 }).parseResponse(
+      answer({
+        fieldFindings: [fieldFinding()],
+      }),
+    )
     expect(parsed._tag === 'Ok' && parsed.value.candidates).toEqual([])
   })
 
@@ -378,7 +481,12 @@ describe('field findings', () => {
   it('tells Issue work to skip lab verification when lab CLS is near zero', () => {
     const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(
       answer({
-        fieldFindings: [{ ...fieldFinding({ metric: 'cls', p75: 0.31 }), labCls: 0 }],
+        fieldFindings: [
+          {
+            ...fieldFinding({ metric: 'cls', p75: 0.31 }),
+            labCls: 0,
+          },
+        ],
       }),
     )
     expect(parsed._tag).toBe('Ok')
@@ -388,7 +496,9 @@ describe('field findings', () => {
   it('refuses a finding that is not the CLI shape', () => {
     expect(
       createVitalsReview({ minimumViews: 200 }).parseResponse(
-        answer({ fieldFindings: [fieldFinding({ metric: 'ttfb' })] }),
+        answer({
+          fieldFindings: [fieldFinding({ metric: 'ttfb' })],
+        }),
       )._tag,
     ).toBe('Err')
   })
@@ -410,16 +520,30 @@ describe('lab findings', () => {
   }
 
   it('files a persistently Poor mobile page, keyed on page, strategy, and metric', () => {
-    const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(answer({ labFindings: [labFinding()] }))
+    const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(
+      answer({
+        labFindings: [labFinding()],
+      }),
+    )
     expect(parsed._tag === 'Ok' && parsed.value.candidates.map((candidate) => candidate.fingerprint)).toEqual([
       'vitals-lab#/#mobile#lcp',
     ])
   })
 
   it('describes Poor persistence after a gap without claiming the entire retained history', () => {
-    const measured = [scan(1, 1100), { ...scan(2, 1200), lcp: null }, scan(3, 5000), scan(4, 5100)]
+    const measured = [
+      scan(1, 1100),
+      {
+        ...scan(2, 1200),
+        lcp: null,
+      },
+      scan(3, 5000),
+      scan(4, 5100),
+    ]
     const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(
-      answer({ labFindings: [labFinding({ url: 'https://example.com/blog', strategy: 'desktop', scans: measured })] }),
+      answer({
+        labFindings: [labFinding({ url: 'https://example.com/blog', strategy: 'desktop', scans: measured })],
+      }),
     )
     const claims = parsed._tag === 'Ok' ? parsed.value.candidates.map((candidate) => candidate.claim) : []
     expect(claims).toEqual([expect.stringContaining('last 2 measured Scans')])
@@ -429,7 +553,9 @@ describe('lab findings', () => {
 
   it('files nothing for a proposal the series does not support', () => {
     const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(
-      answer({ labFindings: [labFinding({ strategy: 'desktop' })] }),
+      answer({
+        labFindings: [labFinding({ strategy: 'desktop' })],
+      }),
     )
     expect(parsed._tag).toBe('Ok')
     if (parsed._tag === 'Ok') {
@@ -440,8 +566,14 @@ describe('lab findings', () => {
 
   it('refuses a Poor proposal whose latest pair crosses a Lighthouse release', () => {
     const measured = [
-      { ...scan(1, 5000), lighthouseVersion: '13.5.0' },
-      { ...scan(2, 5100), lighthouseVersion: '13.6.0' },
+      {
+        ...scan(1, 5000),
+        lighthouseVersion: '13.5.0',
+      },
+      {
+        ...scan(2, 5100),
+        lighthouseVersion: '13.6.0',
+      },
     ]
     const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(
       answer({
@@ -454,7 +586,9 @@ describe('lab findings', () => {
 
   it('merges two proposals for one page, strategy, and metric', () => {
     const parsed = createVitalsReview({ minimumViews: 200 }).parseResponse(
-      answer({ labFindings: [labFinding(), labFinding({ url: 'https://nuxtseo.com' })] }),
+      answer({
+        labFindings: [labFinding(), labFinding({ url: 'https://nuxtseo.com' })],
+      }),
     )
     expect(parsed._tag === 'Ok' && parsed.value.candidates.length).toBe(1)
   })
@@ -463,7 +597,9 @@ describe('lab findings', () => {
     const dropRows = [scan(1, 1100), scan(2, 1150), scan(3, 1120), scan(4, 2600), scan(5, 2700)]
     const review = createVitalsReview({ minimumViews: 200 })
     const missing = review.parseResponse(
-      answer({ labFindings: [labFinding({ url: 'https://example.com/blog', strategy: 'desktop', scans: dropRows })] }),
+      answer({
+        labFindings: [labFinding({ url: 'https://example.com/blog', strategy: 'desktop', scans: dropRows })],
+      }),
     )
     expect(missing._tag === 'Ok' && missing.value.candidates).toEqual([])
     const named = review.parseResponse(

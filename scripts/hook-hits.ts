@@ -61,7 +61,13 @@ function readLine(text: string): LineRead {
   if (!isOneOf(surfaces, surface)) return { _tag: 'Err', problem: 'unknown surface' }
   return {
     _tag: 'Ok',
-    hit: { time: new Date(time), hook, decision, surface, reason: typeof reason === 'string' ? reason : '' },
+    hit: {
+      time: new Date(time),
+      hook,
+      decision,
+      surface,
+      reason: typeof reason === 'string' ? reason : '',
+    },
   }
 }
 
@@ -94,7 +100,12 @@ export function summariseHits(hits: readonly Hit[]): SummaryRow[] {
   for (const hit of hits) {
     const week = isoWeek(hit.time)
     const key = `${week}\0${hit.hook}\0${hit.surface}`
-    const row = counts.get(key) ?? { week, hook: hit.hook, surface: hit.surface, hits: 0 }
+    const row = counts.get(key) ?? {
+      week,
+      hook: hit.hook,
+      surface: hit.surface,
+      hits: 0,
+    }
     row.hits++
     counts.set(key, row)
   }

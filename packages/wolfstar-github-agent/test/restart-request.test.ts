@@ -32,13 +32,20 @@ describe('restart request', () => {
     first.requestRestart({
       id: 'pending-update',
       source: 'helper',
-      operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Pending' },
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Pending',
+      },
       at,
     })
     first.close()
     const next = openJournalStore(path)
     stores.push(next)
-    expect(next.getRestartRequest()).toMatchObject({ _tag: 'Requested', operation: { preparation: 'Pending' } })
+    expect(next.getRestartRequest()).toMatchObject({
+      _tag: 'Requested',
+      operation: { preparation: 'Pending' },
+    })
     expect(next.beginRestart({ id: 'pending-update', processId: 'next', at })).toBeNull()
     expect(next.finishUpdatePreparation({ id: 'pending-update', _tag: 'Ready', at })).toMatchObject({
       operation: { preparation: 'Ready' },
@@ -55,15 +62,27 @@ describe('restart request', () => {
       store.requestRestart({
         id: 'scheduled-update',
         source: 'schedule',
-        operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Ready' },
+        operation: {
+          _tag: 'Update',
+          targetCommit: 'a'.repeat(40),
+          preparation: 'Ready',
+        },
         at,
       }),
-    ).toMatchObject({ _tag: 'Requested', source: 'schedule', operation: { _tag: 'Update', preparation: 'Ready' } })
+    ).toMatchObject({
+      _tag: 'Requested',
+      source: 'schedule',
+      operation: { _tag: 'Update', preparation: 'Ready' },
+    })
     expect(
       store.requestRestart({
         id: 'dashboard-update',
         source: 'dashboard',
-        operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Ready' },
+        operation: {
+          _tag: 'Update',
+          targetCommit: 'a'.repeat(40),
+          preparation: 'Ready',
+        },
         at,
       }),
     ).toMatchObject({ id: 'scheduled-update', source: 'schedule' })
@@ -76,7 +95,11 @@ describe('restart request', () => {
     store.requestRestart({
       id: 'preparing-update',
       source: 'helper',
-      operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Pending' },
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Pending',
+      },
       at,
     })
     const prepareUpdate = vi.fn(async () => ({ _tag: 'Ok' as const, value: undefined }))
@@ -108,12 +131,21 @@ describe('restart request', () => {
     store.requestRestart({
       id: 'failed-update',
       source: 'helper',
-      operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Pending' },
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Pending',
+      },
       at,
     })
     store.pauseAgents(at)
     expect(
-      store.finishUpdatePreparation({ id: 'failed-update', _tag: 'Failed', reason: 'File sync failed.', at }),
+      store.finishUpdatePreparation({
+        id: 'failed-update',
+        _tag: 'Failed',
+        reason: 'File sync failed.',
+        at,
+      }),
     ).toMatchObject({ _tag: 'ActionRequired', reason: 'File sync failed.' })
     expect(store.finishUpdatePreparation({ id: 'failed-update', _tag: 'Ready', at })).toBeNull()
     expect(store.getDashboardSnapshot(at).agentControl).toMatchObject({ _tag: 'Paused' })
@@ -125,7 +157,11 @@ describe('restart request', () => {
     store.requestRestart({
       id: 'session-update',
       source: 'dashboard',
-      operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Ready' },
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Ready',
+      },
       at: '2026-08-29T01:00:00.000Z',
     })
     let ready = false

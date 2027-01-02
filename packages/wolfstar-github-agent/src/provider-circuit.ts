@@ -144,8 +144,9 @@ export function createCircuitProtectedProvider(options: CircuitProtectedProvider
                         at: options.now().toISOString(),
                         leaseMilliseconds,
                       })
-                    )
+                    ) {
                       return
+                    }
                     throw new Error('The provider canary reservation was lost.')
                   } catch (error) {
                     stopRenewal()
@@ -226,11 +227,18 @@ export function createCircuitProtectedProvider(options: CircuitProtectedProvider
               at: options.now().toISOString(),
             })
             healthRecorded = true
-            yield { _tag: 'Failed', reason: agentProviderFailureReason(options.provider.name, detail) }
+            yield {
+              _tag: 'Failed',
+              reason: agentProviderFailureReason(options.provider.name, detail),
+            }
           } finally {
             stopRenewal()
-            if (reservation.canary !== null && !healthRecorded)
-              options.store.releaseProviderStart({ ...reservation.canary, at: options.now().toISOString() })
+            if (reservation.canary !== null && !healthRecorded) {
+              options.store.releaseProviderStart({
+                ...reservation.canary,
+                at: options.now().toISOString(),
+              })
+            }
           }
         })(),
       ),

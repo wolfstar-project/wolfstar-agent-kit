@@ -85,12 +85,23 @@ function rawResponse(
   acceptEncoding: string,
 ): Promise<{ headers: import('node:http').IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
-    const request = httpRequest(url, { headers: { 'accept-encoding': acceptEncoding } }, (response) => {
-      const chunks: Buffer[] = []
-      response.on('data', (chunk) => chunks.push(chunk))
-      response.on('end', () => resolve({ headers: response.headers, body: Buffer.concat(chunks) }))
-      response.on('error', reject)
-    })
+    const request = httpRequest(
+      url,
+      {
+        headers: { 'accept-encoding': acceptEncoding },
+      },
+      (response) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk) => chunks.push(chunk))
+        response.on('end', () =>
+          resolve({
+            headers: response.headers,
+            body: Buffer.concat(chunks),
+          }),
+        )
+        response.on('error', reject)
+      },
+    )
     request.on('error', reject)
     request.end()
   })
@@ -137,7 +148,12 @@ it('delivers compressed live updates before close and releases a cancelled subsc
     stream.onClosed(() => {
       closed = true
     })
-    void stream.push({ event: 'state', data: JSON.stringify({ message: 'session output '.repeat(1000) }) })
+    void stream.push({
+      event: 'state',
+      data: JSON.stringify({
+        message: 'session output '.repeat(1000),
+      }),
+    })
     return stream
   })
   const server = await startAgentServer({ app, hostname: '127.0.0.1', port: 0 })
@@ -215,7 +231,12 @@ it('cuts a request that never answers when the close grace ends', { timeout: 5_0
     arrived = true
     return new Promise(() => undefined)
   })
-  const server = await startAgentServer({ app, hostname: '127.0.0.1', port: 0, closeGraceMilliseconds: 200 })
+  const server = await startAgentServer({
+    app,
+    hostname: '127.0.0.1',
+    port: 0,
+    closeGraceMilliseconds: 200,
+  })
   const address = server.node!.server!.address()
   if (!address || typeof address === 'string') throw new Error('Expected a TCP listener.')
   const response = fetch(`http://127.0.0.1:${address.port}/api/hang`).then(

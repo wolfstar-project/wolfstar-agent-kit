@@ -51,8 +51,15 @@ describe('readArtifactText', () => {
   it('reads the journal a failed run uploaded', () => {
     const journal = '{"step":"code-deploy-started"}\n{"step":"canary-response-json-invalid","status":400}\n'
     const archive = zip([
-      { name: 'user-d1-publication.jsonl', content: Buffer.from(journal) },
-      { name: 'user-d1-result.json', content: Buffer.from('{"ok":false}'), method: 0 },
+      {
+        name: 'user-d1-publication.jsonl',
+        content: Buffer.from(journal),
+      },
+      {
+        name: 'user-d1-result.json',
+        content: Buffer.from('{"ok":false}'),
+        method: 0,
+      },
     ])
 
     expect(readArtifactText(archive, 4_000)).toEqual({
@@ -65,7 +72,12 @@ describe('readArtifactText', () => {
   })
 
   it('keeps the end of a file past the budget, where a failure is written', () => {
-    const archive = zip([{ name: 'log.txt', content: Buffer.from(`${'a'.repeat(50)}\nfinal failure line`) }])
+    const archive = zip([
+      {
+        name: 'log.txt',
+        content: Buffer.from(`${'a'.repeat(50)}\nfinal failure line`),
+      },
+    ])
 
     expect(readArtifactText(archive, 20)).toEqual({
       _tag: 'Read',
@@ -74,7 +86,12 @@ describe('readArtifactText', () => {
   })
 
   it('names a binary file instead of printing it', () => {
-    const archive = zip([{ name: 'trace.bin', content: Buffer.from([0, 1, 2, 0, 255]) }])
+    const archive = zip([
+      {
+        name: 'trace.bin',
+        content: Buffer.from([0, 1, 2, 0, 255]),
+      },
+    ])
 
     expect(readArtifactText(archive, 4_000)).toEqual({
       _tag: 'Read',

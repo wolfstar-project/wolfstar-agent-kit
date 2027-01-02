@@ -4,8 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createAgentApp } from '../src/app.ts'
-import { createApprovalController } from '../src/approval-controller.ts'
-import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { dashboardSnapshot, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
@@ -41,10 +39,10 @@ describe('selection mode', () => {
     expect(createStore().getSelectionMode()).toBe('auto')
   })
 
-  it('reviews a trusted author pull request without Approval in Auto', () => {
+  it('does not queue retired local Review tasks for pull requests in Auto or Manual', () => {
     const store = createStore()
     observePullRequest(store)
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)).not.toBeNull()
+    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)).toBeNull()
   })
 
   it('holds a trusted author pull request for selection in Manual', () => {
@@ -63,7 +61,7 @@ describe('selection mode', () => {
     expect(snapshot.queue.map((entry) => entry.state)).toEqual([{ _tag: 'AwaitingApproval', kind: 'review' }])
   })
 
-  it('reviews the pull request once it is selected in Manual', () => {
+  it('records approval when selected in Manual without queuing a retired local Review task', () => {
     const store = createStore()
     store.setSelectionMode('manual')
     const revisionId = observePullRequest(store)
@@ -75,7 +73,7 @@ describe('selection mode', () => {
       at: '2026-08-13T01:01:00.000Z',
     })
     expect(approved._tag).toBe('Approved')
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:02:00.000Z', 10_000)).not.toBeNull()
+    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:02:00.000Z', 10_000)).toBeNull()
   })
 
   it('refuses a selection that Auto never needed', () => {
@@ -89,7 +87,10 @@ describe('selection mode', () => {
         kind: 'review',
         at: '2026-08-13T01:01:00.000Z',
       }),
-    ).toEqual({ _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } })
+    ).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'ApprovalNotRequired' },
+    })
   })
 
   it('drops a queued review when Manual takes over, on the next observation', () => {
@@ -118,80 +119,6 @@ describe('selection mode', () => {
   })
 })
 
-describe('selection mode approval controller', () => {
-  function controllerWith(
-    mode: 'auto' | 'manual',
-    approvalLabels: Array<'review'>,
-    calls: string[],
-    author = 'wolfstar-project',
-  ) {
-    return createApprovalController({
-      github: {
-        clearAgentLabels: () => Promise.resolve(ok(undefined)),
-        consumeApprovalLabel: () => {
-          calls.push('consume')
-          return Promise.resolve(ok(undefined))
-        },
-        ensureApprovalLabel: () => {
-          calls.push('ensure')
-          return Promise.resolve(ok(undefined))
-        },
-        upsertReviewStatus: () => {
-          calls.push('comment')
-          return Promise.resolve(ok({ commentId: 1, url: 'url' }))
-        },
-      },
-      now: () => new Date('2026-08-13T01:00:00.000Z'),
-      store: {
-        approveIssue: () => {
-          throw new Error('Unexpected issue Approval.')
-        },
-        isIssueApprovalPending: () => false,
-        hasApprovalPromptComment: () => false,
-        recordApprovalPromptComment: () => true,
-        getSelectionMode: () => mode,
-        hasPullRequestApproval: () => false,
-        approvePullRequest: () => {
-          calls.push('approve')
-          return { _tag: 'Approved', approval: { _tag: 'ReviewApproved', approvedAt: '2026-08-13T01:00:00.000Z' } }
-        },
-      },
-    }).reconcile(
-      repositoryMapping(),
-      pullRequestItem({ author, approvalLabels }),
-      'a'.repeat(64),
-      new AbortController().signal,
-    )
-  }
-
-  it('writes nothing at all for a pull request Wolfstar opened in Manual', async () => {
-    const calls: string[] = []
-    expect(await controllerWith('manual', [], calls)).toEqual(ok(undefined))
-    expect(calls).toEqual([])
-  })
-
-  it('writes nothing for an outside contributor in Manual either', async () => {
-    // Inviting an Approval used to comment on every open contributor pull
-    // request as soon as a repository was tracked. The dashboard already offers
-    // Review and repair, so Manual says nothing until Wolfstar selects one.
-    const calls: string[] = []
-    expect(await controllerWith('manual', [], calls, 'outside-contributor')).toEqual(ok(undefined))
-    expect(calls).toEqual([])
-  })
-
-  it('still invites an outside contributor Approval in Auto', async () => {
-    const calls: string[] = []
-    expect(await controllerWith('auto', [], calls, 'outside-contributor')).toEqual(ok(undefined))
-    expect(calls).toEqual(['ensure', 'comment'])
-  })
-
-  it('takes the label as the selection in Manual', async () => {
-    const calls: string[] = []
-    expect(await controllerWith('manual', ['review'], calls)).toEqual(ok(undefined))
-    expect(calls).toEqual(['approve'])
-  })
-})
-
 describe('selection mode route', () => {
   const allowedOrigin = 'https://wolfstar-github-agent.localhost'
   const allowedHost = new URL(allowedOrigin).host
@@ -211,12 +138,27 @@ describe('selection mode route', () => {
         listIncidents: () => [],
         getOpenPullRequest: () => null,
         finishUpdatePreparation: () => null,
-        resolveIncident: () => ({ _tag: 'Ok', value: { _tag: 'Resolved' } }),
-        requestIssueTriageRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        resolveIncident: () => ({
+          _tag: 'Ok',
+          value: { _tag: 'Resolved' },
+        }),
+        requestIssueTriageRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
         getOpenIssueStatus: () => null,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         stopReviewForHead: () => ({ _tag: 'Stopped' }),
         listRoutines: () => [],
         openRoutineRun: () => null,
@@ -235,7 +177,10 @@ describe('selection mode route', () => {
           throw new Error('Selection mode never reads the Timeline.')
         },
         pauseAgents: (at: string) => ({ _tag: 'Paused' as const, pausedAt: at }),
-        recordAgentFeedback: () => ({ _tag: 'Rejected', reason: { _tag: 'ReviewRunNotFound' } }),
+        recordAgentFeedback: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ReviewRunNotFound' },
+        }),
         requestRestart: (input) => ({
           _tag: 'Requested',
           id: input.id,
@@ -243,7 +188,10 @@ describe('selection mode route', () => {
           operation: input.operation,
           requestedAt: input.at,
         }),
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
         listTrustedContributors: () => [],
         setTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
         removeTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
@@ -264,7 +212,12 @@ describe('selection mode route', () => {
   function request(app: ReturnType<typeof createAgentApp>, body: unknown) {
     return app.request(`http://${allowedHost}/api/agents/selection-mode`, {
       method: 'POST',
-      headers: { authorization, host: allowedHost, origin: allowedOrigin, 'content-type': 'application/json' },
+      headers: {
+        authorization,
+        host: allowedHost,
+        origin: allowedOrigin,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify(body),
     })
   }

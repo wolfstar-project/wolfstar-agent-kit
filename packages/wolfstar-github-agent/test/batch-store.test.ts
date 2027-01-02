@@ -34,10 +34,23 @@ async function seedReadyRoutineIssues(
   store.syncRoutines({
     repository: 'wolfstar-project/example',
     specSha: 'abc123',
-    entries: [{ name: 'sentry-checkin', crons: ['0 1 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+    entries: [
+      {
+        name: 'sentry-checkin',
+        crons: ['0 1 * * *'],
+        timeZone: 'UTC',
+        mode: 'propose',
+        enabled: true,
+      },
+    ],
     at: at(0),
   })
-  store.openRoutineRun({ routineId, scheduledFor: '2026-09-04T01:00:00.000Z', specSha: 'abc123', at: at(0) })
+  store.openRoutineRun({
+    routineId,
+    scheduledFor: '2026-09-04T01:00:00.000Z',
+    specSha: 'abc123',
+    at: at(0),
+  })
   store.recordCandidates({
     routineId,
     runId,
@@ -54,7 +67,10 @@ async function seedReadyRoutineIssues(
   })
   const run = store.claimNextRoutineRun('routine-worker', at(1), 600_000)
   if (run === null) throw new Error('Expected a Routine run.')
-  store.stageCandidateIssues({ commands: candidateIssueCommands(store.listCandidates(routineId), run), at: at(2) })
+  store.stageCandidateIssues({
+    commands: candidateIssueCommands(store.listCandidates(routineId), run),
+    at: at(2),
+  })
   await createCandidateIssueController({
     github: publisher,
     now: () => new Date(at(2)),
@@ -140,25 +156,58 @@ function seedReadyHumanIssues(store: ReturnType<typeof openJournalStore>, number
 describe('normalizeBatchPlan', () => {
   it('appends every reserved issue the plan forgot as its own unit', () => {
     expect(
-      normalizeBatchPlan([{ issueNumbers: [101, 102], dependsOn: null, rationale: 'Same cause.' }], [101, 102, 103]),
+      normalizeBatchPlan(
+        [
+          {
+            issueNumbers: [101, 102],
+            dependsOn: null,
+            rationale: 'Same cause.',
+          },
+        ],
+        [101, 102, 103],
+      ),
     ).toEqual(
       ok([
-        { issueNumbers: [101, 102], dependsOn: null, rationale: 'Same cause.' },
-        { issueNumbers: [103], dependsOn: null, rationale: 'The plan did not place this issue, so it runs alone.' },
+        {
+          issueNumbers: [101, 102],
+          dependsOn: null,
+          rationale: 'Same cause.',
+        },
+        {
+          issueNumbers: [103],
+          dependsOn: null,
+          rationale: 'The plan did not place this issue, so it runs alone.',
+        },
       ]),
     )
   })
 
   it('refuses an issue the Batch did not reserve, a repeated issue, and a forward stack', () => {
-    expect(normalizeBatchPlan([{ issueNumbers: [999], dependsOn: null, rationale: '' }], [101])).toEqual({
-      _tag: 'Err',
-      error: 'Unit 0 names issue #999, which this Batch did not reserve.',
-    })
     expect(
       normalizeBatchPlan(
         [
-          { issueNumbers: [101], dependsOn: null, rationale: '' },
-          { issueNumbers: [101], dependsOn: null, rationale: '' },
+          {
+            issueNumbers: [999],
+            dependsOn: null,
+            rationale: '',
+          },
+        ],
+        [101],
+      ),
+    ).toEqual({ _tag: 'Err', error: 'Unit 0 names issue #999, which this Batch did not reserve.' })
+    expect(
+      normalizeBatchPlan(
+        [
+          {
+            issueNumbers: [101],
+            dependsOn: null,
+            rationale: '',
+          },
+          {
+            issueNumbers: [101],
+            dependsOn: null,
+            rationale: '',
+          },
         ],
         [101],
       ),
@@ -166,8 +215,16 @@ describe('normalizeBatchPlan', () => {
     expect(
       normalizeBatchPlan(
         [
-          { issueNumbers: [101], dependsOn: 1, rationale: '' },
-          { issueNumbers: [102], dependsOn: null, rationale: '' },
+          {
+            issueNumbers: [101],
+            dependsOn: 1,
+            rationale: '',
+          },
+          {
+            issueNumbers: [102],
+            dependsOn: null,
+            rationale: '',
+          },
         ],
         [101, 102],
       ),
@@ -188,8 +245,16 @@ describe('batches in the journal', () => {
         fence: batch.state.fence,
         at: at(8),
         units: [
-          { issueNumbers: [101], dependsOn: null, rationale: 'Independent.' },
-          { issueNumbers: [102], dependsOn: null, rationale: 'Independent.' },
+          {
+            issueNumbers: [101],
+            dependsOn: null,
+            rationale: 'Independent.',
+          },
+          {
+            issueNumbers: [102],
+            dependsOn: null,
+            rationale: 'Independent.',
+          },
         ],
       })
       if (plan._tag === 'Err') throw new Error(plan.error)
@@ -246,7 +311,12 @@ describe('batches in the journal', () => {
         _tag: 'Unavailable',
         reason: 'The unit task was requeued before publication.',
       })
-      store.completeBatch({ batchId: batch.id, workerId: 'batch-worker', fence: batch.state.fence, at: at(14) })
+      store.completeBatch({
+        batchId: batch.id,
+        workerId: 'batch-worker',
+        fence: batch.state.fence,
+        at: at(14),
+      })
       const ready = [
         store.claimNextIssueWorkTask('retry', at(15), 600_000),
         store.claimNextIssueWorkTask('retry', at(15), 600_000),
@@ -263,7 +333,11 @@ describe('batches in the journal', () => {
       await seedReadyRoutineIssues(store, [101, 102, 103])
 
       expect(store.planBatches(at(6))).toEqual([
-        { batchId: expect.any(String), repository: 'wolfstar-project/example', issueNumbers: [101, 102, 103] },
+        {
+          batchId: expect.any(String),
+          repository: 'wolfstar-project/example',
+          issueNumbers: [101, 102, 103],
+        },
       ])
       // A second pass opens nothing while the Batch is open.
       expect(store.planBatches(at(7))).toEqual([])
@@ -291,8 +365,16 @@ describe('batches in the journal', () => {
         fence: batch.state.fence,
         at: at(9),
         units: [
-          { issueNumbers: [101, 102], dependsOn: null, rationale: 'One change fixes both.' },
-          { issueNumbers: [103], dependsOn: 0, rationale: 'Builds on the shared helper.' },
+          {
+            issueNumbers: [101, 102],
+            dependsOn: null,
+            rationale: 'One change fixes both.',
+          },
+          {
+            issueNumbers: [103],
+            dependsOn: 0,
+            rationale: 'Builds on the shared helper.',
+          },
         ],
       })
       if (planned._tag === 'Err') throw new Error(planned.error)
@@ -365,7 +447,12 @@ describe('batches in the journal', () => {
         externalId: 'merged-7',
         observedAt: at(13),
         source: 'poll',
-        subject: pullRequestItem({ number: 7, state: 'closed', mergedAt: at(13), headRef: 'fix/issue-101' }),
+        subject: pullRequestItem({
+          number: 7,
+          state: 'closed',
+          mergedAt: at(13),
+          headRef: 'fix/issue-101',
+        }),
       })
       store.reconcileRoutineCandidates(at(13))
       expect(
@@ -389,18 +476,33 @@ describe('batches in the journal', () => {
         store.settleBatchUnit({
           unitId: first.id,
           at: at(13),
-          state: { _tag: 'Published', pullRequestNumber: 7, headRef: 'fix/issue-101', headSha: 'commit-1' },
+          state: {
+            _tag: 'Published',
+            pullRequestNumber: 7,
+            headRef: 'fix/issue-101',
+            headSha: 'commit-1',
+          },
         }),
       ).toBe(true)
 
       expect(
-        store.completeBatch({ batchId: batch.id, workerId: 'batch-worker', fence: batch.state.fence, at: at(14) }),
+        store.completeBatch({
+          batchId: batch.id,
+          workerId: 'batch-worker',
+          fence: batch.state.fence,
+          at: at(14),
+        }),
       ).toBe(true)
       // The unit the Batch never ran goes back to plain Issue work.
       expect(store.claimNextIssueWorkTask('issue-worker', at(15), 600_000)).toEqual(
         expect.objectContaining({ issueNumber: 103 }),
       )
-      expect(store.listBatches()[0]).toEqual(expect.objectContaining({ id: batch.id, state: { _tag: 'Completed' } }))
+      expect(store.listBatches()[0]).toEqual(
+        expect.objectContaining({
+          id: batch.id,
+          state: { _tag: 'Completed' },
+        }),
+      )
     } finally {
       store.close()
     }
@@ -422,7 +524,11 @@ describe('batches in the journal', () => {
       seedReadyHumanIssues(store, [885, 889])
       const opened = store.planBatches(at(6))
       expect(opened).toEqual([
-        { batchId: expect.any(String), repository: 'wolfstar-project/example', issueNumbers: [885, 889] },
+        {
+          batchId: expect.any(String),
+          repository: 'wolfstar-project/example',
+          issueNumbers: [885, 889],
+        },
       ])
       const batch = store.listBatches().find((candidate) => candidate.id === opened[0]!.batchId)
       expect(
@@ -432,8 +538,16 @@ describe('batches in the journal', () => {
           fixWith: issue.relatedIssues,
         })),
       ).toEqual([
-        { number: 885, target: null, fixWith: [889] },
-        { number: 889, target: null, fixWith: [885] },
+        {
+          number: 885,
+          target: null,
+          fixWith: [889],
+        },
+        {
+          number: 889,
+          target: null,
+          fixWith: [885],
+        },
       ])
       expect(batch?.issues[0]?.triageSummary).toContain('Difficulty 4 of 5.')
       // The plain scheduler cannot take a reserved Task away from the Batch.

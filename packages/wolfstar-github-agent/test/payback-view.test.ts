@@ -8,20 +8,44 @@ function kind(overrides: Partial<PaybackKind>): PaybackKind {
     agentTurns: 10,
     failedTurns: 0,
     turnsWithoutUsage: 0,
-    tokens: { input: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 },
+    tokens: {
+      input: 0,
+      cachedInput: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: 0,
+    },
     cost: { _tag: 'Priced', usd: 12.5, unpricedTurns: 0 },
-    outcomes: { useful: 5, wasted: 1, actionRequired: 1, open: 2, quiet: 0, unrecorded: 0 },
+    outcomes: {
+      useful: 5,
+      wasted: 1,
+      actionRequired: 1,
+      open: 2,
+      quiet: 0,
+      unrecorded: 0,
+    },
     costPerUseful: 2.5,
     wastedShare: 0.1,
     breakEvenMinutes: 1,
     verdict: { _tag: 'Keep' },
-    signals: { humanCommit: 0, closedUnmerged: 0, mergedUntouched: 0, loggedFindingPickedUp: 0, reverted: 0 },
+    signals: {
+      humanCommit: 0,
+      closedUnmerged: 0,
+      mergedUntouched: 0,
+      loggedFindingPickedUp: 0,
+      reverted: 0,
+    },
     ...overrides,
   }
 }
 
 function report(kinds: PaybackKind[], overrides: Partial<PaybackReport> = {}): PaybackReport {
-  return { ratesCheckedOn: '2026-11-17', hourlyValue: 150, kinds, ...overrides }
+  return {
+    ratesCheckedOn: '2026-11-17',
+    hourlyValue: 150,
+    kinds,
+    ...overrides,
+  }
 }
 
 describe('payback rows', () => {
@@ -71,7 +95,16 @@ describe('payback rows', () => {
 
   it('says Unpriced and leaves per merge empty when no rate covers the model', () => {
     const [row] = paybackRows(
-      report([kind({ cost: { _tag: 'Unpriced', models: ['glm-5.3'] }, costPerUseful: null, breakEvenMinutes: null })]),
+      report([
+        kind({
+          cost: {
+            _tag: 'Unpriced',
+            models: ['glm-5.3'],
+          },
+          costPerUseful: null,
+          breakEvenMinutes: null,
+        }),
+      ]),
     )
 
     expect(row).toEqual(expect.objectContaining({ cost: 'Unpriced', perUseful: '' }))
@@ -82,11 +115,25 @@ describe('payback rows', () => {
       report([
         kind({
           work: { _tag: 'Routine', name: 'ci-review' },
-          outcomes: { useful: 19, wasted: 0, actionRequired: 0, open: 6, quiet: 84, unrecorded: 0 },
+          outcomes: {
+            useful: 19,
+            wasted: 0,
+            actionRequired: 0,
+            open: 6,
+            quiet: 84,
+            unrecorded: 0,
+          },
         }),
         kind({
           work: { _tag: 'Routine', name: 'dependency-updates' },
-          outcomes: { useful: 20, wasted: 16, actionRequired: 0, open: 9, quiet: 93, unrecorded: 0 },
+          outcomes: {
+            useful: 20,
+            wasted: 16,
+            actionRequired: 0,
+            open: 9,
+            quiet: 93,
+            unrecorded: 0,
+          },
         }),
       ]),
     )
@@ -102,7 +149,14 @@ describe('payback rows', () => {
       report([
         kind({
           work: { _tag: 'UnnamedRoutine' },
-          outcomes: { useful: 0, wasted: 0, actionRequired: 0, open: 0, quiet: 0, unrecorded: 4 },
+          outcomes: {
+            useful: 0,
+            wasted: 0,
+            actionRequired: 0,
+            open: 0,
+            quiet: 0,
+            unrecorded: 4,
+          },
           verdict: { _tag: 'MeasureFirst', reason: 'No useful outcome is recorded for this work yet.' },
         }),
       ]),

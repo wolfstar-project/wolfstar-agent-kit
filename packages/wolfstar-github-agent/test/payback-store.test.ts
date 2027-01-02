@@ -27,7 +27,14 @@ function turn(taskId: string, role: AgentTurnRecord['role']): AgentTurnRecord {
     startedAt: '2026-08-13T01:01:30.000Z',
     completedAt: '2026-08-13T01:01:50.000Z',
     outcome: 'Answered',
-    usage: { _tag: 'Available', input: 10, cachedInput: 5, cacheWrite: 0, output: 1, reasoning: 0 },
+    usage: {
+      _tag: 'Available',
+      input: 10,
+      cachedInput: 5,
+      cacheWrite: 0,
+      output: 1,
+      reasoning: 0,
+    },
     sessionTotal: null,
   }
 }
@@ -72,8 +79,18 @@ describe('listPaybackTasks', () => {
     expect(before).toHaveLength(2)
     expect(before).toEqual(
       expect.arrayContaining([
-        { taskId: 'routine-run-1', state: null, published: false, pullRequest: 'None' },
-        { taskId: task.id, state: 'Publishing', published: false, pullRequest: 'Open' },
+        {
+          taskId: 'routine-run-1',
+          state: null,
+          published: false,
+          pullRequest: 'None',
+        },
+        {
+          taskId: task.id,
+          state: 'Publishing',
+          published: false,
+          pullRequest: 'Open',
+        },
       ]),
     )
 
@@ -138,11 +155,25 @@ describe('listPaybackRoutineRuns', () => {
     store.syncRoutines({
       repository: 'wolfstar-project/example',
       specSha: 'abc123',
-      entries: [{ name: 'pr-triage', crons: ['0 * * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+      entries: [
+        {
+          name: 'pr-triage',
+          crons: ['0 * * * *'],
+          timeZone: 'UTC',
+          mode: 'propose',
+          enabled: true,
+        },
+      ],
       at: '2026-08-13T00:00:00.000Z',
     })
-    for (const scheduledFor of ['2026-08-13T01:00:00.000Z', '2026-08-13T02:00:00.000Z'])
-      store.openRoutineRun({ routineId, scheduledFor, specSha: 'abc123', at: scheduledFor })
+    for (const scheduledFor of ['2026-08-13T01:00:00.000Z', '2026-08-13T02:00:00.000Z']) {
+      store.openRoutineRun({
+        routineId,
+        scheduledFor,
+        specSha: 'abc123',
+        at: scheduledFor,
+      })
+    }
     const proposal = {
       title: 'Unused helper',
       target: 'src/a.ts',
@@ -162,16 +193,27 @@ describe('listPaybackRoutineRuns', () => {
     const rejected = store
       .listCandidates(routineId)
       .filter((candidate) => candidate.fingerprint === 'src/a.ts#rejected')
-    store.stageCandidateIssues({ commands: candidateIssueCommands(rejected, routine), at: '2026-08-13T01:01:00.000Z' })
+    store.stageCandidateIssues({
+      commands: candidateIssueCommands(rejected, routine),
+      at: '2026-08-13T01:01:00.000Z',
+    })
     const at = () => new Date('2026-08-13T01:02:00.000Z')
-    await createCandidateIssueController({ github: publisher(), now: at, store, workerId: 'publisher' }).publishPending(
-      new AbortController().signal,
-    )
+    await createCandidateIssueController({
+      github: publisher(),
+      now: at,
+      store,
+      workerId: 'publisher',
+    }).publishPending(new AbortController().signal)
     store.recordObservation({
       externalId: 'rejected',
       observedAt: '2026-08-13T01:03:00.000Z',
       source: 'poll',
-      subject: issueItem({ number: 101, state: 'closed', closureReason: 'not_planned', closureDetail: 'Expected.' }),
+      subject: issueItem({
+        number: 101,
+        state: 'closed',
+        closureReason: 'not_planned',
+        closureDetail: 'Expected.',
+      }),
     })
     store.reconcileRoutineCandidates('2026-08-13T01:04:00.000Z')
     store.recordAgentTurn(turn(found, 'routine_scan'))

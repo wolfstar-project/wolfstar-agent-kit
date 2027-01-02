@@ -56,7 +56,10 @@ export function parseAgentSlots(value: unknown, limits: AgentSlotLimits): { host
   const ceiling = input.host === 'hogwild' ? limits.hogwildCeiling : limits.desktopCeiling
   if (!Number.isSafeInteger(input.slots) || Number(input.slots) < 0 || Number(input.slots) > ceiling)
     throw new Error(`Agent slots must be a whole number from 0 to ${ceiling}.`)
-  return { host: input.host, slots: Number(input.slots) }
+  return {
+    host: input.host,
+    slots: Number(input.slots),
+  }
 }
 
 /** The desktop helps only after Hogwild fills every local Agent slot. */
@@ -139,9 +142,12 @@ export function createHostAgentPool(options: {
           const select = (): AgentHost | null => {
             const state = read()
             if (pinned !== null && refused.has(pinned)) return null
-            if (pinned === 'desktop')
+            if (pinned === 'desktop') {
               return state.desktopAvailable && state.desktopActive < state.desktopMaximum ? 'desktop' : null
-            if (pinned === 'hogwild') return state.localActive < state.localMaximum ? 'hogwild' : null
+            }
+            if (pinned === 'hogwild') {
+              return state.localActive < state.localMaximum ? 'hogwild' : null
+            }
             return agentHost(state, refused)
           }
           while (true) {

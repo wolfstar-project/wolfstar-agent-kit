@@ -16,9 +16,16 @@ async function workspace() {
 }
 const evidence = {
   observedAt: '2026-10-10T07:00:00Z',
-  workflowRuns: { _tag: 'Available' as const, entries: [{ id: 12, name: 'CI' }], truncated: false },
+  workflowRuns: {
+    _tag: 'Available' as const,
+    entries: [{ id: 12, name: 'CI' }],
+    truncated: false,
+  },
 }
-const checkout = { sha: 'a'.repeat(40), observedAt: '2026-10-10T07:00:00Z' }
+const checkout = {
+  sha: 'a'.repeat(40),
+  observedAt: '2026-10-10T07:00:00Z',
+}
 
 it('delivers scoped metadata through a private collector file', async () => {
   const root = await workspace()

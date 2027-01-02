@@ -27,7 +27,7 @@ import { createGitServiceUpdateSource } from './service-update.ts'
 import { startAgentService } from './service.ts'
 import { describeStopOutcome, stopWithin } from './shutdown.ts'
 import { openJournalStore } from './store.ts'
-import { replayStoredIssueTriage, replayStoredTriage } from './triage-evaluation.ts'
+import { replayStoredIssueTriage } from './triage-evaluation.ts'
 import { parseTrustedContributorChange } from './trusted-contributors.ts'
 import { agentWorktreeLeaseKey, listSweepableAgentWorktrees, sweepAgentWorktrees } from './worktree.ts'
 
@@ -106,7 +106,10 @@ async function loadControlClient(
   if (baseUrl === undefined) {
     const configuration = await loadConfig(configPath).catch((error: unknown) =>
       err([
-        { path: '$', message: error instanceof Error ? error.message : 'The configuration file could not be read.' },
+        {
+          path: '$',
+          message: error instanceof Error ? error.message : 'The configuration file could not be read.',
+        },
       ]),
     )
     if (configuration._tag === 'Err') {
@@ -125,8 +128,12 @@ async function loadControlClient(
   const password = await loadDashboardPassword(passwordPath).catch((error: unknown) =>
     err(error instanceof Error ? error.message : 'The dashboard password file could not be read.'),
   )
-  if (password._tag === 'Err')
-    return { _tag: 'Err' as const, error: { _tag: 'ConfigurationFailure' as const, message: password.error } }
+  if (password._tag === 'Err') {
+    return {
+      _tag: 'Err' as const,
+      error: { _tag: 'ConfigurationFailure' as const, message: password.error },
+    }
+  }
 
   return createControlClient({
     authentication: { _tag: 'Basic', password: password.value },
@@ -187,30 +194,34 @@ function controlTaskCommand(input: { name: 'activity' | 'cancel'; description: s
       }
       await runControl(args, (client) =>
         input.name === 'activity'
-          ? client
-              .activity(parsedTaskId.value)
-              .then((result) =>
-                result._tag === 'Err'
-                  ? result
-                  : { _tag: 'Ok', value: { taskId: parsedTaskId.value, activity: result.value } },
-              )
+          ? client.activity(parsedTaskId.value).then((result) =>
+              result._tag === 'Err'
+                ? result
+                : {
+                    _tag: 'Ok',
+                    value: { taskId: parsedTaskId.value, activity: result.value },
+                  },
+            )
           : client.cancelTask(parsedTaskId.value),
       )
     },
   })
 }
 
-function approvalCommand(name: 'approve-issue' | 'review-and-repair', description: string) {
+function approvalCommand(name: 'approve-issue', description: string) {
   return defineCommand({
     meta: { name, description },
     args: {
       ...controlConnectionArguments,
       repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
-      number: { type: 'string', description: 'Issue or pull request number.', required: true },
+      number: { type: 'string', description: 'Issue number.', required: true },
       revision: { type: 'string', description: 'Exact Revision ID from the Service.', required: true },
     },
     async run({ args }) {
-      const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+      const target = parsePullRequestWatchTarget({
+        repository: args.repository,
+        number: Number(args.number),
+      })
       if (target._tag === 'Err' || !/^[a-f\d]{64}$/.test(args.revision)) {
         writeJson(
           {
@@ -222,14 +233,9 @@ function approvalCommand(name: 'approve-issue' | 'review-and-repair', descriptio
         process.exitCode = 1
         return
       }
-      if (name === 'approve-issue')
-        await runControl(args, (client) =>
-          client.approveIssue(target.value.repository, target.value.number, args.revision),
-        )
-      else
-        await runControl(args, (client) =>
-          client.reviewAndRepair(target.value.repository, target.value.number, args.revision),
-        )
+      await runControl(args, (client) =>
+        client.approveIssue(target.value.repository, target.value.number, args.revision),
+      )
     },
   })
 }
@@ -303,9 +309,15 @@ const controlCommand = defineCommand({
         name: 'trust-contributor',
         description: 'Trust one GitHub account for analysis in the pilot repository.',
       },
-      args: { ...controlConnectionArguments, login: { type: 'string', description: 'GitHub login.', required: true } },
+      args: {
+        ...controlConnectionArguments,
+        login: { type: 'string', description: 'GitHub login.', required: true },
+      },
       async run({ args }) {
-        const change = parseContributorTrustChange({ action: 'grant', login: args.login.replace(/^@/, '') })
+        const change = parseContributorTrustChange({
+          action: 'grant',
+          login: args.login.replace(/^@/, ''),
+        })
         if (change === undefined) {
           writeJson(
             { _tag: 'InvalidContributorTrust', message: 'Set a valid GitHub login.' } satisfies ControlCommandError,
@@ -324,7 +336,10 @@ const controlCommand = defineCommand({
         'account-id': { type: 'string', description: 'GitHub account ID from contributor-analysis.', required: true },
       },
       async run({ args }) {
-        const change = parseContributorTrustChange({ action: 'revoke', accountId: Number(args['account-id']) })
+        const change = parseContributorTrustChange({
+          action: 'revoke',
+          accountId: Number(args['account-id']),
+        })
         if (change === undefined || !/^[1-9]\d*$/.test(args['account-id'])) {
           writeJson(
             {
@@ -340,39 +355,6 @@ const controlCommand = defineCommand({
       },
     }),
     'approve-issue': approvalCommand('approve-issue', 'Approve work on an exact Issue Revision.'),
-    'review-and-repair': approvalCommand(
-      'review-and-repair',
-      'Approve Review and Repair for an exact pull request Revision.',
-    ),
-    reviews: defineCommand({
-      meta: {
-        name: 'reviews',
-        description: 'Show automated review runs, findings, and Review gates for one pull request.',
-      },
-      args: {
-        ...controlConnectionArguments,
-        repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
-        number: { type: 'string', description: 'Pull request number.', required: true },
-        head: { type: 'string', description: 'Optional full head SHA.' },
-      },
-      async run({ args }) {
-        const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
-        if (target._tag === 'Err' || (args.head !== undefined && !/^[a-f\d]{40}$/.test(args.head))) {
-          writeJson(
-            {
-              _tag: 'InvalidReviewTarget',
-              message: target._tag === 'Err' ? target.error : 'Set head to one full head SHA.',
-            } satisfies ControlCommandError,
-            process.stderr,
-          )
-          process.exitCode = 1
-          return
-        }
-        await runControl(args, (client) =>
-          client.reviews({ ...target.value, ...(args.head === undefined ? {} : { head: args.head }) }),
-        )
-      },
-    }),
     'register-completion': defineCommand({
       meta: { name: 'register-completion', description: 'Register a pull request for delivery checks after merge.' },
       args: {
@@ -381,7 +363,10 @@ const controlCommand = defineCommand({
         number: { type: 'string', description: 'Pull request number.', required: true },
       },
       async run({ args }) {
-        const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+        const target = parsePullRequestWatchTarget({
+          repository: args.repository,
+          number: Number(args.number),
+        })
         if (target._tag === 'Err') {
           writeJson(
             { _tag: 'InvalidCompletionTarget', message: target.error } satisfies ControlCommandError,
@@ -407,7 +392,10 @@ const controlCommand = defineCommand({
         'timeout-seconds': { type: 'string', description: 'Optional watch duration from 1 to 86400 seconds.' },
       },
       async run({ args }) {
-        const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+        const target = parsePullRequestWatchTarget({
+          repository: args.repository,
+          number: Number(args.number),
+        })
         const until = args.until
         const timeoutSeconds = args['timeout-seconds'] === undefined ? undefined : Number(args['timeout-seconds'])
         if (target._tag === 'Err' || (until !== 'attention' && until !== 'review' && until !== 'merged')) {
@@ -528,9 +516,15 @@ const controlCommand = defineCommand({
       async run({ args }) {
         const item =
           args.issue !== undefined
-            ? { _tag: 'Issue', number: Number(args.issue) }
+            ? {
+                _tag: 'Issue',
+                number: Number(args.issue),
+              }
             : args['pull-request'] !== undefined
-              ? { _tag: 'PullRequest', number: Number(args['pull-request']) }
+              ? {
+                  _tag: 'PullRequest',
+                  number: Number(args['pull-request']),
+                }
               : undefined
         const parsed =
           args.issue !== undefined && args['pull-request'] !== undefined
@@ -556,9 +550,14 @@ const controlCommand = defineCommand({
       args: controlConnectionArguments,
       run: ({ args }) =>
         runControl(args, (client) =>
-          client
-            .incidents()
-            .then((result) => (result._tag === 'Err' ? result : { _tag: 'Ok', value: { incidents: result.value } })),
+          client.incidents().then((result) =>
+            result._tag === 'Err'
+              ? result
+              : {
+                  _tag: 'Ok',
+                  value: { incidents: result.value },
+                },
+          ),
         ),
     }),
     activity: controlTaskCommand({ name: 'activity', description: 'Show recent activity for one active Task.' }),
@@ -601,7 +600,14 @@ const controlCommand = defineCommand({
               limit,
               ...(stream === undefined ? {} : { stream }),
             })
-            .then((result) => (result._tag === 'Err' ? result : { _tag: 'Ok', value: { events: result.value } })),
+            .then((result) =>
+              result._tag === 'Err'
+                ? result
+                : {
+                    _tag: 'Ok',
+                    value: { events: result.value },
+                  },
+            ),
         )
       },
     }),
@@ -650,28 +656,6 @@ const controlCommand = defineCommand({
       run: ({ args }) => runControl(args, (client) => client.update(args.commit)),
     }),
     cancel: controlTaskCommand({ name: 'cancel', description: 'Cancel one active or queued Task.' }),
-    'recover-repair': defineCommand({
-      meta: {
-        name: 'recover-repair',
-        description:
-          'Preview recovery from a saved Repair commit. Use --apply to run checks before opening a pull request.',
-      },
-      args: {
-        ...controlConnectionArguments,
-        task: { type: 'string', description: 'Task ID for the Repair you want to recover.', required: true },
-        commit: { type: 'string', description: 'Full SHA of the saved Repair commit.', required: true },
-        apply: { type: 'boolean', description: 'Start recovery and run the checks again.', default: false },
-        'expected-base': { type: 'string', description: 'Base SHA from the recovery preview.' },
-      },
-      run: ({ args }) =>
-        runControl(args, (client) =>
-          client.recoverRepair(
-            args.apply
-              ? { _tag: 'Apply', taskId: args.task, commitSha: args.commit, expectedBase: args['expected-base'] ?? '' }
-              : { _tag: 'Plan', taskId: args.task, commitSha: args.commit },
-          ),
-        ),
-    }),
     'resolve-incident': defineCommand({
       meta: { name: 'resolve-incident', description: 'Resolve one exact incident with verified evidence.' },
       args: {
@@ -695,35 +679,6 @@ const controlCommand = defineCommand({
           return
         }
         await runControl(args, (client) => client.resolveIncident(parsed.value))
-      },
-    }),
-    'stop-review': defineCommand({
-      meta: { name: 'stop-review', description: 'Stop automated review for one pull request head commit.' },
-      args: {
-        ...controlConnectionArguments,
-        repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
-        number: { type: 'string', description: 'Pull request number.', required: true },
-        head: { type: 'string', description: 'Exact head commit SHA.', required: true },
-      },
-      async run({ args }) {
-        const number = Number(args.number)
-        if (
-          !/^[^/]+\/[^/]+$/.test(args.repository) ||
-          !Number.isSafeInteger(number) ||
-          number < 1 ||
-          !/^[a-f\d]{40}$/.test(args.head)
-        ) {
-          writeJson(
-            {
-              _tag: 'InvalidReviewTarget',
-              message: 'Set a valid repository, pull request number, and head commit.',
-            } satisfies ControlCommandError,
-            process.stderr,
-          )
-          process.exitCode = 1
-          return
-        }
-        await runControl(args, (client) => client.stopReview(args.repository, number, args.head))
       },
     }),
     'rerun-issue': defineCommand({
@@ -882,53 +837,6 @@ const rootArguments = {
   config: configArgument,
 }
 
-const evaluateTriage = defineCommand({
-  meta: {
-    name: 'evaluate-triage',
-    description: 'Replay saved pull request triage decisions and suggest when to skip automated review.',
-  },
-  args: {
-    ...rootArguments,
-    limit: {
-      type: 'string',
-      alias: 'l',
-      description: 'Newest decisions to replay.',
-      default: '100',
-    },
-  },
-  async run({ args }) {
-    const parsed = await loadConfig(resolve(args.config))
-    if (parsed._tag === 'Err')
-      throw new Error(parsed.error.map((issue) => `${issue.path}: ${issue.message}`).join('\n'))
-    const classification = parsed.value.classification
-    if (classification._tag !== 'Enabled')
-      throw new Error('Add a classification block to the configuration before running this command.')
-    const token = await loadClassificationToken(classification.tokenPath)
-    if (token._tag === 'Err') throw new Error(token.error.map((issue) => `${issue.path}: ${issue.message}`).join('\n'))
-    const limit = Number.parseInt(args.limit ?? '100', 10)
-    if (!Number.isInteger(limit) || limit < 1) throw new Error('--limit needs a whole number above zero.')
-    const summary = await replayStoredTriage({
-      journalPath: parsed.value.storage.path,
-      limit,
-      classification: createClassificationSource({
-        client: jev({
-          accountId: classification.accountId,
-          apiToken: token.value,
-          ...(classification.gatewayId === undefined ? {} : { gatewayId: classification.gatewayId }),
-          model: classification.model,
-        }),
-      }),
-      log: (line) => consola.info(line),
-    })
-    consola.success(
-      `Replayed ${summary.replayed} pull request triage decisions. The classifier answered ${summary.classified}. Saved decisions without a list of changed files: ${summary.skippedWithoutFiles}.`,
-    )
-    consola.info(
-      `Suggested threshold for skipping review is ${summary.suggestion.band}. It matched ${summary.suggestion.agreed} of ${summary.classified} saved decisions. It would skip review for ${summary.suggestion.skipsAdded} decisions marked for review.`,
-    )
-  },
-})
-
 const evaluateIssueTriage = defineCommand({
   meta: {
     name: 'evaluate-issue-triage',
@@ -1001,7 +909,6 @@ const rootSubCommandNames = [
   'combine-service-state',
   'sweep-worktrees',
   'control',
-  'evaluate-triage',
   'evaluate-issue-triage',
 ]
 
@@ -1017,7 +924,6 @@ const command = defineCommand({
     'combine-service-state': combineState,
     'sweep-worktrees': sweepWorktrees,
     control: controlCommand,
-    'evaluate-triage': evaluateTriage,
     'evaluate-issue-triage': evaluateIssueTriage,
   },
   async run({ args, rawArgs }) {
@@ -1102,11 +1008,20 @@ function hasTaskArgument(rawArgs: readonly string[]): boolean {
 }
 
 function parseControlCliInvocation(rawArgs: readonly string[]): ControlCliInvocation {
-  if (rawArgs[0] !== 'control' || rawArgs.some((argument) => argument === '--help' || argument === '-h'))
-    return { _tag: 'Run', rawArgs: [...rawArgs] }
+  if (rawArgs[0] !== 'control' || rawArgs.some((argument) => argument === '--help' || argument === '-h')) {
+    return {
+      _tag: 'Run',
+      rawArgs: [...rawArgs],
+    }
+  }
 
   const subCommands = controlCommand.subCommands
-  if (typeof subCommands !== 'object' || subCommands === null) return { _tag: 'Run', rawArgs: [...rawArgs] }
+  if (typeof subCommands !== 'object' || subCommands === null) {
+    return {
+      _tag: 'Run',
+      rawArgs: [...rawArgs],
+    }
+  }
 
   // citty dispatches on the first positional argument, so connection options
   // between `control` and the nested command name must not hide the name.

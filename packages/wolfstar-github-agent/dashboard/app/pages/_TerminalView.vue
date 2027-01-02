@@ -54,7 +54,9 @@ const canvas = useTemplateRef('canvas')
 const input = useTemplateRef('input')
 const phoneInput = useMediaQuery('(pointer: coarse)')
 const draft = defineModel<string>('draft', { default: '' })
-const submission = defineModel<TerminalSubmission>('submission', { default: () => ({ _tag: 'Editing' }) })
+const submission = defineModel<TerminalSubmission>('submission', {
+  default: () => ({ _tag: 'Editing' }),
+})
 const reading = defineModel<{ snapshot?: string; offset: number; top: number } | null>('reading', { default: null })
 const retainedSnapshot = defineModel<string | null>('retainedSnapshot', { default: null })
 submission.value = interruptTerminalSubmission(submission.value)
@@ -76,12 +78,48 @@ watch(
   },
 )
 const phoneKeys = [
-  { key: 'ArrowUp', code: 'ArrowUp', shiftKey: false, label: '↑', ariaLabel: 'Arrow up' },
-  { key: 'ArrowLeft', code: 'ArrowLeft', shiftKey: false, label: '←', ariaLabel: 'Arrow left' },
-  { key: 'ArrowDown', code: 'ArrowDown', shiftKey: false, label: '↓', ariaLabel: 'Arrow down' },
-  { key: 'ArrowRight', code: 'ArrowRight', shiftKey: false, label: '→', ariaLabel: 'Arrow right' },
-  { key: 'Tab', code: 'Tab', shiftKey: false, label: 'Tab', ariaLabel: 'Tab' },
-  { key: 'Tab', code: 'Tab', shiftKey: true, label: 'Shift+Tab', ariaLabel: 'Shift+Tab' },
+  {
+    key: 'ArrowUp',
+    code: 'ArrowUp',
+    shiftKey: false,
+    label: '↑',
+    ariaLabel: 'Arrow up',
+  },
+  {
+    key: 'ArrowLeft',
+    code: 'ArrowLeft',
+    shiftKey: false,
+    label: '←',
+    ariaLabel: 'Arrow left',
+  },
+  {
+    key: 'ArrowDown',
+    code: 'ArrowDown',
+    shiftKey: false,
+    label: '↓',
+    ariaLabel: 'Arrow down',
+  },
+  {
+    key: 'ArrowRight',
+    code: 'ArrowRight',
+    shiftKey: false,
+    label: '→',
+    ariaLabel: 'Arrow right',
+  },
+  {
+    key: 'Tab',
+    code: 'Tab',
+    shiftKey: false,
+    label: 'Tab',
+    ariaLabel: 'Tab',
+  },
+  {
+    key: 'Tab',
+    code: 'Tab',
+    shiftKey: true,
+    label: 'Shift+Tab',
+    ariaLabel: 'Shift+Tab',
+  },
 ]
 const phoneArrowKeys = computed(() => phoneKeys.filter((item) => item.key.startsWith('Arrow')))
 const phoneModifierKeys = computed(() => phoneKeys.filter((item) => !item.key.startsWith('Arrow')))
@@ -243,13 +281,38 @@ const hasCopyableOutput = computed(() => Boolean(selectedTerminalText.value || t
 const copyLabel = computed(() => (selectedTerminalText.value ? 'Copy selection' : 'Copy output'))
 const terminalMenuItems = computed(() => [
   ...(hasCopyableOutput.value
-    ? [[{ label: copyLabel.value, icon: 'i-octicon-copy-16', class: 'min-h-11', onSelect: copyTerminalOutput }]]
+    ? [
+        [
+          {
+            label: copyLabel.value,
+            icon: 'i-octicon-copy-16',
+            class: 'min-h-11',
+            onSelect: copyTerminalOutput,
+          },
+        ],
+      ]
     : []),
   ...(history.value && canAcquireWriter.value
-    ? [[{ label: 'Use terminal', class: 'min-h-11', onSelect: () => send({ type: 'AcquireWriter' }) }]]
+    ? [
+        [
+          {
+            label: 'Use terminal',
+            class: 'min-h-11',
+            onSelect: () => send({ type: 'AcquireWriter' }),
+          },
+        ],
+      ]
     : []),
   ...(writable.value
-    ? [[{ label: 'Release terminal', class: 'min-h-11', onSelect: () => send({ type: 'ReleaseWriter' }) }]]
+    ? [
+        [
+          {
+            label: 'Release terminal',
+            class: 'min-h-11',
+            onSelect: () => send({ type: 'ReleaseWriter' }),
+          },
+        ],
+      ]
     : []),
 ])
 useIntervalFn(() => {
@@ -357,7 +420,13 @@ function showHistory(page: NonNullable<typeof history.value>) {
       ? prior.offset - page.offset
       : 0
   const top = added ? (container.value?.scrollTop ?? 0) + added * historyLineHeight : reading.value?.top
-  history.value = added && prior ? { ...page, lines: [...page.lines.slice(0, added), ...prior.lines] } : page
+  history.value =
+    added && prior
+      ? {
+          ...page,
+          lines: [...page.lines.slice(0, added), ...prior.lines],
+        }
+      : page
   retainedSnapshot.value = terminalHistoryAfterPage(
     { reading: reading.value, retainedSnapshot: retainedSnapshot.value },
     page.snapshot,
@@ -446,7 +515,14 @@ function connect() {
   socket = next
   connectTimeout.start()
   next.onopen = () => {
-    if (socket === next) send({ type: 'Attach', protocol: 1, viewId, generation: session.generation })
+    if (socket === next) {
+      send({
+        type: 'Attach',
+        protocol: 1,
+        viewId,
+        generation: session.generation,
+      })
+    }
   }
   next.onmessage = (event) => {
     if (socket !== next) return

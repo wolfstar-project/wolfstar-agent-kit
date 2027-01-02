@@ -114,7 +114,9 @@ interface RoutineRow {
 }
 
 const iso = (at: number): string => new Date(at).toISOString()
-const work = (kind: string): AgentRole => (kind === 'resolve_conflict' ? 'conflict_resolution' : kind) as AgentRole
+function work(kind: string): AgentRole {
+  return (kind === 'resolve_conflict' ? 'conflict_resolution' : kind) as AgentRole
+}
 
 export function createTimelineStore(database: DatabaseSync): TimelineStore {
   const canonicalRepository = database.prepare(
@@ -243,7 +245,11 @@ export function createTimelineStore(database: DatabaseSync): TimelineStore {
       count: number
     }>
     for (const row of rows) counts[row.minute - firstMinute] = row.count
-    return { start: iso(buckets.start), bucketSeconds: 60, counts }
+    return {
+      start: iso(buckets.start),
+      bucketSeconds: 60,
+      counts,
+    }
   }
 
   function tasks(window: TimelineWindow): TimelineTaskRecord[] {
@@ -323,10 +329,18 @@ export function createTimelineStore(database: DatabaseSync): TimelineStore {
         return parsed._tag === 'Ok' ? [{ expression: parsed.value, timeZone: routine.time_zone, routine }] : []
       }),
     )
-    const instants = cronInstants({ schedules, from, to, limit: upcomingPerRoutine })
+    const instants = cronInstants({
+      schedules,
+      from,
+      to,
+      limit: upcomingPerRoutine,
+    })
     const byRoutine = new Map<string, { routine: RoutineRow; at: Set<number> }>()
     schedules.forEach((schedule, index) => {
-      const entry = byRoutine.get(schedule.routine.id) ?? { routine: schedule.routine, at: new Set<number>() }
+      const entry = byRoutine.get(schedule.routine.id) ?? {
+        routine: schedule.routine,
+        at: new Set<number>(),
+      }
       instants[index]!.forEach((at) => entry.at.add(at.getTime()))
       byRoutine.set(schedule.routine.id, entry)
     })
@@ -343,7 +357,10 @@ export function createTimelineStore(database: DatabaseSync): TimelineStore {
           })),
       )
       .sort((a, b) => a.at - b.at || a.routineId.localeCompare(b.routineId))
-      .map((instant) => ({ ...instant, at: iso(instant.at) }))
+      .map((instant) => ({
+        ...instant,
+        at: iso(instant.at),
+      }))
   }
 
   function itemEvents(window: TimelineWindow): TimelineItemEvent[] {

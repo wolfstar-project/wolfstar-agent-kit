@@ -1,6 +1,5 @@
 import type { GitHubIssuePublisher } from '../src/github.ts'
 import type { Trial } from '../src/trials.ts'
-import type { ReviewGates } from '../src/types.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { candidateIssueCommands, createCandidateIssueController } from '../src/candidate-issue-controller.ts'
 import { ok } from '../src/result.ts'
@@ -66,16 +65,6 @@ const discussionTrial: Trial = {
   },
 }
 
-const pathRuleTrial: Trial = {
-  _tag: 'Measured',
-  id: 'path-rule',
-  title: '4. Path rule',
-  start: { _tag: 'FirstEvent', stream: 'review_run', event: 'path_rule_shadow' },
-  weeks: 2,
-  ...trialText,
-  measure: { _tag: 'PathRuleShadow', minimumFlaggedShare: 0.15, listLimit: 20 },
-}
-
 function agentRun(repository: string, issues: number): string {
   return `daily-checkin on ${repository} | 2 found | ${issues} new | 0 already known | 0 outside allowed scope | 0 over 5 files | ${issues} issues requested`
 }
@@ -93,7 +82,12 @@ function settleCheckin(
 ): void {
   const routineId = `${repository}:daily-checkin`
   const opened = new Date(Date.parse(scheduledFor) + 60_000).toISOString()
-  store.openRoutineRun({ routineId, scheduledFor, specSha: 'abc123', at: opened })
+  store.openRoutineRun({
+    routineId,
+    scheduledFor,
+    specSha: 'abc123',
+    at: opened,
+  })
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const run = store.claimNextRoutineRun('worker-1', opened, 60 * 60_000)
     if (run === null) throw new Error(`Expected the ${repository} run at ${scheduledFor}.`)
@@ -107,7 +101,14 @@ function settleCheckin(
         usage:
           outcome.input === undefined
             ? { _tag: 'Unavailable' }
-            : { _tag: 'Available', input: outcome.input, cachedInput: 0, cacheWrite: 0, output: 1, reasoning: 0 },
+            : {
+                _tag: 'Available',
+                input: outcome.input,
+                cachedInput: 0,
+                cacheWrite: 0,
+                output: 1,
+                reasoning: 0,
+              },
       })
       return
     }
@@ -119,8 +120,9 @@ function settleCheckin(
         at: opened,
         reason: 'The provider failed.',
       }) === 'Failed'
-    )
+    ) {
       return
+    }
   }
 }
 
@@ -276,8 +278,16 @@ describe('daily-checkin when changed trial', () => {
     expect(reading.metrics.scheduleMismatches).toEqual([])
 
     expect(reading.keep.map((rule) => rule._tag)).toEqual(['Met', 'Met'])
-    expect(reading.kill).toEqual([{ _tag: 'OwnerCheck', detail: expect.stringContaining('3 unchanged runs') }])
-    expect(reading.suggestion).toEqual({ verdict: 'Continue', reason: expect.stringContaining('Week 3 of 4') })
+    expect(reading.kill).toEqual([
+      {
+        _tag: 'OwnerCheck',
+        detail: expect.stringContaining('3 unchanged runs'),
+      },
+    ])
+    expect(reading.suggestion).toEqual({
+      verdict: 'Continue',
+      reason: expect.stringContaining('Week 3 of 4'),
+    })
     expect(reading.markdown).toContain('| Issues requested, `when: changed` | 0 | 0.5 | 0.5 |')
     expect(reading.markdown).toContain('| Agent runs, every run | 2 | 2 | 1 |')
   })
@@ -328,11 +338,21 @@ describe('discussion route shadow trial', () => {
       externalId: `issue-${number}-${at}`,
       observedAt: at,
       source: 'poll',
-      subject: issueItem({ number, author: 'wolfstar-project', updatedAt: at, title: `Issue ${number} at ${at}` }),
+      subject: issueItem({
+        number,
+        author: 'wolfstar-project',
+        updatedAt: at,
+        title: `Issue ${number} at ${at}`,
+      }),
       issueTriage: {
         _tag: 'AgentTriage',
         reason: 'The Issue triage band is not configured.',
-        reading: { mode: 'Shadow', band: 0.9, needsCodebaseReview: 0.1, ...reading },
+        reading: {
+          mode: 'Shadow',
+          band: 0.9,
+          needsCodebaseReview: 0.1,
+          ...reading,
+        },
       },
     })
     if (inserted._tag !== 'Inserted') throw new Error(`Expected a new Revision for issue ${number}.`)
@@ -365,105 +385,17 @@ describe('discussion route shadow trial', () => {
       },
     ])
     expect(reading.keep.map((rule) => rule._tag)).toEqual(['OwnerCheck', 'Met'])
-    expect(reading.kill).toEqual([{ _tag: 'OwnerCheck', detail: expect.stringContaining('1 issue') }])
+    expect(reading.kill).toEqual([
+      {
+        _tag: 'OwnerCheck',
+        detail: expect.stringContaining('1 issue'),
+      },
+    ])
     expect(reading.suggestion.verdict).toBe('Continue')
     expect(reading.markdown).toContain(
       '[wolfstar-project/example#1](https://github.com/wolfstar-project/example/issues/1)',
     )
     expect(reading.markdown).not.toContain('Issue 1 at')
-  })
-})
-
-describe('path rule shadow trial', () => {
-  function gates(failed?: keyof ReviewGates): ReviewGates {
-    const passed = { _tag: 'Passed' as const, evidence: [{ label: 'fixture', sha256: 'e'.repeat(64) }] }
-    const gates: ReviewGates = { merge: passed, review: passed, ci: passed }
-    return failed === undefined
-      ? gates
-      : { ...gates, [failed]: { _tag: 'Failed', reason: 'Fixture failure.', evidence: [] } }
-  }
-
-  function reviewHead(
-    store: Store,
-    number: number,
-    flagged: boolean,
-    outcomes: Array<{ at: string; failed?: keyof ReviewGates }>,
-  ): void {
-    const headSha = String(number).repeat(20).slice(0, 40)
-    const observed = store.recordObservation({
-      externalId: `pull-${number}`,
-      observedAt: outcomes[0]!.at,
-      source: 'poll',
-      subject: pullRequestItem({ number, headSha, mergeState: 'clean' }),
-      pullRequestTriage: {
-        _tag: 'Required',
-        reason: 'rule: the classification service is not configured, so Review runs.',
-        source: 'rule',
-      },
-      ...(flagged ? { pathRuleShadow: { verdict: 'ProseOnly' as const, fileCount: 2 } } : {}),
-    })
-    if (observed._tag !== 'Inserted') throw new Error(`Expected pull request ${number}.`)
-    for (const [index, outcome] of outcomes.entries()) {
-      const recorded = store.recordReviewRun({
-        id: `review-${number}-${index}`,
-        repository: 'wolfstar-project/example',
-        pullRequestNumber: number,
-        revisionId: observed.revisionId,
-        headSha,
-        provider: 'codex',
-        sessionId: `session-${number}-${index}`,
-        model: 'gpt-5.6-sol',
-        agentVersion: '1.0.0',
-        skillDigest: 'f'.repeat(64),
-        startedAt: outcome.at,
-        completedAt: outcome.at,
-        gates: gates(outcome.failed),
-        confidence: 90,
-        findings: [],
-      })
-      if (recorded._tag !== 'Inserted')
-        throw new Error(`Expected Review run ${index} of pull request ${number}: ${JSON.stringify(recorded)}`)
-    }
-  }
-
-  it('reports not started, never a zero share, before any head is flagged', () => {
-    const store = createStore(['wolfstar-project/example'])
-    reviewHead(store, 26, false, [{ at: '2026-11-20T00:00:00.000Z' }])
-
-    const [reading] = collectTrialReportEvidence(store, new Date('2026-11-25T00:00:00.000Z'), [pathRuleTrial]).trials
-    if (reading?._tag !== 'Measured') throw new Error('Expected a measured path rule trial.')
-
-    expect(reading.state._tag).toBe('NotStarted')
-    expect(reading.metrics).toBeNull()
-    expect(reading.keep.map((rule) => rule._tag)).toEqual(['NotYetMeasurable', 'NotYetMeasurable'])
-    expect(reading.suggestion.verdict).toBe('Continue')
-    expect(reading.markdown).not.toContain('0%')
-  })
-
-  it('judges each head by its latest Review run and lists the flagged heads that ended Blocked', () => {
-    const store = createStore(['wolfstar-project/example'])
-    reviewHead(store, 24, true, [{ at: '2026-11-19T00:00:00.000Z', failed: 'review' }])
-    reviewHead(store, 25, true, [{ at: '2026-11-19T01:00:00.000Z', failed: 'ci' }, { at: '2026-11-19T02:00:00.000Z' }])
-    reviewHead(store, 26, false, [{ at: '2026-11-20T00:00:00.000Z' }])
-
-    const [reading] = collectTrialReportEvidence(store, new Date('2026-11-25T00:00:00.000Z'), [pathRuleTrial]).trials
-    if (reading?._tag !== 'Measured' || reading.metrics?._tag !== 'PathRuleShadow')
-      throw new Error('Expected a measured path rule trial.')
-
-    expect(reading.state).toMatchObject({ _tag: 'Running', startedAt: '2026-11-19T00:00:00.000Z', week: 1 })
-    expect(reading.metrics.toDate).toMatchObject({ reviewedHeads: 3, flaggedHeads: 2, flaggedEndedBlocked: 1 })
-    expect(reading.metrics.blockedHeads).toEqual([
-      {
-        pullRequest: 'wolfstar-project/example#24',
-        url: 'https://github.com/wolfstar-project/example/pull/24',
-        headSha: '242424242424',
-        fileCount: 2,
-        failedGates: ['review'],
-      },
-    ])
-    expect(reading.keep.map((rule) => rule._tag)).toEqual(['NotMet', 'Met'])
-    expect(reading.kill).toEqual([{ _tag: 'OwnerCheck', detail: expect.stringContaining('1 flagged head') }])
-    expect(reading.markdown).toContain('failed Review gates: review')
   })
 })
 
@@ -496,7 +428,13 @@ describe('trial report evidence', () => {
 
 describe('suggested trial verdict', () => {
   const ended = { _tag: 'Ended' as const, startedAt: start, endedAt: '2026-12-16T00:00:00.000Z' }
-  const running = { _tag: 'Running' as const, startedAt: start, endsAt: '2026-12-16T00:00:00.000Z', week: 2, weeks: 4 }
+  const running = {
+    _tag: 'Running' as const,
+    startedAt: start,
+    endsAt: '2026-12-16T00:00:00.000Z',
+    week: 2,
+    weeks: 4,
+  }
   const met = { _tag: 'Met' as const, detail: 'Met in the fixture.' }
   const notMet = { _tag: 'NotMet' as const, detail: 'Missed in the fixture.' }
   const ownerCheck = { _tag: 'OwnerCheck' as const, detail: 'Check the fixture runs.' }
@@ -570,7 +508,12 @@ describe('retro follow-through trial', () => {
 
   /** Files one agent-retro Candidate as an issue through the real controller, and merges its fix when asked. */
   async function proposal(store: Store, issueNumber: number, at: string, mergedAt?: string): Promise<void> {
-    store.openRoutineRun({ routineId, scheduledFor: at, specSha: 'abc123', at })
+    store.openRoutineRun({
+      routineId,
+      scheduledFor: at,
+      specSha: 'abc123',
+      at,
+    })
     store.recordCandidates({
       routineId,
       runId: `${routineId}:${at}`,
@@ -615,7 +558,11 @@ describe('retro follow-through trial', () => {
     })
     if (mergedAt === undefined) {
       // Nothing works an unmerged proposal, so it never takes a later proposal's turn.
-      store.dismissItem({ repository: kit, itemNumber: issueNumber, at: later(at, 4) })
+      store.dismissItem({
+        repository: kit,
+        itemNumber: issueNumber,
+        at: later(at, 4),
+      })
       return
     }
     const triage = store.claimNextIssueTriageTask('triage-worker', later(at, 4), 600_000)
@@ -697,7 +644,13 @@ describe('retro follow-through trial', () => {
       repository: kit,
       specSha: 'abc123',
       entries: [
-        { name: 'agent-retro', crons: ['0 7 * * 1'], timeZone: 'Australia/Melbourne', mode: 'propose', enabled: true },
+        {
+          name: 'agent-retro',
+          crons: ['0 7 * * 1'],
+          timeZone: 'Australia/Melbourne',
+          mode: 'propose',
+          enabled: true,
+        },
       ],
       at: '2026-11-01T00:00:00.000Z',
     })
@@ -733,7 +686,12 @@ describe('retro follow-through trial', () => {
       judged: 2,
       mergedShare: 0.5,
     })
-    expect(reading.keep).toEqual([{ _tag: 'Met', detail: expect.stringContaining('1 of 2') }])
+    expect(reading.keep).toEqual([
+      {
+        _tag: 'Met',
+        detail: expect.stringContaining('1 of 2'),
+      },
+    ])
     expect(reading.kill).toEqual([])
     expect(reading.markdown).toContain('| Week 1 | 2 | 2 | 1 | 0 |')
   })
@@ -745,7 +703,12 @@ describe('retro follow-through trial', () => {
     if (reading?._tag !== 'Measured') throw new Error('Expected a measured retro trial.')
 
     expect(reading.state._tag).toBe('Ended')
-    expect(reading.keep).toEqual([{ _tag: 'NotMet', detail: expect.stringContaining('1 of 3') }])
+    expect(reading.keep).toEqual([
+      {
+        _tag: 'NotMet',
+        detail: expect.stringContaining('1 of 3'),
+      },
+    ])
     expect(reading.suggestion).toEqual({
       verdict: 'Revise',
       reason: expect.stringContaining('The agent-retro prompt needs work'),
@@ -761,7 +724,13 @@ describe('retro follow-through trial', () => {
       repository: kit,
       specSha: 'abc123',
       entries: [
-        { name: 'agent-retro', crons: ['0 7 * * 1'], timeZone: 'Australia/Melbourne', mode: 'propose', enabled: true },
+        {
+          name: 'agent-retro',
+          crons: ['0 7 * * 1'],
+          timeZone: 'Australia/Melbourne',
+          mode: 'propose',
+          enabled: true,
+        },
       ],
       at: '2026-11-01T00:00:00.000Z',
     })
@@ -770,229 +739,12 @@ describe('retro follow-through trial', () => {
     const [reading] = collectTrialReportEvidence(store, new Date('2026-11-25T00:00:00.000Z'), [retroTrial]).trials
     if (reading?._tag !== 'Measured' || reading.metrics?._tag !== 'RetroFollowThrough')
       throw new Error('Expected a measured retro trial.')
-    expect(reading.metrics.toDate).toMatchObject({ candidates: 1, issues: 1, judged: 0, mergedShare: null })
-    expect(reading.keep.map((rule) => rule._tag)).toEqual(['NotYetMeasurable'])
-  })
-})
-
-describe('review revert trial', () => {
-  const revertTrial: Trial = {
-    _tag: 'Measured',
-    id: 'review-reverts',
-    title: '8. Reverts after Review',
-    start: { _tag: 'On', at: start },
-    weeks: 8,
-    ...trialText,
-    onMiss: { _tag: 'Revise', what: 'The adversarial-review Skill' },
-    measure: { _tag: 'ReviewReverts', revertDays: 30, maximumReadyRevertedShare: 0.05 },
-  }
-  const passed = { _tag: 'Passed' as const, evidence: [] }
-
-  /** Observes one pull request, optionally reviews its head, then confirms its merge. */
-  function merge(
-    store: Store,
-    number: number,
-    mergedAt: string,
-    outcome: 'Ready' | 'Blocked' | 'None',
-    overrides: Parameters<typeof pullRequestItem>[0] = {},
-  ): void {
-    const headSha = `head-${number}`
-    const open = store.recordPollObservation({
-      observedAt: mergedAt,
-      subject: pullRequestItem({ number, headSha, mergeState: 'clean', updatedAt: mergedAt, ...overrides }),
-    })
-    if (open._tag !== 'Inserted') throw new Error(`Expected pull request ${number}.`)
-    if (outcome !== 'None') {
-      store.recordReviewRun({
-        id: `review-${number}`,
-        repository: 'wolfstar-project/example',
-        pullRequestNumber: number,
-        revisionId: open.revisionId,
-        headSha,
-        provider: 'codex',
-        sessionId: `session-${number}`,
-        model: 'gpt-6.1-sol',
-        agentVersion: '1',
-        skillDigest: 'f'.repeat(64),
-        startedAt: mergedAt,
-        completedAt: mergedAt,
-        confidence: 95,
-        findings: [],
-        gates:
-          outcome === 'Ready'
-            ? { merge: passed, review: passed, ci: passed }
-            : {
-                merge: passed,
-                ci: passed,
-                review: { _tag: 'Failed', reason: 'An Open Review finding.', evidence: [] },
-              },
-      })
-    }
-    const closed = store.recordPollObservation({
-      observedAt: mergedAt,
-      subject: pullRequestItem({
-        number,
-        headSha,
-        mergeState: 'clean',
-        state: 'closed',
-        mergedAt,
-        updatedAt: mergedAt,
-        ...overrides,
-      }),
-    })
-    if (
-      closed._tag !== 'Inserted' ||
-      !store.recordVerifiedPullRequestClosure({
-        repository: 'wolfstar-project/example',
-        pullRequestNumber: number,
-        revisionId: closed.revisionId,
-        headSha,
-        baseSha: 'base123',
-        disposition: { _tag: 'Merged' },
-        at: mergedAt,
-      })
-    )
-      throw new Error(`Expected a confirmed merge of ${number}.`)
-  }
-
-  it('counts reviewed merges and the READY ones a later merge reverted', () => {
-    const store = createStore(['wolfstar-project/example'])
-    merge(store, 24, '2026-11-19T00:00:00.000Z', 'Ready')
-    merge(store, 25, '2026-11-20T00:00:00.000Z', 'Blocked')
-    merge(store, 26, '2026-11-20T01:00:00.000Z', 'None')
-    merge(store, 30, '2026-11-21T00:00:00.000Z', 'None', {
-      title: 'Revert "Fix the broken thing"',
-      body: 'Reverts wolfstar-project/example#24',
-    })
-
-    const [reading] = collectTrialReportEvidence(store, new Date('2026-11-25T00:00:00.000Z'), [revertTrial]).trials
-    if (reading?._tag !== 'Measured' || reading.metrics?._tag !== 'ReviewReverts')
-      throw new Error('Expected a measured revert trial.')
-
-    expect(reading.metrics.rows).toEqual([
-      { openedBy: 'Service', merged: 0, ready: 0, reverted: 0, readyReverted: 0, readyJudged: 0 },
-      { openedBy: 'Person', merged: 2, ready: 1, reverted: 1, readyReverted: 1, readyJudged: 1 },
-    ])
-    expect(reading.metrics.reverted).toEqual([
-      {
-        pullRequest: 'wolfstar-project/example#24',
-        url: 'https://github.com/wolfstar-project/example/pull/24',
-        outcome: 'Ready',
-        revertedBy: 30,
-      },
-    ])
-    expect(reading.keep).toEqual([{ _tag: 'NotMet', detail: expect.stringContaining('1 of 1 judged READY merge') }])
-    expect(reading.kill).toEqual([])
-    expect(reading.markdown).toContain('reverted by #30')
-  })
-
-  it('reports no share until a READY merge has had its revert days', () => {
-    const store = createStore(['wolfstar-project/example'])
-    merge(store, 24, '2026-11-19T00:00:00.000Z', 'Ready')
-
-    const [reading] = collectTrialReportEvidence(store, new Date('2026-11-25T00:00:00.000Z'), [revertTrial]).trials
-    if (reading?._tag !== 'Measured') throw new Error('Expected a measured revert trial.')
-
-    expect(reading.keep.map((rule) => rule._tag)).toEqual(['NotYetMeasurable'])
-    expect(reading.markdown).not.toContain('0%')
-  })
-})
-
-describe('auto merge hold trial', () => {
-  const holdTrial: Trial = {
-    _tag: 'Measured',
-    id: 'auto-merge-holds',
-    title: '9. Why Auto merge holds a READY pull request',
-    start: { _tag: 'FirstEvent', stream: 'review_run', event: 'auto_merge_hold' },
-    weeks: 4,
-    ...trialText,
-    onMiss: { _tag: 'Revise', what: 'The Auto merge scope' },
-    measure: { _tag: 'AutoMergeHolds', maximumHeldOnlyShare: 0.25 },
-  }
-
-  function observe(store: Store, number: number, headSha: string): void {
-    const observed = store.recordObservation({
-      externalId: `pull-${number}-${headSha}`,
-      observedAt: '2026-11-19T00:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ number, headSha, mergeState: 'clean' }),
-    })
-    if (observed._tag !== 'Inserted') throw new Error(`Expected pull request ${number}.`)
-  }
-
-  it('reports not started, never a zero share, before Auto merge holds a head', () => {
-    const store = createStore(['wolfstar-project/example'])
-
-    const [reading] = collectTrialReportEvidence(store, new Date('2026-11-25T00:00:00.000Z'), [holdTrial]).trials
-    if (reading?._tag !== 'Measured') throw new Error('Expected a measured hold trial.')
-
-    expect(reading.state._tag).toBe('NotStarted')
-    expect(reading.metrics).toBeNull()
-    expect(reading.markdown).not.toContain('0%')
-  })
-
-  it('counts held heads per week and reason, and those held only by the confidence bar or the label', () => {
-    const store = createStore(['wolfstar-project/example'])
-    observe(store, 30, 'a'.repeat(40))
-    observe(store, 31, 'b'.repeat(40))
-    observe(store, 32, 'c'.repeat(40))
-    observe(store, 33, 'd'.repeat(40))
-    const hold = (
-      pullRequestNumber: number,
-      headSha: string,
-      cause: 'BelowConfidence' | 'ProtectedPath' | 'NotMergeable' | 'MergeRiskNotContained',
-      at: string,
-      heldOnlyByLabel = false,
-    ) =>
-      store.recordAutoMergeHold({
-        repository: 'wolfstar-project/example',
-        pullRequestNumber,
-        headSha,
-        cause,
-        heldOnlyByLabel,
-        at,
-      })
-    // Week 1.
-    hold(30, 'a'.repeat(40), 'BelowConfidence', '2026-11-19T00:00:00.000Z')
-    hold(31, 'b'.repeat(40), 'ProtectedPath', '2026-11-19T01:00:00.000Z')
-    hold(31, 'b'.repeat(40), 'NotMergeable', '2026-11-19T02:00:00.000Z')
-    hold(32, 'c'.repeat(40), 'MergeRiskNotContained', '2026-11-20T00:00:00.000Z', true)
-    // Week 2. The repeat of an earlier head and reason is not a new hold.
-    hold(30, 'a'.repeat(40), 'BelowConfidence', '2026-11-26T00:00:00.000Z')
-    hold(33, 'd'.repeat(40), 'BelowConfidence', '2026-11-27T00:00:00.000Z')
-
-    const [reading] = collectTrialReportEvidence(store, new Date('2026-11-28T00:00:00.000Z'), [holdTrial]).trials
-    if (reading?._tag !== 'Measured' || reading.metrics?._tag !== 'AutoMergeHolds')
-      throw new Error('Expected a measured hold trial.')
-
-    expect(reading.state).toMatchObject({ _tag: 'Running', startedAt: '2026-11-19T00:00:00.000Z', week: 2 })
-    expect(
-      reading.metrics.weeks.map((week) => [
-        week.week,
-        week.heldHeads,
-        week.heldOnlyByConfidenceBar,
-        week.heldOnlyByLabel,
-      ]),
-    ).toEqual([
-      [1, 3, 1, 1],
-      [2, 1, 1, 0],
-    ])
     expect(reading.metrics.toDate).toMatchObject({
-      heldHeads: 4,
-      heldOnlyByConfidenceBar: 2,
-      heldOnlyByLabel: 1,
-      heldOnlyShare: 0.75,
+      candidates: 1,
+      issues: 1,
+      judged: 0,
+      mergedShare: null,
     })
-    expect(reading.metrics.reasons).toEqual([
-      { cause: 'BelowConfidence', weeks: [1, 1], toDate: 2 },
-      { cause: 'MergeRiskNotContained', weeks: [1, 0], toDate: 1 },
-      { cause: 'NotMergeable', weeks: [1, 0], toDate: 1 },
-      { cause: 'ProtectedPath', weeks: [1, 0], toDate: 1 },
-    ])
-    expect(reading.keep).toEqual([{ _tag: 'NotMet', detail: expect.stringContaining('3 of 4 held heads') }])
-    expect(reading.kill).toEqual([])
-    expect(reading.suggestion.verdict).toBe('Continue')
-    expect(reading.markdown).toContain('| Week 2 | 1 | 1 | 0 |')
-    expect(reading.markdown).toContain('It changes a Protected path.')
+    expect(reading.keep.map((rule) => rule._tag)).toEqual(['NotYetMeasurable'])
   })
 })

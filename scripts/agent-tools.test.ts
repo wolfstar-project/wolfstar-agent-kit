@@ -38,8 +38,21 @@ function fixture() {
     digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
     browser_download_url: 'https://github.com/cli/cli/releases/download/v2.102.0/gh_2.102.0_linux_amd64.tar.gz',
   }
-  const release = { tag_name: 'v2.102.0', prerelease: false, draft: false, assets: [asset] }
-  return { home, bytes, asset, release, tool: managedTools[0], arch: 'x64', download: async () => bytes }
+  const release = {
+    tag_name: 'v2.102.0',
+    prerelease: false,
+    draft: false,
+    assets: [asset],
+  }
+  return {
+    home,
+    bytes,
+    asset,
+    release,
+    tool: managedTools[0],
+    arch: 'x64',
+    download: async () => bytes,
+  }
 }
 
 it('installs a verified executable and skips its unchanged release', async () => {
@@ -61,7 +74,10 @@ it('preserves the installed executable when an archive checksum differs', async 
   const f = fixture()
   await syncAgentTool(f)
   const binary = join(f.home, '.local/share/wolfstar-agent-kit/tools/bin/gh')
-  const release = { ...f.release, assets: [{ ...f.asset, digest: `sha256:${'a'.repeat(64)}` }] }
+  const release = {
+    ...f.release,
+    assets: [{ ...f.asset, digest: `sha256:${'a'.repeat(64)}` }],
+  }
   await expect(syncAgentTool({ ...f, release })).rejects.toThrow('checksum differs')
   expect(execFileSync(binary, ['--version'], { encoding: 'utf8' })).toContain('GNU coreutils')
 })
@@ -70,17 +86,31 @@ it.each([
   { prerelease: true },
   { draft: true },
   { tag_name: '../unsafe' },
-  { assets: [{ name: 'gh_2.102.0_linux_amd64.tar.gz', digest: null }] },
+  {
+    assets: [{ name: 'gh_2.102.0_linux_amd64.tar.gz', digest: null }],
+  },
 ])('refuses unsafe release metadata: %j', (change) => {
   const f = fixture()
-  expect(() => agentToolRelease({ ...f.release, ...change }, f.tool, 'x64')).toThrow()
+  expect(() =>
+    agentToolRelease(
+      {
+        ...f.release,
+        ...change,
+      },
+      f.tool,
+      'x64',
+    ),
+  ).toThrow()
 })
 
 it('refuses downloads outside the official repository', () => {
   const f = fixture()
   expect(() =>
     agentToolRelease(
-      { ...f.release, assets: [{ ...f.asset, browser_download_url: 'https://example.com/archive' }] },
+      {
+        ...f.release,
+        assets: [{ ...f.asset, browser_download_url: 'https://example.com/archive' }],
+      },
       f.tool,
       'x64',
     ),
@@ -110,7 +140,14 @@ it('rejects an executable that disagrees with the browser Node manifest', async 
   const bytes = readFileSync(join(f.home, name))
   const release = `${createHash('sha256').update(bytes).digest('hex')}  ${name}\n`
   const tool = managedTools.find((tool) => tool.name === 'browser-node')!
-  await expect(syncAgentTool({ ...f, tool, release, download: async () => bytes })).rejects.toThrow('pinned version')
+  await expect(
+    syncAgentTool({
+      ...f,
+      tool,
+      release,
+      download: async () => bytes,
+    }),
+  ).rejects.toThrow('pinned version')
   expect(() => statSync(join(f.home, '.local/share/wolfstar-agent-kit/tools/bin/browser-node'))).toThrow()
 })
 
@@ -123,7 +160,13 @@ it('refuses script installers inside an otherwise verified archive', async () =>
     ...f.release,
     assets: [{ ...f.asset, digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}` }],
   }
-  await expect(syncAgentTool({ ...f, release, download: async () => bytes })).rejects.toThrow('native executable')
+  await expect(
+    syncAgentTool({
+      ...f,
+      release,
+      download: async () => bytes,
+    }),
+  ).rejects.toThrow('native executable')
 })
 
 it('installs Codex and its command host from one verified package', async () => {
@@ -145,7 +188,14 @@ it('installs Codex and its command host from one verified package', async () => 
       },
     ],
   }
-  expect(await syncAgentTool({ ...f, tool: managedTools[1], release, download: async () => bytes })).toBe('Updated')
+  expect(
+    await syncAgentTool({
+      ...f,
+      tool: managedTools[1],
+      release,
+      download: async () => bytes,
+    }),
+  ).toBe('Updated')
   expect(
     execFileSync(join(f.home, '.local/share/wolfstar-agent-kit/tools/bin/codex'), ['--version'], { encoding: 'utf8' }),
   ).toContain('GNU coreutils')
@@ -163,11 +213,25 @@ it('installs Codex and its command host from one verified package', async () => 
     }),
   ).toBe('Current')
   rmSync(host)
-  expect(await syncAgentTool({ ...f, tool: managedTools[1], release, download: async () => bytes })).toBe('Updated')
+  expect(
+    await syncAgentTool({
+      ...f,
+      tool: managedTools[1],
+      release,
+      download: async () => bytes,
+    }),
+  ).toBe('Updated')
   expect(execFileSync(host, ['--version'], { encoding: 'utf8' })).toContain('GNU coreutils')
   expect(execFileSync(firstBinary, ['--version'], { encoding: 'utf8' })).toContain('GNU coreutils')
   rmSync(host)
-  expect(await syncAgentTool({ ...f, tool: managedTools[1], release, download: async () => bytes })).toBe('Updated')
+  expect(
+    await syncAgentTool({
+      ...f,
+      tool: managedTools[1],
+      release,
+      download: async () => bytes,
+    }),
+  ).toBe('Updated')
   expect(() => statSync(firstBinary)).toThrow(expect.objectContaining({ code: 'ENOENT' }))
   writeFileSync(join(f.home, 'archive/bin/codex-code-mode-host'), '#!/bin/sh\nexit 0\n')
   execFileSync('/usr/bin/tar', ['-czf', join(f.home, 'codex.tar.gz'), '-C', join(f.home, 'archive'), 'bin'])
@@ -177,7 +241,12 @@ it('installs Codex and its command host from one verified package', async () => 
     assets: [{ ...release.assets[0], digest: `sha256:${createHash('sha256').update(unsafeBytes).digest('hex')}` }],
   }
   await expect(
-    syncAgentTool({ ...f, tool: managedTools[1], release: unsafeRelease, download: async () => unsafeBytes }),
+    syncAgentTool({
+      ...f,
+      tool: managedTools[1],
+      release: unsafeRelease,
+      download: async () => unsafeBytes,
+    }),
   ).rejects.toThrow('native executable')
   expect(execFileSync(host, ['--version'], { encoding: 'utf8' })).toContain('GNU coreutils')
 })
@@ -195,7 +264,14 @@ it('installs OpenCode V2 from its integrity checked npm archive', async () => {
       tarball: 'https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-2.0.27.tgz',
     },
   }
-  expect(await syncAgentTool({ ...f, tool: managedTools[2], release, download: async () => bytes })).toBe('Updated')
+  expect(
+    await syncAgentTool({
+      ...f,
+      tool: managedTools[2],
+      release,
+      download: async () => bytes,
+    }),
+  ).toBe('Updated')
   expect(
     execFileSync(join(f.home, '.local/share/wolfstar-agent-kit/tools/bin/opencode'), ['--version'], {
       encoding: 'utf8',
@@ -213,7 +289,10 @@ it('installs OpenCode V2 from its integrity checked npm archive', async () => {
     syncAgentTool({
       ...f,
       tool: managedTools[2],
-      release: { ...release, dist: { ...release.dist, integrity: `sha512-${Buffer.alloc(64).toString('base64')}` } },
+      release: {
+        ...release,
+        dist: { ...release.dist, integrity: `sha512-${Buffer.alloc(64).toString('base64')}` },
+      },
       download: async () => bytes,
     }),
   ).rejects.toThrow('checksum differs')

@@ -66,7 +66,12 @@ function item(value: Record<string, unknown>): ContributorItem | undefined {
   ) {
     return undefined
   }
-  return { account: author, number: value.number, title: value.title, body: value.body ?? '' }
+  return {
+    account: author,
+    number: value.number,
+    title: value.title,
+    body: value.body ?? '',
+  }
 }
 
 async function boundedJson(response: Response): Promise<unknown> {
@@ -180,7 +185,14 @@ export function createPublicContributorSource(options: {
           const pull = item(value)
           return pull === undefined
             ? []
-            : [{ ...pull, kind: 'pull_request', base: value.base.sha, head: value.head.sha }]
+            : [
+                {
+                  ...pull,
+                  kind: 'pull_request',
+                  base: value.base.sha,
+                  head: value.head.sha,
+                },
+              ]
         }),
       ])
     },
@@ -224,7 +236,13 @@ export function createPublicContributorSource(options: {
         }
         return files.length === 0
           ? err('GitHub did not supply any complete text patches.')
-          : ok({ kind: 'pull_request', base: data.merge_base_commit.sha, head: candidate.head, files, omittedFiles })
+          : ok({
+              kind: 'pull_request',
+              base: data.merge_base_commit.sha,
+              head: candidate.head,
+              files,
+              omittedFiles,
+            })
       }
 
       const commit = await read(`${root}/commits/${encodeURIComponent(candidate.defaultBranch)}`, signal)
@@ -278,7 +296,10 @@ export function createPublicContributorSource(options: {
         if (bytes.length !== entry.size || bytes.includes(0))
           return err('GitHub did not return complete text for the tracked file.')
         remaining -= bytes.length
-        files.push({ path: entry.path, text: bytes.toString('utf8') })
+        files.push({
+          path: entry.path,
+          text: bytes.toString('utf8'),
+        })
       }
       return files.length === 0
         ? err('No tracked project documentation fits the pilot scope.')

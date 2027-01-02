@@ -89,7 +89,12 @@ function fixture(
       pullRequestNumber: 1,
       revisionId: 'revision-1',
       updatedAt: '2026-08-13T01:00:00.000Z',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       repositoryMapping: mapping,
       pullRequest: pullRequestItem({ number: 1, baseSha: staleBaseSha, headSha }),
     },
@@ -175,7 +180,10 @@ describe('conflict worktree', () => {
       root,
       tokens: {
         getToken: () =>
-          Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }),
+          Promise.resolve({
+            _tag: 'Ok',
+            value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+          }),
         invalidate: () => undefined,
       },
     })
@@ -187,7 +195,10 @@ describe('conflict worktree', () => {
         _tag: 'Ok',
         value: expect.objectContaining({
           _tag: 'Conflicted',
-          worktree: expect.objectContaining({ baseSha: currentBaseSha, conflictedFiles: ['file.txt'] }),
+          worktree: expect.objectContaining({
+            baseSha: currentBaseSha,
+            conflictedFiles: ['file.txt'],
+          }),
         }),
       }),
     )
@@ -214,12 +225,20 @@ describe('conflict worktree', () => {
     })
 
     const result = await manager.prepare(
-      { ...task, pullRequest: { ...task.pullRequest, baseRef: 'feature/clean' } },
+      {
+        ...task,
+        pullRequest: { ...task.pullRequest, baseRef: 'feature/clean' },
+      },
       new AbortController().signal,
     )
 
     expect(result).toEqual(
-      ok({ _tag: 'CleanMerge', headSha: task.pullRequest.headSha, baseSha: cleanBaseSha, baseRef: 'feature/clean' }),
+      ok({
+        _tag: 'CleanMerge',
+        headSha: task.pullRequest.headSha,
+        baseSha: cleanBaseSha,
+        baseRef: 'feature/clean',
+      }),
     )
   })
 
@@ -243,11 +262,17 @@ describe('conflict worktree', () => {
     })
 
     const result = await manager.prepare(
-      { ...task, pullRequest: { ...task.pullRequest, baseRef: 'feature/unrelated' } },
+      {
+        ...task,
+        pullRequest: { ...task.pullRequest, baseRef: 'feature/unrelated' },
+      },
       new AbortController().signal,
     )
 
-    expect(result).toEqual({ _tag: 'Err', error: expect.stringContaining('refusing to merge unrelated histories') })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: expect.stringContaining('refusing to merge unrelated histories'),
+    })
   })
 
   it('merges the stacked base branch instead of the default branch', async () => {
@@ -266,13 +291,19 @@ describe('conflict worktree', () => {
       root,
       tokens: {
         getToken: () =>
-          Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }),
+          Promise.resolve({
+            _tag: 'Ok',
+            value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+          }),
         invalidate: () => undefined,
       },
     })
 
     const result = await manager.prepare(
-      { ...task, pullRequest: { ...task.pullRequest, baseRef: 'feature/parent' } },
+      {
+        ...task,
+        pullRequest: { ...task.pullRequest, baseRef: 'feature/parent' },
+      },
       new AbortController().signal,
     )
 
@@ -281,7 +312,10 @@ describe('conflict worktree', () => {
         _tag: 'Ok',
         value: expect.objectContaining({
           _tag: 'Conflicted',
-          worktree: expect.objectContaining({ baseSha: parentSha, conflictedFiles: ['file.txt'] }),
+          worktree: expect.objectContaining({
+            baseSha: parentSha,
+            conflictedFiles: ['file.txt'],
+          }),
         }),
       }),
     )
@@ -297,7 +331,10 @@ describe('conflict worktree', () => {
       root,
       tokens: {
         getToken: () =>
-          Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }),
+          Promise.resolve({
+            _tag: 'Ok',
+            value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+          }),
         invalidate: () => undefined,
       },
     })
@@ -307,7 +344,10 @@ describe('conflict worktree', () => {
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
     expect(verified).toEqual(
-      expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 1 }) }),
+      expect.objectContaining({
+        _tag: 'Ok',
+        value: expect.objectContaining({ changedFiles: 1 }),
+      }),
     )
     expect(git(prepared.path, 'diff', '--name-only', '--diff-filter=U')).toBe('')
   })
@@ -340,7 +380,10 @@ describe('conflict worktree', () => {
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
     expect(verified).toEqual(
-      expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 1 }) }),
+      expect.objectContaining({
+        _tag: 'Ok',
+        value: expect.objectContaining({ changedFiles: 1 }),
+      }),
     )
     if (verified._tag === 'Err') throw new Error(verified.error)
     const committed = await manager.commit(
@@ -533,7 +576,10 @@ describe('conflict worktree', () => {
       root,
       tokens: {
         getToken: () =>
-          Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }),
+          Promise.resolve({
+            _tag: 'Ok',
+            value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+          }),
         invalidate: () => undefined,
       },
     })
@@ -543,7 +589,10 @@ describe('conflict worktree', () => {
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
     expect(verified).toEqual(
-      expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 1 }) }),
+      expect.objectContaining({
+        _tag: 'Ok',
+        value: expect.objectContaining({ changedFiles: 1 }),
+      }),
     )
   })
 
@@ -555,7 +604,10 @@ describe('conflict worktree', () => {
       root,
       tokens: {
         getToken: () =>
-          Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }),
+          Promise.resolve({
+            _tag: 'Ok',
+            value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+          }),
         invalidate: () => undefined,
       },
     })
@@ -565,7 +617,10 @@ describe('conflict worktree', () => {
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
     expect(verified).toEqual(
-      expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 0 }) }),
+      expect.objectContaining({
+        _tag: 'Ok',
+        value: expect.objectContaining({ changedFiles: 0 }),
+      }),
     )
     if (verified._tag === 'Err') throw new Error(verified.error)
     const committed = await manager.commit(
@@ -687,7 +742,10 @@ describe('conflict worktree', () => {
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
     expect(verified).toEqual(
-      expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 2 }) }),
+      expect.objectContaining({
+        _tag: 'Ok',
+        value: expect.objectContaining({ changedFiles: 2 }),
+      }),
     )
     expect(git(prepared.path, 'diff', '--cached', '--name-only', 'HEAD').split('\n').sort()).toEqual([
       'file.txt',
@@ -732,7 +790,10 @@ describe('conflict worktree', () => {
       const verified = await manager.verify(task, prepared, new AbortController().signal)
 
       expect(verified).toEqual(
-        expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 2 }) }),
+        expect.objectContaining({
+          _tag: 'Ok',
+          value: expect.objectContaining({ changedFiles: 2 }),
+        }),
       )
     })
 
@@ -763,7 +824,13 @@ describe('conflict worktree', () => {
           writeFileSync(join(checkout, 'file.txt'), 'pull request  \n')
           git(checkout, 'commit', '-am', 'pull request hard break')
           git(checkout, 'push', 'origin', 'HEAD:refs/pull/1/head')
-          current = { ...task, pullRequest: { ...task.pullRequest, headSha: git(checkout, 'rev-parse', 'HEAD') } }
+          current = {
+            ...task,
+            pullRequest: {
+              ...task.pullRequest,
+              headSha: git(checkout, 'rev-parse', 'HEAD'),
+            },
+          }
         }
         const manager = conflictManager(remote, root)
         const prepared = await conflicted(manager, current)
@@ -846,7 +913,12 @@ describe('conflict worker against a real merge', () => {
             ],
             commitMessage: 'merge: keep both changes',
             unavailableCheck: { command: '', error: '' },
-            failures: [{ command: 'pnpm vitest run keep.test.ts', paths: ['keep.ts'] }],
+            failures: [
+              {
+                command: 'pnpm vitest run keep.test.ts',
+                paths: ['keep.ts'],
+              },
+            ],
           }),
         ),
       ),
@@ -868,7 +940,10 @@ describe('conflict worker against a real merge', () => {
 
     const result = await worker.run(task, new AbortController().signal)
 
-    expect(result).toEqual({ _tag: 'Err', error: expect.stringContaining('file.txt:1: leftover conflict marker') })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: expect.stringContaining('file.txt:1: leftover conflict marker'),
+    })
     expect(commits).toBe(0)
   })
 })

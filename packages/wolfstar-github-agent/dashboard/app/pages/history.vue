@@ -4,7 +4,6 @@ import type { HistoryRow, OutcomeFilter } from '../utils/history.ts'
 import HistoryEvidenceSlideover from '../components/HistoryEvidenceSlideover.vue'
 import { routineRunPresentation, taskNumber, taskRowSummary, taskSubjectUrl } from '../utils/dashboard.ts'
 import {
-  canRerunReview,
   historyRangeFromQuery,
   historyRowBadge,
   historyRows,
@@ -18,17 +17,7 @@ import {
  * opens the Evidence slideover. Layout and the two local filters live here,
  * the rows are decided in `utils/history.ts`.
  */
-const {
-  snapshot,
-  controlsUnavailable,
-  loading,
-  relativeTime,
-  duration,
-  rerunPending,
-  rerunErrors,
-  rerunReview,
-  itemKey,
-} = useDashboard()
+const { snapshot, loading, relativeTime, duration } = useDashboard()
 const route = useRoute()
 
 const outcomeFilter = ref<OutcomeFilter>('all')
@@ -80,39 +69,18 @@ function rowDuration(row: HistoryRow): string | undefined {
   }
 }
 
-function rowRerunKey(row: HistoryRow): string | undefined {
-  return row._tag === 'Review'
-    ? itemKey(row.agent.repository, row.agent.pullRequestNumber, row.agent.revisionId)
-    : undefined
-}
-
-function rowRerunError(row: HistoryRow): string | undefined {
-  const key = rowRerunKey(row)
-  return key === undefined ? undefined : rerunErrors.value[key]
-}
-
 function menuItems(row: HistoryRow): DropdownMenuItem[][] {
-  const items: DropdownMenuItem[] = [
-    {
-      label: 'Open on GitHub',
-      icon: 'i-octicon-link-external-16',
-      to: historyRowUrl(row, snapshot.value),
-      target: '_blank',
-      rel: 'noreferrer',
-    },
-  ]
-  if (row._tag === 'Review' && canRerunReview(row.agent, snapshot.value)) {
-    const { agent } = row
-    items.push({
-      label: 'Rerun review',
-      icon: 'i-octicon-sync-16',
-      disabled: rerunPending.value !== undefined || controlsUnavailable.value,
-      onSelect: () => {
-        void rerunReview(agent.repository, agent.pullRequestNumber, agent.revisionId)
+  return [
+    [
+      {
+        label: 'Open on GitHub',
+        icon: 'i-octicon-link-external-16',
+        to: historyRowUrl(row, snapshot.value),
+        target: '_blank',
+        rel: 'noreferrer',
       },
-    })
-  }
-  return [items]
+    ],
+  ]
 }
 
 usePageTitle('History')
@@ -253,9 +221,6 @@ useHead({
             </UDropdownMenu>
           </span>
         </div>
-        <p v-if="rowRerunError(row)" role="alert" class="status-error relative px-2 pb-2 text-sm">
-          {{ rowRerunError(row) }}
-        </p>
       </li>
     </ul>
 

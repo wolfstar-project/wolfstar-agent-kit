@@ -15,6 +15,7 @@ import {
   taskStateDetail,
 } from '../utils/dashboard.ts'
 import { recommendationTask } from '../utils/recommendation.ts'
+import { deriveBoardCardScoringFace, resolveRepositoryProfileForName } from '../utils/scoring-face.ts'
 
 /**
  * Everything a card face leaves out: the full reason, identifiers, the
@@ -85,6 +86,13 @@ async function copyTask(): Promise<void> {
 
 const badge = computed(() => boardCardBadge(card))
 const work = computed(() => boardCardWork(card))
+const scoring = computed(() => deriveBoardCardScoringFace(card, snapshot.value, { includeDone: true }))
+const repositoryProfile = computed(() => {
+  const repository =
+    identity?.repository ??
+    (card._tag === 'Done' && card.record._tag === 'Task' ? card.record.task.repository : undefined)
+  return resolveRepositoryProfileForName(repository, snapshot.value.repositories)
+})
 
 const title = computed(() =>
   identity === undefined
@@ -100,6 +108,7 @@ const text = computed(() => {
   if (card._tag === 'Done') {
     if (card.record._tag === 'Review') return reviewOutcomeDetail(card.record.agent)
     if (card.record._tag === 'Routine') return card.record.run.name
+    if (card.record._tag === 'TriageSkip') return card.record.skip.reason
     return taskStateDetail(card.record.task) ?? taskProgressDetail(card.record.task) ?? ''
   }
   const line = cardStateLine(card.entry, snapshot.value, now.value).text
@@ -107,7 +116,9 @@ const text = computed(() => {
 })
 
 const sessionId = computed(() => {
-  if (card._tag === 'Running') return card.agent.session._tag === 'Connected' ? card.agent.session.id : undefined
+  if (card._tag === 'Running') {
+    return card.agent.session._tag === 'Connected' ? card.agent.session.id : undefined
+  }
   if (card._tag === 'Done' && card.record._tag === 'Review') return card.record.agent.sessionId
   return undefined
 })
@@ -118,31 +129,70 @@ const details = computed<DetailItem[]>(() => {
     items.push({ term: 'Repository', value: identity.repository, href: `https://github.com/${identity.repository}` })
   if (card._tag === 'Running') {
     const { agent } = card
-    if (agent.headSha !== undefined)
-      items.push({ term: 'Head commit', value: agent.headSha.slice(0, 7), mono: true, href: agent.commitUrl })
+    if (agent.headSha !== undefined) {
+      items.push({
+        term: 'Head commit',
+        value: agent.headSha.slice(0, 7),
+        mono: true,
+        href: agent.commitUrl,
+      })
+    }
     items.push({ term: 'Agent provider', value: agent.provider })
-    items.push({ term: 'Elapsed', value: duration(agent.startedAt), mono: true })
+    items.push({
+      term: 'Elapsed',
+      value: duration(agent.startedAt),
+      mono: true,
+    })
     items.push({ term: 'Task', value: agent.id, mono: true })
   } else if (card._tag === 'Done') {
     if (card.record._tag === 'Review') {
       const { agent } = card.record
-      items.push({ term: 'Head commit', value: agent.headSha.slice(0, 7), mono: true, href: agent.commitUrl })
+      items.push({
+        term: 'Head commit',
+        value: agent.headSha.slice(0, 7),
+        mono: true,
+        href: agent.commitUrl,
+      })
       items.push({ term: 'Agent provider', value: `${agent.provider} · ${agent.model}` })
       if (agent.reasoningEffort) items.push({ term: 'Reasoning effort', value: agent.reasoningEffort })
-      items.push({ term: 'Finished', value: relativeTime(agent.completedAt) })
-      items.push({ term: 'Took', value: duration(agent.startedAt, agent.completedAt), mono: true })
+      items.push({
+        term: 'Finished',
+        value: relativeTime(agent.completedAt),
+      })
+      items.push({
+        term: 'Took',
+        value: duration(agent.startedAt, agent.completedAt),
+        mono: true,
+      })
     } else if (card.record._tag === 'Task') {
       const { task } = card.record
-      items.push({ term: 'Finished', value: relativeTime(task.updatedAt) })
+      items.push({
+        term: 'Finished',
+        value: relativeTime(task.updatedAt),
+      })
       items.push({ term: 'Task', value: task.id, mono: true })
     }
   } else {
     const { entry } = card
-    if (entry.kind === 'pull_request')
-      items.push({ term: 'Head commit', value: entry.headSha.slice(0, 7), mono: true, href: entry.commitUrl })
-    if (entry.state._tag === 'Queued')
-      items.push({ term: 'Position', value: String(entry.position).padStart(2, '0'), mono: true })
-    items.push({ term: 'Updated', value: relativeTime(entry.updatedAt) })
+    if (entry.kind === 'pull_request') {
+      items.push({
+        term: 'Head commit',
+        value: entry.headSha.slice(0, 7),
+        mono: true,
+        href: entry.commitUrl,
+      })
+    }
+    if (entry.state._tag === 'Queued') {
+      items.push({
+        term: 'Position',
+        value: String(entry.position).padStart(2, '0'),
+        mono: true,
+      })
+    }
+    items.push({
+      term: 'Updated',
+      value: relativeTime(entry.updatedAt),
+    })
     if (taskId !== undefined) items.push({ term: 'Task', value: taskId, mono: true })
   }
   if (sessionId.value !== undefined) items.push({ term: 'Session', value: sessionId.value, mono: true })
@@ -207,6 +257,8 @@ const actionLabels: Record<CardAction, string> = {
         >
           {{ text }}
         </p>
+
+        <ScoringBreakdownSection v-if="repositoryProfile" :face="scoring" :profile="repositoryProfile" />
 
         <DetailList :items="details" />
 

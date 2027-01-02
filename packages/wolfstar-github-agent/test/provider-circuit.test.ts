@@ -60,7 +60,14 @@ describe('agent provider circuit boundary', () => {
         ),
       ).toEqual([{ _tag: 'Failed', reason: 'The host stopped the turn.', cause }])
       expect({ failures, successes }).toEqual({ failures: [], successes: [] })
-      expect(released).toEqual([{ circuitId: 'canary', workerId: 'worker', fence: 7, at: expect.any(String) }])
+      expect(released).toEqual([
+        {
+          circuitId: 'canary',
+          workerId: 'worker',
+          fence: 7,
+          at: expect.any(String),
+        },
+      ])
     },
   )
   it('removes random request identifiers from the failure class', () => {
@@ -172,7 +179,13 @@ describe('agent provider circuit boundary', () => {
         recordProviderSuccess: () => (successes += 1),
       },
     })
-    const request = { taskId: 'task-1', model: 'model', outputSchema: {}, sessionId: null, workspace: '/tmp/worktree' }
+    const request = {
+      taskId: 'task-1',
+      model: 'model',
+      outputSchema: {},
+      sessionId: null,
+      workspace: '/tmp/worktree',
+    }
 
     await events(protectedProvider.runTurn({ ...request, prompt: '', signal: new AbortController().signal }))
     await events(protectedProvider.runTurn({ ...request, prompt: 'abort', signal: controller.signal }))

@@ -18,7 +18,10 @@ it('shares GitHub HTTP reads across overlapping repository observations', async 
   const github = createGitHubSource({
     actorLogin: () => 'wolfstar-github-agent[bot]',
     issueCutoff: '2026-07-01',
-    tokens: { getToken: async () => ok({ token: 'test', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => {} },
+    tokens: {
+      getToken: async () => ok({ token: 'test', expiresAt: '2126-01-01T00:00:00Z' }),
+      invalidate: () => {},
+    },
     createClient: (token) =>
       new Octokit({
         auth: token,
@@ -30,7 +33,9 @@ it('shares GitHub HTTP reads across overlapping repository observations', async 
               entered()
               await held
             }
-            return new Response('[]', { headers: { 'content-type': 'application/json' } })
+            return new Response('[]', {
+              headers: { 'content-type': 'application/json' },
+            })
           },
         },
       }),

@@ -40,7 +40,13 @@ function controller(path = ':memory:', selectedRepository = repository) {
     mayRun: () => mayRun,
     now: () => time,
   })
-  return { pilot, source, analyze, setTime: (at: string) => (time = new Date(at)), pause: () => (mayRun = false) }
+  return {
+    pilot,
+    source,
+    analyze,
+    setTime: (at: string) => (time = new Date(at)),
+    pause: () => (mayRun = false),
+  }
 }
 
 describe('contributor analysis', () => {
@@ -54,13 +60,26 @@ describe('contributor analysis', () => {
           requests++
           return requests === 1
             ? new Response(null, { status: 503 })
-            : Response.json({ sha: commit, commit: { tree: { sha: commit } } })
+            : Response.json({
+                sha: commit,
+                commit: {
+                  tree: { sha: commit },
+                },
+              })
         }
         return String(input).includes('/git/trees/')
           ? Response.json({
               sha: commit,
               truncated: false,
-              tree: [{ path: 'README.md', type: 'blob', mode: '100644', sha: commit, size: 5 }],
+              tree: [
+                {
+                  path: 'README.md',
+                  type: 'blob',
+                  mode: '100644',
+                  sha: commit,
+                  size: 5,
+                },
+              ],
             })
           : Response.json({ sha: commit, encoding: 'base64', content: 'SGVsbG8=' })
       },
@@ -205,7 +224,14 @@ describe('contributor analysis', () => {
       await pilot.poll(new AbortController().signal)
       expect(analyze).not.toHaveBeenCalled()
 
-      source.candidates.mockResolvedValue(ok([{ ...issue, account: { id: 42, login: 'alice-renamed' } }]))
+      source.candidates.mockResolvedValue(
+        ok([
+          {
+            ...issue,
+            account: { id: 42, login: 'alice-renamed' },
+          },
+        ]),
+      )
       await pilot.poll(new AbortController().signal)
       await pilot.poll(new AbortController().signal)
       expect(analyze).toHaveBeenCalledTimes(1)
@@ -307,15 +333,40 @@ describe('public snapshots', () => {
     const blob = 'c'.repeat(40)
     const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
       const url = new URL(String(input))
-      if (url.pathname.endsWith('/commits/main')) return Response.json({ sha: commit, commit: { tree: { sha: tree } } })
+      if (url.pathname.endsWith('/commits/main')) {
+        return Response.json({
+          sha: commit,
+          commit: {
+            tree: { sha: tree },
+          },
+        })
+      }
       if (url.pathname.endsWith(`/git/trees/${tree}`)) {
         return Response.json({
           sha: tree,
           truncated: false,
           tree: [
-            { path: 'README.md', type: 'blob', mode: '100644', sha: blob, size: 5 },
-            { path: 'package.json', type: 'blob', mode: '120000', sha: 'd'.repeat(40), size: 5 },
-            { path: '.env', type: 'blob', mode: '100644', sha: 'e'.repeat(40), size: 5 },
+            {
+              path: 'README.md',
+              type: 'blob',
+              mode: '100644',
+              sha: blob,
+              size: 5,
+            },
+            {
+              path: 'package.json',
+              type: 'blob',
+              mode: '120000',
+              sha: 'd'.repeat(40),
+              size: 5,
+            },
+            {
+              path: '.env',
+              type: 'blob',
+              mode: '100644',
+              sha: 'e'.repeat(40),
+              size: 5,
+            },
           ],
         })
       }
@@ -325,7 +376,11 @@ describe('public snapshots', () => {
     })
     const source = createPublicContributorSource({ repository, fetch })
     expect(await source.snapshot({ ...issue, defaultBranch: 'main' }, new AbortController().signal)).toEqual(
-      ok({ kind: 'issue', base: commit, files: [{ path: 'README.md', text: 'Hello' }] }),
+      ok({
+        kind: 'issue',
+        base: commit,
+        files: [{ path: 'README.md', text: 'Hello' }],
+      }),
     )
     expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
       `/repos/${repository}/commits/main`,
@@ -340,13 +395,29 @@ describe('public snapshots', () => {
       Response.json({
         base_commit: { sha: commit },
         merge_base_commit: { sha: commit },
-        files: [{ filename: 'src.ts', additions: 2, deletions: 0, patch: '@@ -0,0 +1,1 @@\n+incomplete' }],
+        files: [
+          {
+            filename: 'src.ts',
+            additions: 2,
+            deletions: 0,
+            patch: '@@ -0,0 +1,1 @@\n+incomplete',
+          },
+        ],
       }),
     )
     const source = createPublicContributorSource({ repository, fetch })
     expect(
-      (await source.snapshot({ ...issue, kind: 'pull_request', base: commit, head }, new AbortController().signal))
-        ._tag,
+      (
+        await source.snapshot(
+          {
+            ...issue,
+            kind: 'pull_request',
+            base: commit,
+            head,
+          },
+          new AbortController().signal,
+        )
+      )._tag,
     ).toBe('Err')
     expect(new URL(String(fetch.mock.calls[0]?.[0])).pathname).toBe(`/repos/${repository}/compare/${commit}...${head}`)
   })
@@ -360,14 +431,27 @@ describe('public snapshots', () => {
         base_commit: { sha: commit },
         merge_base_commit: { sha: mergeBase },
         files: [
-          { filename: 'src.ts', additions: 1, deletions: 1, patch },
+          {
+            filename: 'src.ts',
+            additions: 1,
+            deletions: 1,
+            patch,
+          },
           { filename: 'image.png', additions: 0, deletions: 0 },
         ],
       }),
     )
     const source = createPublicContributorSource({ repository, fetch })
     expect(
-      await source.snapshot({ ...issue, kind: 'pull_request', base: commit, head }, new AbortController().signal),
+      await source.snapshot(
+        {
+          ...issue,
+          kind: 'pull_request',
+          base: commit,
+          head,
+        },
+        new AbortController().signal,
+      ),
     ).toEqual(
       ok({
         kind: 'pull_request',

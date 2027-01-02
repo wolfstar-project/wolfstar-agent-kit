@@ -81,7 +81,12 @@ describe('agy provider mapping and flags', () => {
     const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'agy' })
     expect(parsed).toEqual({
       _tag: 'Ok',
-      value: { _tag: 'Pinned', provider: 'agy', model: null, reasoningEffort: null },
+      value: {
+        _tag: 'Pinned',
+        provider: 'agy',
+        model: null,
+        reasoningEffort: null,
+      },
     })
 
     const resolved = resolveAgentProfile(
@@ -92,35 +97,33 @@ describe('agy provider mapping and flags', () => {
     expect(resolved.maximumActiveAgents).toBe(1)
   })
 
-  it('disables Google One credit fallback and enables Review restrictions in CLI flags', () => {
-    const args = agyArguments(
-      {
-        model: 'gemini-4-hydrogen-high',
-        reasoningEffort: 'low',
-        outputSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
-        sessionId: 'conv-123',
-        workspace: '/home/wolfstar/sites/example',
+  it('disables Google One credit fallback and passes headless CLI flags', () => {
+    const args = agyArguments({
+      model: 'gemini-4-hydrogen-high',
+      reasoningEffort: 'low',
+      outputSchema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+        },
+        required: ['ok'],
       },
-      true,
-    )
+      sessionId: 'conv-123',
+      workspace: '/home/wolfstar/sites/example',
+    })
     const settings = JSON.parse(args[args.indexOf('--settings') + 1]!) as {
       useG1Credits: boolean
-      permissions?: { allow: string[]; deny: string[] }
+      enableTerminalSandbox: boolean
+      toolPermission: string
     }
-    expect(settings.useG1Credits).toBe(false)
-    expect(settings.permissions?.allow).toEqual([
-      'mcp(controller_review/*)',
-      'read_file(/home/agent/.gemini/antigravity-cli/brain)',
-    ])
-    expect(settings.permissions?.deny).toContain('read_file(/home/wolfstar/sites/example)')
-    expect(settings.permissions?.deny).toContain(
-      'read_file(/home/agent/.gemini/antigravity-cli/antigravity-oauth-token)',
-    )
-    expect(settings.permissions?.deny).not.toContain('read_file(*)')
+    expect(settings).toEqual({
+      useG1Credits: false,
+      enableTerminalSandbox: false,
+      toolPermission: 'always-proceed',
+    })
     expect(args[args.indexOf('--model') + 1]).toBe('gemini-4-hydrogen-low')
     expect(args).not.toContain('--effort')
-    expect(args).toContain('--mode')
-    expect(args).toContain('plan')
+    expect(args).toContain('--dangerously-skip-permissions')
     expect(args).toContain('--conversation')
     expect(args).toContain('conv-123')
     expect(args.at(-1)).toBe('-p=')
@@ -134,7 +137,12 @@ describe('agy provider mapping and flags', () => {
         event: 'step_update',
         step_update: {
           state: 'DONE',
-          usage: { input_tokens: 120, cache_read_tokens: 800, output_tokens: 45, thinking_tokens: 15 },
+          usage: {
+            input_tokens: 120,
+            cache_read_tokens: 800,
+            output_tokens: 45,
+            thinking_tokens: 15,
+          },
         },
       }),
     ).toEqual({
@@ -153,16 +161,26 @@ describe('agy provider mapping and flags', () => {
           state: 'DONE',
           step_type: 'tool',
           tool_name: 'write_to_file',
-          tool_info: { name: 'write_to_file', parameters: { TargetFile: 'src/a.ts' } },
+          tool_info: {
+            name: 'write_to_file',
+            parameters: { TargetFile: 'src/a.ts' },
+          },
         },
       }),
-    ).toEqual({ _tag: 'FileChanged', changes: [{ path: 'src/a.ts', kind: 'add' }] })
+    ).toEqual({
+      _tag: 'FileChanged',
+      changes: [{ path: 'src/a.ts', kind: 'add' }],
+    })
 
     expect(
       agyAgentEvent(
         {
           event: 'result',
-          result: { status: 'SUCCESS', structured_output: { ok: true }, response: 'noise\n{"ok":true}' },
+          result: {
+            status: 'SUCCESS',
+            structured_output: { ok: true },
+            response: 'noise\n{"ok":true}',
+          },
         },
         { type: 'object' },
       ),
@@ -193,7 +211,12 @@ describe('agy provider mapping and flags', () => {
                   state: 'DONE',
                   step_type: 'thought',
                   thinking_delta: 'Checking files.',
-                  usage: { input_tokens: 100, cache_read_tokens: 800, output_tokens: 20, thinking_tokens: 10 },
+                  usage: {
+                    input_tokens: 100,
+                    cache_read_tokens: 800,
+                    output_tokens: 20,
+                    thinking_tokens: 10,
+                  },
                 },
               })}\n`,
             )
@@ -202,13 +225,20 @@ describe('agy provider mapping and flags', () => {
           handle.stdout.write(
             `${JSON.stringify({
               event: 'result',
-              result: { conversation_id: 'conv-1', status: 'SUCCESS', structured_output: { outcome: 'Ready' } },
+              result: {
+                conversation_id: 'conv-1',
+                status: 'SUCCESS',
+                structured_output: { outcome: 'Ready' },
+              },
             })}\n`,
           )
           handle.stdout.end()
           handle.emit('exit', 0, null)
         })
-        return { child: child as unknown as ChildProcess, release: async () => undefined }
+        return {
+          child: child as unknown as ChildProcess,
+          release: async () => undefined,
+        }
       },
     })
 
@@ -224,12 +254,23 @@ describe('agy provider mapping and flags', () => {
     expect(events).toEqual([
       { _tag: 'SessionStarted', sessionId: 'conv-1' },
       { _tag: 'Reasoning', text: 'Checking files.' },
-      { _tag: 'ContextBudgetWarned', cachedTokensRead: 800, delivery: { _tag: 'Sent' } },
+      {
+        _tag: 'ContextBudgetWarned',
+        cachedTokensRead: 800,
+        delivery: { _tag: 'Sent' },
+      },
       { _tag: 'Message', text: '{"outcome":"Ready"}' },
       {
         _tag: 'Usage',
         scope: 'Turn',
-        usage: { _tag: 'Available', input: 900, cachedInput: 800, cacheWrite: 0, output: 20, reasoning: 10 },
+        usage: {
+          _tag: 'Available',
+          input: 900,
+          cachedInput: 800,
+          cacheWrite: 0,
+          output: 20,
+          reasoning: 10,
+        },
       },
       { _tag: 'TurnCompleted' },
     ])
@@ -251,7 +292,10 @@ describe('agy provider mapping and flags', () => {
             })}\n`,
           )
         })
-        return { child: child as unknown as ChildProcess, release: async () => undefined }
+        return {
+          child: child as unknown as ChildProcess,
+          release: async () => undefined,
+        }
       },
     })
     const events = await collect(
@@ -269,7 +313,14 @@ describe('agy provider mapping and flags', () => {
       {
         _tag: 'Usage',
         scope: 'Turn',
-        usage: { _tag: 'Available', input: 1250, cachedInput: 1200, cacheWrite: 0, output: 5, reasoning: 0 },
+        usage: {
+          _tag: 'Available',
+          input: 1250,
+          cachedInput: 1200,
+          cacheWrite: 0,
+          output: 5,
+          reasoning: 0,
+        },
       },
       { _tag: 'ContextBudgetExhausted', cachedTokensRead: 1200 },
     ])

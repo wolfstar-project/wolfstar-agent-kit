@@ -182,13 +182,31 @@ export function createGitHubRequestCounts(options: {
     if (completed === 0) return
     const to = options.now().toISOString()
     // The journal truncates large log lines. Each chunk is a complete report with additive totals.
-    let batch: GitHubRequestCountsReport = { from, to, completed: overflow, overflow, rows: [] }
+    let batch: GitHubRequestCountsReport = {
+      from,
+      to,
+      completed: overflow,
+      overflow,
+      rows: [],
+    }
     const emit = (): void => {
       if (batch.completed > 0) options.report(batch)
-      batch = { from, to, completed: 0, overflow: 0, rows: [] }
+      batch = {
+        from,
+        to,
+        completed: 0,
+        overflow: 0,
+        rows: [],
+      }
     }
     for (const row of [...groups.values()].sort((left, right) => right.completed - left.completed)) {
-      const single = { from, to, completed: row.completed, overflow: 0, rows: [row] }
+      const single = {
+        from,
+        to,
+        completed: row.completed,
+        overflow: 0,
+        rows: [row],
+      }
       if (Buffer.byteLength(JSON.stringify(single)) > 16_384) {
         emit()
         batch.completed = row.completed
@@ -196,7 +214,11 @@ export function createGitHubRequestCounts(options: {
         emit()
         continue
       }
-      const candidate = { ...batch, completed: batch.completed + row.completed, rows: [...batch.rows, row] }
+      const candidate = {
+        ...batch,
+        completed: batch.completed + row.completed,
+        rows: [...batch.rows, row],
+      }
       if (Buffer.byteLength(JSON.stringify(candidate)) > 16_384) emit()
       batch.completed += row.completed
       batch.rows.push(row)
@@ -227,7 +249,17 @@ export function createGitHubRequestCounts(options: {
       segments.slice(1, 3).every((segment) => /^[\w.-]{1,100}$/.test(segment))
         ? `${segments[1]}/${segments[2]}`
         : null
-    const endpoint = `/${segments.map((segment, index) => (repository !== null && index === 1 ? ':owner' : repository !== null && index === 2 ? ':repo' : routeWords.has(segment) ? segment : ':value')).join('/')}`
+    const endpoint = `/${segments
+      .map((segment, index) =>
+        repository !== null && index === 1
+          ? ':owner'
+          : repository !== null && index === 2
+            ? ':repo'
+            : routeWords.has(segment)
+              ? segment
+              : ':value',
+      )
+      .join('/')}`
     const method = /^[A-Z]{1,10}$/.test(request.method) ? request.method : 'UNKNOWN'
     const key = JSON.stringify([credential, repository, endpoint, method])
     let row = groups.get(key)

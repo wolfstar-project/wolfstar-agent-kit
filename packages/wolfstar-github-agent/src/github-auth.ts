@@ -89,11 +89,32 @@ export interface RepositoryTokenDependencies {
  * the only write it serves and a narrower token cannot touch comments.
  */
 function permissions(access: GitHubRepositoryAccess): Record<string, PermissionLevel> {
-  if (access === 'read') return { contents: 'read', issues: 'read', metadata: 'read', pull_requests: 'read' }
+  if (access === 'read') {
+    return {
+      contents: 'read',
+      issues: 'read',
+      metadata: 'read',
+      pull_requests: 'read',
+    }
+  }
   if (access === 'deployments_read') return { deployments: 'read', metadata: 'read' }
-  if (access === 'checks_read') return { actions: 'read', checks: 'read', metadata: 'read', statuses: 'read' }
+  if (access === 'checks_read') {
+    return {
+      actions: 'read',
+      checks: 'read',
+      metadata: 'read',
+      statuses: 'read',
+    }
+  }
   if (access === 'check_write') return { checks: 'write', metadata: 'read' }
-  if (access === 'item_write') return { contents: 'read', issues: 'write', metadata: 'read', pull_requests: 'write' }
+  if (access === 'item_write') {
+    return {
+      contents: 'read',
+      issues: 'write',
+      metadata: 'read',
+      pull_requests: 'write',
+    }
+  }
   if (access === 'review_thread_write') return { contents: 'write', metadata: 'read', pull_requests: 'write' }
   if (access === 'pull_request_merge') return { contents: 'write', metadata: 'read', pull_requests: 'write' }
   if (access === 'workflows_write') return { contents: 'write', metadata: 'read', workflows: 'write' }
@@ -248,7 +269,11 @@ export function createGitHubAppTokenProvider(options: GitHubAppTokenProviderOpti
           .getRepoInstallation({
             owner,
             repo: name,
-            ...(signal === undefined ? {} : { request: { signal } }),
+            ...(signal === undefined
+              ? {}
+              : {
+                  request: { signal },
+                }),
           })
           .then((response) => ({ installationId: response.data.id, repositoryName: name }))
       return read(repo).catch(async (error: unknown) => {
@@ -315,7 +340,10 @@ export function createUserTokenProvider(options: UserTokenProviderOptions): GitH
         .readToken(signal)
         .then((token): Result<GitHubRepositoryToken, GitHubTokenError> => {
           if (token.trim().length === 0) return err({ repository, message: 'The GitHub CLI returned no token.' })
-          cached = { token: token.trim(), expiresAt: new Date(now().getTime() + cacheMilliseconds).toISOString() }
+          cached = {
+            token: token.trim(),
+            expiresAt: new Date(now().getTime() + cacheMilliseconds).toISOString(),
+          }
           return ok(cached)
         })
         .catch((error: unknown) =>
@@ -426,7 +454,10 @@ export function createAuthenticatedClient(options: AuthenticatedClientOptions): 
             async (endpoint) => {
               // Octokit's inner hooks bind the original options object.
               const headers = requestOptions.headers
-              requestOptions.headers = { ...headers, ...endpoint.headers }
+              requestOptions.headers = {
+                ...headers,
+                ...endpoint.headers,
+              }
               try {
                 return await send()
               } finally {

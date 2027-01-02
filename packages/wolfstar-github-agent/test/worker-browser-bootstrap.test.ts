@@ -47,7 +47,11 @@ async function fixture() {
   await Promise.all([
     writeFile(
       join(browser, 'package.json'),
-      JSON.stringify({ name: 'dev-browser', version: '0.2.9', bin: { 'dev-browser': './bin/cli.js' } }),
+      JSON.stringify({
+        name: 'dev-browser',
+        version: '0.2.9',
+        bin: { 'dev-browser': './bin/cli.js' },
+      }),
     ),
     writeFile(
       join(browser, 'bin/cli.js'),
@@ -60,7 +64,11 @@ async function fixture() {
     ),
     writeFile(
       join(npm, 'package.json'),
-      JSON.stringify({ name: 'npm', version: '12.0.2', bin: { npm: './bin/cli.js' } }),
+      JSON.stringify({
+        name: 'npm',
+        version: '12.0.2',
+        bin: { npm: './bin/cli.js' },
+      }),
     ),
     writeFile(
       join(npm, 'bin/cli.js'),
@@ -121,7 +129,14 @@ async function fixture() {
     version: 'v24.22.2',
     digest: `sha256:${'a'.repeat(64)}`,
   })
-  return { home, worker, workspace, profilePath, runtimeRoot, resolveBrowserRuntime }
+  return {
+    home,
+    worker,
+    workspace,
+    profilePath,
+    runtimeRoot,
+    resolveBrowserRuntime,
+  }
 }
 
 it.skipIf(homeOverlayMissing)(
@@ -233,7 +248,9 @@ it.skipIf(homeOverlayMissing).each(['version', 'alias', 'permissions'] as const)
           env: sandbox.environment,
           timeout: 10_000,
         }),
-      ).rejects.toMatchObject({ stderr: expect.stringContaining('managed Node 24 runtime') })
+      ).rejects.toMatchObject({
+        stderr: expect.stringContaining('managed Node 24 runtime'),
+      })
       await expect(readFile(join(f.worker, proofs, 'npm-runtimes'))).rejects.toMatchObject({ code: 'ENOENT' })
     } finally {
       await sandbox.release()

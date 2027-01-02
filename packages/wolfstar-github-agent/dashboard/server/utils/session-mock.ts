@@ -3,14 +3,32 @@ import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 
 const projects: SessionProject[] = [
-  { id: 'pkg/nuxt-seo', name: 'nuxt-seo', path: '/home/wolfstar/pkg/nuxt-seo', kind: 'pkg' },
-  { id: 'pkg/unhead', name: 'unhead', path: '/home/wolfstar/pkg/unhead', kind: 'pkg' },
-  { id: 'sites/nuxtseo.com', name: 'nuxtseo.com', path: '/home/wolfstar/sites/nuxtseo.com', kind: 'sites' },
+  {
+    id: 'pkg/nuxt-seo',
+    name: 'nuxt-seo',
+    path: '/home/wolfstar/pkg/nuxt-seo',
+    kind: 'pkg',
+  },
+  {
+    id: 'pkg/unhead',
+    name: 'unhead',
+    path: '/home/wolfstar/pkg/unhead',
+    kind: 'pkg',
+  },
+  {
+    id: 'sites/nuxtseo.com',
+    name: 'nuxtseo.com',
+    path: '/home/wolfstar/sites/nuxtseo.com',
+    kind: 'sites',
+  },
 ]
 const now = (): string => new Date().toISOString()
 const hostProjects: Record<SessionHost, SessionProject[]> = {
   desktop: projects,
-  hogwild: projects.map((project) => ({ ...project, path: project.path.replace('/home/wolfstar/', '/home/agent/') })),
+  hogwild: projects.map((project) => ({
+    ...project,
+    path: project.path.replace('/home/wolfstar/', '/home/agent/'),
+  })),
 }
 const sessions: DesktopSession[] = [
   {
@@ -113,7 +131,12 @@ export function mockMessage(id: string, prompt: string, requestId: string): Desk
   const previous = requests.get(requestId)
   if (previous) return previous
   const session = mockSession(id)
-  session.messages.push({ id: randomUUID(), role: 'user', text: prompt, createdAt: now() })
+  session.messages.push({
+    id: randomUUID(),
+    role: 'user',
+    text: prompt,
+    createdAt: now(),
+  })
   session.status = 'running'
   session.updatedAt = now()
   requests.set(requestId, session)
@@ -125,7 +148,9 @@ export function mockMessage(id: string, prompt: string, requestId: string): Desk
       createdAt: now(),
       event: {
         _tag: 'Message',
-        text: `This is the **dashboard preview**. Your prompt reached the session API.\n\nThe session is pinned to **${session.host === 'desktop' ? 'Desktop' : 'Hogwild'}**.`,
+        text: `This is the **dashboard preview**. Your prompt reached the session API.\n\nThe session is pinned to **${
+          session.host === 'desktop' ? 'Desktop' : 'Hogwild'
+        }**.`,
       },
     })
     session.status = 'idle'

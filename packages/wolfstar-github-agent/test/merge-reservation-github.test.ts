@@ -30,7 +30,9 @@ function sourceFor(options: { moved?: boolean; incomplete?: boolean; oldActive?:
     fetch: async (url, init) => {
       expect(url).toBe('https://nuxtseo.com/')
       expect(new Headers(init?.headers).has('authorization')).toBe(false)
-      return new Response(null, { headers: { 'x-release-sha': sha } })
+      return new Response(null, {
+        headers: { 'x-release-sha': sha },
+      })
     },
     createClient: (clientOptions) =>
       new Octokit({
@@ -67,7 +69,11 @@ function sourceFor(options: { moved?: boolean; incomplete?: boolean; oldActive?:
                     pullRequests: {
                       pageInfo: { hasNextPage: options.incomplete ?? false },
                       nodes: [
-                        { number: 41, url: 'https://github.com/pull/41', autoMergeRequest: { enabledAt: mergedAt } },
+                        {
+                          number: 41,
+                          url: 'https://github.com/pull/41',
+                          autoMergeRequest: { enabledAt: mergedAt },
+                        },
                       ],
                     },
                   },
@@ -75,8 +81,13 @@ function sourceFor(options: { moved?: boolean; incomplete?: boolean; oldActive?:
               })
             }
             expect(init?.method ?? 'GET').toBe('GET')
-            if (url.pathname.endsWith('/branches/main'))
-              return reply({ commit: { sha: options.moved ? otherSha : sha } })
+            if (url.pathname.endsWith('/branches/main')) {
+              return reply({
+                commit: {
+                  sha: options.moved ? otherSha : sha,
+                },
+              })
+            }
             expect(url.searchParams.get('branch')).toBe('main')
             if (url.pathname.endsWith('/actions/runs')) {
               const status = url.searchParams.get('status')
@@ -103,12 +114,22 @@ function sourceFor(options: { moved?: boolean; incomplete?: boolean; oldActive?:
             }
             if (url.pathname.endsWith('/code.yml/runs')) {
               expect(url.searchParams.get('event')).toBe('push')
-              return reply({ workflow_runs: options.directPush ? [] : [{ ...current, id: 1 }] })
+              return reply({
+                workflow_runs: options.directPush ? [] : [{ ...current, id: 1 }],
+              })
             }
             expect(url.pathname).toMatch(/\/deploy-prod\.yml\/runs$/)
             return reply({
               workflow_runs: options.directPush
-                ? [{ ...current, id: 6, event: 'push', head_sha: sha, display_title: 'Direct deploy' }]
+                ? [
+                    {
+                      ...current,
+                      id: 6,
+                      event: 'push',
+                      head_sha: sha,
+                      display_title: 'Direct deploy',
+                    },
+                  ]
                 : [
                     {
                       ...current,
@@ -123,8 +144,18 @@ function sourceFor(options: { moved?: boolean; incomplete?: boolean; oldActive?:
                       event: 'workflow_run',
                       display_title: `Deploy [take_ownership:${repository.github}:pull_request:main:${sha}]`,
                     },
-                    { ...current, id: 4, event: 'workflow_dispatch', display_title: 'Deploy' },
-                    { ...current, id: 5, event: 'workflow_run', display_title: 'Deploy with unknown source' },
+                    {
+                      ...current,
+                      id: 4,
+                      event: 'workflow_dispatch',
+                      display_title: 'Deploy',
+                    },
+                    {
+                      ...current,
+                      id: 5,
+                      event: 'workflow_run',
+                      display_title: 'Deploy with unknown source',
+                    },
                   ],
             })
           },
@@ -145,9 +176,18 @@ it('collects default branch evidence with read access and uses only trusted push
     handoffs: [{ number: 41, url: 'https://github.com/pull/41' }],
     code: [{ id: 1 }],
     deploys: [
-      { run: { id: 2, sha: otherSha }, sourceSha: sha },
-      { run: { id: 4 }, sourceSha: null },
-      { run: { id: 5 }, sourceSha: null },
+      {
+        run: { id: 2, sha: otherSha },
+        sourceSha: sha,
+      },
+      {
+        run: { id: 4 },
+        sourceSha: null,
+      },
+      {
+        run: { id: 5 },
+        sourceSha: null,
+      },
     ],
   })
 })
@@ -155,7 +195,12 @@ it('collects default branch evidence with read access and uses only trusted push
 it('records head_sha as sourceSha for direct push production deploys', async () => {
   const evidence = await sourceFor({ directPush: true }).source(repository, new AbortController().signal)
   expect(evidence.code).toEqual([])
-  expect(evidence.deploys).toEqual([{ run: expect.objectContaining({ id: 6, sha }), sourceSha: sha }])
+  expect(evidence.deploys).toEqual([
+    {
+      run: expect.objectContaining({ id: 6, sha }),
+      sourceSha: sha,
+    },
+  ])
 })
 
 it('includes an active rerun outside the recent workflow history', async () => {

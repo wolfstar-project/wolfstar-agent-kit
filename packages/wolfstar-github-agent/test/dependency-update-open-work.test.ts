@@ -10,8 +10,18 @@ import { issueItem, repositoryMapping } from './fixtures.ts'
 
 const routineId = 'wolfstar-project/example:dependency-updates'
 const at = (day: number) => `2026-08-${String(day).padStart(2, '0')}T07:00:00.000Z`
-const minor = { manifest: 'package.json', name: 'vue', current: '3.5.0', latest: '3.6.0' }
-const major = { manifest: 'package.json', name: 'nuxt', current: '4.0.0', latest: '5.0.0' }
+const minor = {
+  manifest: 'package.json',
+  name: 'vue',
+  current: '3.5.0',
+  latest: '3.6.0',
+}
+const major = {
+  manifest: 'package.json',
+  name: 'nuxt',
+  current: '4.0.0',
+  latest: '5.0.0',
+}
 
 type Store = ReturnType<typeof openJournalStore>
 
@@ -23,8 +33,20 @@ function dependencyStore(): Store {
     repository: 'wolfstar-project/example',
     specSha: 'abc123',
     entries: [
-      { name: 'dependency-updates', crons: ['0 7 * * 1'], timeZone: 'UTC', mode: 'propose', enabled: true },
-      { name: 'ci-review', crons: ['0 7 * * 1'], timeZone: 'UTC', mode: 'propose', enabled: true },
+      {
+        name: 'dependency-updates',
+        crons: ['0 7 * * 1'],
+        timeZone: 'UTC',
+        mode: 'propose',
+        enabled: true,
+      },
+      {
+        name: 'ci-review',
+        crons: ['0 7 * * 1'],
+        timeZone: 'UTC',
+        mode: 'propose',
+        enabled: true,
+      },
     ],
     at: at(1),
   })
@@ -80,13 +102,21 @@ async function scan(
         ownership: { _tag: 'NotRequested' },
       }),
     },
-    logger: { error: () => undefined, info: () => undefined },
+    logger: {
+      error: () => undefined,
+      info: () => undefined,
+    },
     now: () => new Date(at(day)),
     runtime: () => ({ profile: CODEX_AGENT_PROFILE, provider }),
     store,
     workspaces: {
       prepareRoutine: async () =>
-        ok({ path: '/tmp/routine', baseSha: 'abc123', headSha: 'abc123', defaultBranchSha: 'abc123' }),
+        ok({
+          path: '/tmp/routine',
+          baseSha: 'abc123',
+          headSha: 'abc123',
+          defaultBranchSha: 'abc123',
+        }),
     },
   }).run(task, new AbortController().signal)
   if (result._tag === 'Err') throw new Error(result.error)
@@ -165,7 +195,10 @@ describe('dependency work open by kind', () => {
       const prompt = await scan(
         store,
         10,
-        [minor, major].map((update) => ({ ...update, latest: update.latest.replace(/\.0$/, '.1') })),
+        [minor, major].map((update) => ({
+          ...update,
+          latest: update.latest.replace(/\.0$/, '.1'),
+        })),
         async (_repository, number) => {
           read.push(number)
           return ok(issueItem({ number, state: 'closed', closureReason: 'completed' }))
@@ -224,7 +257,10 @@ describe('dependency work open by kind', () => {
       const prompt = await scan(
         store,
         10,
-        [open, other].map((update) => ({ ...update, latest: update.latest.replace(/\.0$/, '.1') })),
+        [open, other].map((update) => ({
+          ...update,
+          latest: update.latest.replace(/\.0$/, '.1'),
+        })),
       )
 
       expect(prompt).toContain('#7')
@@ -237,7 +273,12 @@ describe('dependency work open by kind', () => {
   it('treats a combined issue from before the split as holding both kinds', async () => {
     const store = dependencyStore()
     try {
-      store.openRoutineRun({ routineId, scheduledFor: at(2), specSha: 'abc123', at: at(2) })
+      store.openRoutineRun({
+        routineId,
+        scheduledFor: at(2),
+        specSha: 'abc123',
+        at: at(2),
+      })
       const runId = store.listRoutineRuns(routineId)[0]!.id
       store.recordCandidates({
         routineId,

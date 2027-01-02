@@ -57,7 +57,10 @@ it('collects bounded open ownership using only the controller read grant', async
     _tag: 'Available',
     truncated: true,
     entries: [
-      { number: 1, title: 'a'.repeat(500) },
+      {
+        number: 1,
+        title: 'a'.repeat(500),
+      },
       ...Array.from({ length: 19 }, (_, index) => ({ number: index + 2 })),
     ],
   })
@@ -66,7 +69,10 @@ it('collects bounded open ownership using only the controller read grant', async
     _tag: 'Available',
     truncated: true,
     entries: [
-      { number: 1, body: { _tag: 'Truncated' } },
+      {
+        number: 1,
+        body: { _tag: 'Truncated' },
+      },
       ...Array.from({ length: 19 }, (_, index) => ({ number: index + 2 })),
     ],
   })
@@ -87,7 +93,13 @@ it('keeps empty successful ownership separate from unavailable private reads', a
         throw new Error('Ownership must not read job logs.')
       },
     },
-    createClient: (options) => new Octokit({ ...options, request: { fetch: async () => Response.json([]) } } as never),
+    createClient: (options) =>
+      new Octokit({
+        ...options,
+        request: {
+          fetch: async () => Response.json([]),
+        },
+      } as never),
   })
   const result = await source.collectOwnership(repositoryMapping(), new AbortController().signal)
   expect(result).toEqual({
@@ -113,11 +125,17 @@ it('supplies redacted ownership bodies without another GitHub request', async ()
       if (path.includes('/issues?')) {
         return ok([
           { number: 3, title: 'Shared first paint', body: 'Shared bundle already tracked. ghp_12345678901234567890' },
-          { number: 4, title: 'A pull request', body: 'Not an issue', pull_request: {} },
+          {
+            number: 4,
+            title: 'A pull request',
+            body: 'Not an issue',
+            pull_request: {},
+          },
         ])
       }
-      if (path.includes('/pulls?'))
+      if (path.includes('/pulls?')) {
         return ok([{ number: 7, title: 'Bound the bundle', body: 'Repairs the shared bundle on the tools routes.' }])
+      }
       return ok(path.includes('/actions/runs?') ? { workflow_runs: [] } : [])
     },
   })
@@ -132,13 +150,24 @@ it('supplies redacted ownership bodies without another GitHub request', async ()
     issues: {
       _tag: 'Available',
       entries: [
-        { number: 3, body: { _tag: 'Complete', text: expect.stringContaining('Shared bundle already tracked.') } },
+        {
+          number: 3,
+          body: {
+            _tag: 'Complete',
+            text: expect.stringContaining('Shared bundle already tracked.'),
+          },
+        },
       ],
       truncated: false,
     },
     pullRequests: {
       _tag: 'Available',
-      entries: [{ number: 7, body: { _tag: 'Complete', text: 'Repairs the shared bundle on the tools routes.' } }],
+      entries: [
+        {
+          number: 7,
+          body: { _tag: 'Complete', text: 'Repairs the shared bundle on the tools routes.' },
+        },
+      ],
       truncated: false,
     },
   })
@@ -168,9 +197,21 @@ it('distinguishes missing bodies, truncated bodies, and incomplete ownership lis
       _tag: 'Available',
       truncated: true,
       entries: [
-        { number: 1, body: { _tag: 'Truncated', text: 'a'.repeat(3_000) } },
-        { number: 2, body: { _tag: 'Unavailable', reason: 'GitHub did not supply this body.' } },
-        ...Array.from({ length: 18 }, (_, index) => ({ number: index + 3, body: { _tag: 'Complete', text: '' } })),
+        {
+          number: 1,
+          body: {
+            _tag: 'Truncated',
+            text: 'a'.repeat(3_000),
+          },
+        },
+        {
+          number: 2,
+          body: { _tag: 'Unavailable', reason: 'GitHub did not supply this body.' },
+        },
+        ...Array.from({ length: 18 }, (_, index) => ({
+          number: index + 3,
+          body: { _tag: 'Complete', text: '' },
+        })),
       ],
     },
     pullRequests: { _tag: 'Unavailable', reason: 'Private pull request evidence unavailable' },
@@ -186,7 +227,13 @@ it('keeps CI and deployment evidence when a frequent workflow fills the recent r
       created_at: '2026-10-10T07:00:00Z',
       conclusion: 'success',
     },
-    { id: 12, name: 'CI', head_branch: 'release/checkin', created_at: '2026-10-09T07:00:00Z', conclusion: 'failure' },
+    {
+      id: 12,
+      name: 'CI',
+      head_branch: 'release/checkin',
+      created_at: '2026-10-09T07:00:00Z',
+      conclusion: 'failure',
+    },
     {
       id: 11,
       name: 'Deploy',
@@ -201,7 +248,7 @@ it('keeps CI and deployment evidence when a frequent workflow fills the recent r
     now: () => new Date('2026-10-10T07:00:00Z'),
     read: async (path) => {
       const url = new URL(path, 'https://api.github.com')
-      if (url.pathname.endsWith('/actions/workflows'))
+      if (url.pathname.endsWith('/actions/workflows')) {
         return ok({
           total_count: 4,
           workflows: [
@@ -211,15 +258,22 @@ it('keeps CI and deployment evidence when a frequent workflow fills the recent r
             { id: 4, state: 'disabled_manually' },
           ],
         })
+      }
       if (url.pathname.includes('/actions/workflows/')) {
         if (url.searchParams.get('branch') !== 'release/checkin') return err('The workflow read used the wrong branch.')
         const workflowId = Number(url.pathname.split('/').at(-2))
         const run = workflowRuns[workflowId - 1]
-        return run === undefined ? err('Disabled workflow must not be read.') : ok({ workflow_runs: [run] })
+        return run === undefined
+          ? err('Disabled workflow must not be read.')
+          : ok({
+              workflow_runs: [run],
+            })
       }
       return ok(
         url.pathname.endsWith('/actions/runs')
-          ? { workflow_runs: Array.from({ length: 10 }, (_, index) => ({ ...workflowRuns[0], id: 100 + index })) }
+          ? {
+              workflow_runs: Array.from({ length: 10 }, (_, index) => ({ ...workflowRuns[0], id: 100 + index })),
+            }
           : [],
       )
     },
@@ -234,7 +288,10 @@ it('reports incomplete workflow evidence when a workflow read fails', async () =
     now: () => new Date('2026-10-10T07:00:00Z'),
     read: async (path) =>
       path.includes('/actions/workflows?')
-        ? ok({ total_count: 1, workflows: [{ id: 2, state: 'active' }] })
+        ? ok({
+            total_count: 1,
+            workflows: [{ id: 2, state: 'active' }],
+          })
         : path.includes('/actions/workflows/2/runs?')
           ? err('Workflow access unavailable')
           : ok([]),
@@ -342,12 +399,22 @@ it('keeps successful check warnings and exact multi-command preparation', async 
     read: async (path) =>
       ok(
         path.includes('/actions/runs?')
-          ? { workflow_runs: [{ id: 12, conclusion: 'success' }] }
+          ? {
+              workflow_runs: [{ id: 12, conclusion: 'success' }],
+            }
           : path.includes('/jobs?')
-            ? { jobs: [{ id: 13, name: 'test' }] }
+            ? {
+                jobs: [{ id: 13, name: 'test' }],
+              }
             : [],
       ),
-    readJob: async () => ok({ runId: 12, jobName: 'test', failedStep: null, logTail: ['warning: missing cache'] }),
+    readJob: async () =>
+      ok({
+        runId: 12,
+        jobName: 'test',
+        failedStep: null,
+        logTail: ['warning: missing cache'],
+      }),
   })
   expect(JSON.stringify(result.jobLogs)).toContain('warning: missing cache')
   const commands = jobExecutionContext([
@@ -372,7 +439,9 @@ it('requests independent read grants so unavailable deployments do not impersona
       invalidate: () => undefined,
     },
     now: () => new Date('2026-10-07T00:00:00Z'),
-    jobs: { getFailedJobContext: async () => err('unexpected log read') },
+    jobs: {
+      getFailedJobContext: async () => err('unexpected log read'),
+    },
   })
   const result = await source.collect(repositoryMapping(), new AbortController().signal)
   expect(accesses.sort()).toEqual(['checks_read', 'deployments_read', 'read'])
@@ -397,7 +466,9 @@ it('keeps controller authentication in the transport and supplies deployment sta
       invalidate: () => undefined,
     },
     now: () => new Date('2026-10-07T00:00:00Z'),
-    jobs: { getFailedJobContext: async () => err('unexpected log read') },
+    jobs: {
+      getFailedJobContext: async () => err('unexpected log read'),
+    },
     createClient: (options) =>
       new Octokit({
         ...options,
@@ -408,7 +479,13 @@ it('keeps controller authentication in the transport and supplies deployment sta
             const payload = path.endsWith('/statuses')
               ? [{ state: 'success', created_at: '2026-10-07T00:00:00Z', description: 'Ready' }]
               : path.endsWith('/deployments')
-                ? [{ id: 42, environment: 'production', payload: { token: 'private-payload' } }]
+                ? [
+                    {
+                      id: 42,
+                      environment: 'production',
+                      payload: { token: 'private-payload' },
+                    },
+                  ]
                 : path.endsWith('/runs')
                   ? { workflow_runs: [] }
                   : []

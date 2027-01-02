@@ -66,7 +66,14 @@ setInterval(() => {}, 1000)
   await mkdir(join(directory, turnId), { recursive: true })
   await writeFile(
     join(directory, 'live.json'),
-    JSON.stringify({ ...fence, ...leader, members, owner, unit, invocation }),
+    JSON.stringify({
+      ...fence,
+      ...leader,
+      members,
+      owner,
+      unit,
+      invocation,
+    }),
   )
   await writeFile(join(directory, 'execution.lock'), 'previous-turn')
   await writeFile(
@@ -85,7 +92,10 @@ setInterval(() => {}, 1000)
       root: join(home, 'runtime'),
       signal: new AbortController().signal,
       transport: {
-        report: async () => ({ accepted: true, stops: [fence] }),
+        report: async () => ({
+          accepted: true,
+          stops: [fence],
+        }),
         claim: async () => null,
         heartbeat: async () => ({ active: true, cancelled: false }),
         events: async () => ({ accepted: true }),
@@ -109,7 +119,10 @@ setInterval(() => {}, 1000)
   } finally {
     await stopDesktopSessionScope(
       unit,
-      { owner, ...(invocation === undefined ? {} : { invocation }) },
+      {
+        owner,
+        ...(invocation === undefined ? {} : { invocation }),
+      },
       { graceMs: 20, timeoutMs: 2000 },
     )
     await rm(home, { recursive: true, force: true })
@@ -147,7 +160,10 @@ it('refuses a foreign PID-named scope and leaves a replacement invocation untouc
   } finally {
     await stopDesktopSessionScope(
       unit,
-      { owner, ...(invocation === undefined ? {} : { invocation }) },
+      {
+        owner,
+        ...(invocation === undefined ? {} : { invocation }),
+      },
       { graceMs: 20, timeoutMs: 2000 },
     )
   }

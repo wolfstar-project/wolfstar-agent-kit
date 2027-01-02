@@ -4,7 +4,9 @@ export default defineNuxtConfig({
   app: {
     head: { viewport: 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content' },
   },
-  pages: { pattern: ['**/*.vue', '!**/_*.vue'] },
+  pages: {
+    pattern: ['**/*.vue', '!**/_*.vue'],
+  },
   css: ['~/assets/css/main.css'],
   colorMode: { preference: 'dark', fallback: 'dark' },
   devtools: { enabled: true },
@@ -15,9 +17,21 @@ export default defineNuxtConfig({
   },
   fonts: {
     families: [
-      { name: 'Geist', provider: 'google', weights: [400, 500, 600] },
-      { name: 'Geist Mono', provider: 'google', weights: [400, 500] },
-      { name: 'JetBrains Mono', provider: 'google', weights: [400, 500] },
+      {
+        name: 'Geist',
+        provider: 'google',
+        weights: [400, 500, 600],
+      },
+      {
+        name: 'Geist Mono',
+        provider: 'google',
+        weights: [400, 500],
+      },
+      {
+        name: 'JetBrains Mono',
+        provider: 'google',
+        weights: [400, 500],
+      },
     ],
   },
   icon: {

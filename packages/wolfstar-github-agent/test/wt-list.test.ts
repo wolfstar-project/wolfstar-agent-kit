@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { parseWtWorktrees } from '../src/worktree.ts'
 
 function entry(branch: string | null, path: string): unknown {
-  return { branch, path, kind: 'worktree', detached: branch === null ? null : false }
+  return {
+    branch,
+    path,
+    kind: 'worktree',
+    detached: branch === null ? null : false,
+  }
 }
 
 describe('parseWtWorktrees', () => {

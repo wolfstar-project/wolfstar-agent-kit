@@ -20,8 +20,21 @@ const agent: ActiveAgent = {
   startedAt: at,
   updatedAt: at,
   progress: { percent: 40, label: 'Reviewing' },
-  activity: [{ _tag: 'Command', at, command: 'pnpm test', output: 'failure', exitCode: 1 }],
-  state: { _tag: 'Working', workerId: 'worker', fence: 1, leaseExpiresAt: at },
+  activity: [
+    {
+      _tag: 'Command',
+      at,
+      command: 'pnpm test',
+      output: 'failure',
+      exitCode: 1,
+    },
+  ],
+  state: {
+    _tag: 'Working',
+    workerId: 'worker',
+    fence: 1,
+    leaseExpiresAt: at,
+  },
 }
 const run: DashboardRoutineRun = {
   id: 'owner/site:ci-review:2026-10-08',
@@ -70,23 +83,49 @@ describe('read-only Agent logs', () => {
     const logs = agentLogs(
       dashboardSnapshot({
         agents: [agent],
-        routineRuns: [{ ...run, state: { _tag: 'Completed', evidence: 'Checked' } }],
+        routineRuns: [
+          {
+            ...run,
+            state: { _tag: 'Completed', evidence: 'Checked' },
+          },
+        ],
       }),
     )
     expect(logs.map((log) => ({ id: log.id, host: log.host }))).toEqual([{ id: agent.id, host: null }])
   })
   it('updates command output and retains the selected logs after the Agent disappears', () => {
-    const live = selectAgentLog(dashboardSnapshot({ agents: [agent] }), agent.id)
+    const live = selectAgentLog(
+      dashboardSnapshot({
+        agents: [agent],
+      }),
+      agent.id,
+    )
     const updated = selectAgentLog(
       dashboardSnapshot({
         agents: [
-          { ...agent, activity: [{ _tag: 'Command', at, command: 'pnpm test', output: 'passed', exitCode: 0 }] },
+          {
+            ...agent,
+            activity: [
+              {
+                _tag: 'Command',
+                at,
+                command: 'pnpm test',
+                output: 'passed',
+                exitCode: 0,
+              },
+            ],
+          },
         ],
       }),
       agent.id,
       live,
     )
-    expect(updated).toMatchObject({ _tag: 'Live', log: { activity: [{ output: 'passed', exitCode: 0 }] } })
+    expect(updated).toMatchObject({
+      _tag: 'Live',
+      log: {
+        activity: [{ output: 'passed', exitCode: 0 }],
+      },
+    })
     expect(selectAgentLog(dashboardSnapshot(), agent.id, updated)).toEqual({
       _tag: 'Retained',
       log: updated._tag === 'Live' ? updated.log : undefined,

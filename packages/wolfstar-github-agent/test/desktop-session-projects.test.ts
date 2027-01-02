@@ -34,7 +34,14 @@ it('discovers immediate repositories and excludes worktrees and symlinks', async
   await symlink(repo, join(home, 'sites', 'alias'))
   await mkdir(join(home, 'pkg', 'nested'))
   await exec('git', ['init', join(home, 'pkg', 'nested', 'hidden')])
-  expect(await discoverDesktopSessionProjects(home)).toEqual([{ id: 'pkg/app', name: 'app', path: repo, kind: 'pkg' }])
+  expect(await discoverDesktopSessionProjects(home)).toEqual([
+    {
+      id: 'pkg/app',
+      name: 'app',
+      path: repo,
+      kind: 'pkg',
+    },
+  ])
 })
 it('rejects traversal and symlink escapes when resolving a selected project', async () => {
   const home = await fixture()
@@ -53,7 +60,12 @@ it('skips malformed Git directories without hiding valid projects', async () => 
   const diagnostic = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     expect(await discoverDesktopSessionProjects(home)).toEqual([
-      { id: 'pkg/app', name: 'app', path: repo, kind: 'pkg' },
+      {
+        id: 'pkg/app',
+        name: 'app',
+        path: repo,
+        kind: 'pkg',
+      },
     ])
     expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining('sites/broken'))
     expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining('sites/corrupt'))
@@ -107,7 +119,12 @@ it('preserves session edits across turns and rejects a substituted Worktree', as
     sessionId: id,
     turnId: id,
     leaseToken: 'test',
-    project: { id: 'pkg/app', name: 'app', path: repo, kind: 'pkg' },
+    project: {
+      id: 'pkg/app',
+      name: 'app',
+      path: repo,
+      kind: 'pkg',
+    },
     provider: 'codex',
     model: 'test',
     reasoningEffort: 'high',

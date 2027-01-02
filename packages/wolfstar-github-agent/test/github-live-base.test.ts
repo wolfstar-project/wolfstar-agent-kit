@@ -23,7 +23,11 @@ function pullRequest() {
     draft: false,
     labels: [],
     base: { sha: historicBaseSha, ref: 'main' },
-    head: { sha: headSha, ref: 'fix/thing', repo: { full_name: 'wolfstar-project/example' } },
+    head: {
+      sha: headSha,
+      ref: 'fix/thing',
+      repo: { full_name: 'wolfstar-project/example' },
+    },
     maintainer_can_modify: true,
     mergeable: true,
   }
@@ -37,41 +41,23 @@ function tokens() {
 }
 
 describe('live pull request base', () => {
-  it('reads only the pull request identity for progress publication', async () => {
-    let reads = 0
-    const client = {
-      rest: {
-        pulls: {
-          get: () => {
-            reads += 1
-            return Promise.resolve({ data: pullRequest() })
-          },
-        },
-      },
-    } as unknown as Octokit
-    const source = createGitHubAgentSource({
-      publicText: testPublicText,
-      actorLogin: () => 'wolfstar-github-agent[bot]',
-      ownAppId: 98114,
-      createClient: () => client,
-      tokens: tokens(),
-    })
-
-    expect(await source.getPullRequestStatusIdentity(repositoryMapping(), 24, new AbortController().signal)).toEqual(
-      ok({
-        state: 'open',
-        headSha,
-        baseRef: 'main',
-      }),
-    )
-    expect(reads).toBe(1)
-  })
-
   it('observes the current base branch commit instead of GitHub pull history', async () => {
     const client = {
       rest: {
-        pulls: { get: () => Promise.resolve({ data: pullRequest() }) },
-        repos: { getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }) },
+        pulls: {
+          get: () =>
+            Promise.resolve({
+              data: pullRequest(),
+            }),
+        },
+        repos: {
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: liveBaseSha },
+              },
+            }),
+        },
       },
     } as unknown as Octokit
     const source = createGitHubSource({
@@ -95,8 +81,12 @@ describe('live pull request base', () => {
     }
     const client = {
       rest: {
-        pulls: { get: () => Promise.resolve({ data: closed }) },
-        repos: { getBranch: () => Promise.reject(new Error('Branch not found')) },
+        pulls: {
+          get: () => Promise.resolve({ data: closed }),
+        },
+        repos: {
+          getBranch: () => Promise.reject(new Error('Branch not found')),
+        },
       },
     } as unknown as Octokit
     const source = createGitHubSource({
@@ -126,22 +116,41 @@ describe('live pull request base', () => {
         return Promise.resolve([])
       },
       rest: {
-        actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')) },
-        checks: { listForRef: () => undefined },
-        issues: { listComments: () => undefined },
+        actions: {
+          getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+        },
+        checks: {
+          listForRef: () => undefined,
+        },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () =>
+            Promise.resolve({
+              data: pullRequest(),
+            }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: liveBaseSha },
+              },
+            }),
           getBranchRules: () => Promise.resolve({ data: [] }),
           getCombinedStatusForRef: (input: { ref: string }) => {
             checkedRefs.push(input.ref)
-            return Promise.resolve({ data: { statuses: [] } })
+            return Promise.resolve({
+              data: { statuses: [] },
+            })
           },
-          listCommits: () => Promise.resolve({ data: [{ sha: liveBaseSha }] }),
+          listCommits: () =>
+            Promise.resolve({
+              data: [{ sha: liveBaseSha }],
+            }),
         },
       },
     } as unknown as Octokit
@@ -153,12 +162,12 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(
       ok(
         expect.objectContaining({
-          pullRequest: expect.objectContaining({ baseSha: liveBaseSha }),
+          baseSha: liveBaseSha,
         }),
       ),
     )
@@ -166,7 +175,7 @@ describe('live pull request base', () => {
     expect(checkedRefs).not.toContain(historicBaseSha)
   })
 
-  it('uses only GitHub Actions jobs for review CI', async () => {
+  it('uses only GitHub Actions jobs for commit CI', async () => {
     const listForRef = () => undefined
     const client = {
       paginate: (method: unknown) =>
@@ -180,23 +189,44 @@ describe('live pull request base', () => {
                   conclusion: 'success',
                   app: { id: 15368, slug: 'github-actions' },
                 },
-                { id: 2, name: 'Vercel', status: 'completed', conclusion: 'failure', app: { id: 42, slug: 'vercel' } },
+                {
+                  id: 2,
+                  name: 'Vercel',
+                  status: 'completed',
+                  conclusion: 'failure',
+                  app: { id: 42, slug: 'vercel' },
+                },
               ]
             : [],
         ),
       rest: {
-        actions: { listWorkflowRunsForRepo: () => undefined },
+        actions: {
+          listWorkflowRunsForRepo: () => undefined,
+        },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () =>
+            Promise.resolve({
+              data: pullRequest(),
+            }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: liveBaseSha },
+              },
+            }),
           getCombinedStatusForRef: () => Promise.reject(new Error('Commit statuses must not be read.')),
-          listCommits: () => Promise.resolve({ data: [{ sha: liveBaseSha }] }),
+          listCommits: () =>
+            Promise.resolve({
+              data: [{ sha: liveBaseSha }],
+            }),
         },
       },
     } as unknown as Octokit
@@ -208,17 +238,12 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getCommitChecks(repositoryMapping(), headSha, 'head', new AbortController().signal)
 
-    expect(result).toEqual(
-      ok(
-        expect.objectContaining({
-          checks: { _tag: 'Available', checks: [expect.objectContaining({ name: 'test' })] },
-          findingDiscussions: [],
-          requiredChecks: { _tag: 'None' },
-        }),
-      ),
-    )
+    expect(result).toEqual({
+      _tag: 'Available',
+      checks: [expect.objectContaining({ name: 'test' })],
+    })
   })
 
   it.each([
@@ -248,7 +273,13 @@ describe('live pull request base', () => {
           }
           if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
             return Promise.resolve([
-              { id: 70, event: 'push', status: workflowStatus, conclusion: workflowConclusion, check_suite_id: 7 },
+              {
+                id: 70,
+                event: 'push',
+                status: workflowStatus,
+                conclusion: workflowConclusion,
+                check_suite_id: 7,
+              },
             ])
           }
           return Promise.resolve([])
@@ -259,16 +290,29 @@ describe('live pull request base', () => {
             listWorkflowRunsForRepo,
           },
           checks: { listForRef },
-          issues: { listComments: () => undefined },
+          issues: {
+            listComments: () => undefined,
+          },
           pulls: {
-            get: () => Promise.resolve({ data: pullRequest() }),
+            get: () =>
+              Promise.resolve({
+                data: pullRequest(),
+              }),
             listReviewComments: () => undefined,
             listReviews: () => undefined,
           },
           repos: {
-            getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+            getBranch: () =>
+              Promise.resolve({
+                data: {
+                  commit: { sha: liveBaseSha },
+                },
+              }),
             getBranchRules: () => Promise.resolve({ data: [] }),
-            getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+            getCombinedStatusForRef: () =>
+              Promise.resolve({
+                data: { statuses: [] },
+              }),
           },
         },
       } as unknown as Octokit
@@ -280,7 +324,7 @@ describe('live pull request base', () => {
         tokens: tokens(),
       })
 
-      const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+      const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
       expect(result).toEqual(
         ok(
@@ -336,16 +380,29 @@ describe('live pull request base', () => {
           listWorkflowRunsForRepo,
         },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () =>
+            Promise.resolve({
+              data: pullRequest(),
+            }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: liveBaseSha },
+              },
+            }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () =>
+            Promise.resolve({
+              data: { statuses: [] },
+            }),
         },
       },
     } as unknown as Octokit
@@ -357,7 +414,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(
       ok(
@@ -398,8 +455,18 @@ describe('live pull request base', () => {
         }
         if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
           return Promise.resolve([
-            { id: 70, event: 'schedule', status: 'queued', check_suite_id: 7 },
-            { id: 80, event: 'push', status: 'completed', check_suite_id: 8 },
+            {
+              id: 70,
+              event: 'schedule',
+              status: 'queued',
+              check_suite_id: 7,
+            },
+            {
+              id: 80,
+              event: 'push',
+              status: 'completed',
+              check_suite_id: 8,
+            },
           ])
         }
         return Promise.resolve([])
@@ -410,16 +477,29 @@ describe('live pull request base', () => {
           listWorkflowRunsForRepo,
         },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () =>
+            Promise.resolve({
+              data: pullRequest(),
+            }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: liveBaseSha },
+              },
+            }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () =>
+            Promise.resolve({
+              data: { statuses: [] },
+            }),
         },
       },
     } as unknown as Octokit
@@ -431,7 +511,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(
       ok(
@@ -472,8 +552,18 @@ describe('live pull request base', () => {
         }
         if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
           return Promise.resolve([
-            { id: 70, event: 'schedule', status: 'completed', check_suite_id: 7 },
-            { id: 80, event: 'push', status: 'completed', check_suite_id: 8 },
+            {
+              id: 70,
+              event: 'schedule',
+              status: 'completed',
+              check_suite_id: 7,
+            },
+            {
+              id: 80,
+              event: 'push',
+              status: 'completed',
+              check_suite_id: 8,
+            },
           ])
         }
         return Promise.resolve([])
@@ -484,16 +574,29 @@ describe('live pull request base', () => {
           listWorkflowRunsForRepo,
         },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () =>
+            Promise.resolve({
+              data: pullRequest(),
+            }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: liveBaseSha },
+              },
+            }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () =>
+            Promise.resolve({
+              data: { statuses: [] },
+            }),
         },
       },
     } as unknown as Octokit
@@ -505,7 +608,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(
       ok(
@@ -548,8 +651,18 @@ describe('live pull request base', () => {
         }
         if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
           return Promise.resolve([
-            { id: 70, event: 'schedule', status: 'requested', check_suite_id: 7 },
-            { id: 80, event: 'push', status: 'completed', check_suite_id: 8 },
+            {
+              id: 70,
+              event: 'schedule',
+              status: 'requested',
+              check_suite_id: 7,
+            },
+            {
+              id: 80,
+              event: 'push',
+              status: 'completed',
+              check_suite_id: 8,
+            },
           ])
         }
         return Promise.resolve([])
@@ -560,16 +673,29 @@ describe('live pull request base', () => {
           listWorkflowRunsForRepo,
         },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () =>
+            Promise.resolve({
+              data: pullRequest(),
+            }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: liveBaseSha },
+              },
+            }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () =>
+            Promise.resolve({
+              data: { statuses: [] },
+            }),
         },
       },
     } as unknown as Octokit
@@ -581,7 +707,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(
       ok(
@@ -634,16 +760,29 @@ describe('live pull request base', () => {
           listWorkflowRunsForRepo,
         },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () =>
+            Promise.resolve({
+              data: pullRequest(),
+            }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: liveBaseSha },
+              },
+            }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () =>
+            Promise.resolve({
+              data: { statuses: [] },
+            }),
         },
       },
     } as unknown as Octokit
@@ -655,7 +794,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(
       ok(
@@ -696,19 +835,34 @@ describe('base checks behind a commit that ran no CI', () => {
           listWorkflowRunsForRepo: () => undefined,
         },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () =>
+            Promise.resolve({
+              data: pullRequest(),
+            }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: docsOnlyBaseSha } } }),
+          getBranch: () =>
+            Promise.resolve({
+              data: {
+                commit: { sha: docsOnlyBaseSha },
+              },
+            }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () =>
+            Promise.resolve({
+              data: { statuses: [] },
+            }),
           listCommits: (input: { sha: string; per_page: number }) => {
             expect(input.sha).toBe(docsOnlyBaseSha)
-            return Promise.resolve({ data: history.slice(0, input.per_page).map((sha) => ({ sha })) })
+            return Promise.resolve({
+              data: history.slice(0, input.per_page).map((sha) => ({ sha })),
+            })
           },
         },
       },
@@ -748,7 +902,10 @@ describe('base checks behind a commit that ran no CI', () => {
     expect(result).toEqual(
       ok({
         baseSha: docsOnlyBaseSha,
-        baseChecks: { _tag: 'Available', checks: [expect.objectContaining({ name: 'test', conclusion: 'failure' })] },
+        baseChecks: {
+          _tag: 'Available',
+          checks: [expect.objectContaining({ name: 'test', conclusion: 'failure' })],
+        },
       }),
     )
     expect(checkedRefs).toEqual([docsOnlyBaseSha, lastCodeBaseSha])
@@ -782,7 +939,7 @@ describe('base checks behind a commit that ran no CI', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(
       ok(
@@ -791,11 +948,11 @@ describe('base checks behind a commit that ran no CI', () => {
             _tag: 'Available',
             checks: [expect.objectContaining({ name: 'test', conclusion: 'success' })],
           },
-          pullRequest: expect.objectContaining({ baseSha: docsOnlyBaseSha }),
+          baseSha: docsOnlyBaseSha,
         }),
       ),
     )
-    expect(checkedRefs).toEqual([headSha, docsOnlyBaseSha, lastCodeBaseSha])
+    expect(checkedRefs).toEqual([docsOnlyBaseSha, lastCodeBaseSha])
   })
 
   it('keeps a red earlier base commit red', async () => {
@@ -822,7 +979,7 @@ describe('base checks behind a commit that ran no CI', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(
       ok(
@@ -852,7 +1009,7 @@ describe('base checks behind a commit that ran no CI', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(
       ok(
@@ -861,7 +1018,7 @@ describe('base checks behind a commit that ran no CI', () => {
         }),
       ),
     )
-    expect(checkedRefs).toEqual([headSha, docsOnlyBaseSha, ...ancestors])
+    expect(checkedRefs).toEqual([docsOnlyBaseSha, ...ancestors])
     expect(checkedRefs).toContain(ancestors[9])
   })
 })

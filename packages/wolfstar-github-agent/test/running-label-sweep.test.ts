@@ -22,7 +22,10 @@ function sweep(options: {
           },
         },
         repositories: [repositoryMapping()],
-        store: { listRunningTaskItems: () => options.running, mayWriteRepository: () => options.mayWrite ?? true },
+        store: {
+          listRunningTaskItems: () => options.running,
+          mayWriteRepository: () => options.mayWrite ?? true,
+        },
       },
       new AbortController().signal,
     )
@@ -31,7 +34,11 @@ function sweep(options: {
 
 describe('clearAbandonedRunningLabels', () => {
   it('asks nothing of a repository the controller may not write to', async () => {
-    const { cleared, run } = sweep({ labelled: [24], running: [], mayWrite: false })
+    const { cleared, run } = sweep({
+      labelled: [24],
+      running: [],
+      mayWrite: false,
+    })
 
     const results = await run()
 
@@ -40,12 +47,20 @@ describe('clearAbandonedRunningLabels', () => {
   })
 
   it('takes the label off an item a dead process left it on', async () => {
-    const { cleared, run } = sweep({ labelled: [24, 25], running: [] })
+    const { cleared, run } = sweep({
+      labelled: [24, 25],
+      running: [],
+    })
 
     const results = await run()
 
     expect(cleared).toEqual([24, 25])
-    expect(results).toEqual([ok({ repository: 'wolfstar-project/example', cleared: [24, 25] })])
+    expect(results).toEqual([
+      ok({
+        repository: 'wolfstar-project/example',
+        cleared: [24, 25],
+      }),
+    ])
   })
 
   it('leaves the label on an item an agent is still working', async () => {

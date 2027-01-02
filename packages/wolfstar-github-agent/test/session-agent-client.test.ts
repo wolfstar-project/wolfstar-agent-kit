@@ -51,7 +51,10 @@ it('reports only the selected host home and fences every message by host', async
   try {
     await client.report()
     await client.claim(2)
-    expect(calls[0]).toMatchObject({ host: 'hogwild', projects: [{ id: 'pkg/local-project', path: repository }] })
+    expect(calls[0]).toMatchObject({
+      host: 'hogwild',
+      projects: [{ id: 'pkg/local-project', path: repository }],
+    })
     expect(calls[1]).toMatchObject({ host: 'hogwild', freeSlots: 2 })
     await expect(client.run({ host: 'desktop' } as SessionTurn)).rejects.toThrow('another host')
   } finally {
@@ -126,7 +129,12 @@ process.stdout.write(JSON.stringify({_tag:'TurnCompleted'})+'\\n')
       sessionId: randomUUID(),
       turnId: randomUUID(),
       leaseToken: 'test',
-      project: { id: 'pkg/test', name: 'test', path: home, kind: 'pkg' },
+      project: {
+        id: 'pkg/test',
+        name: 'test',
+        path: home,
+        kind: 'pkg',
+      },
       provider: 'codex',
       model: 'test',
       reasoningEffort: 'high',
@@ -164,7 +172,10 @@ it('releases capacity after spawn failure and leaves no dead recovery handler', 
       stopped = true
     },
     transport: transport({
-      report: async () => ({ accepted: true, stops: failedFence === null ? [] : [failedFence] }),
+      report: async () => ({
+        accepted: true,
+        stops: failedFence === null ? [] : [failedFence],
+      }),
       complete: async (input) => {
         outcomes.push(input.outcome)
         if (input.outcome === 'failed') {
@@ -182,7 +193,12 @@ it('releases capacity after spawn failure and leaves no dead recovery handler', 
         sessionId: randomUUID(),
         turnId: randomUUID(),
         leaseToken: 'test',
-        project: { id: 'pkg/test', name: 'test', path: home, kind: 'pkg' },
+        project: {
+          id: 'pkg/test',
+          name: 'test',
+          path: home,
+          kind: 'pkg',
+        },
         provider: 'codex',
         model: 'test',
         reasoningEffort: 'high',
@@ -262,7 +278,12 @@ setInterval(() => {}, 1000)
       sessionId: randomUUID(),
       turnId: randomUUID(),
       leaseToken: 'test',
-      project: { id: 'pkg/test', name: 'test', path: home, kind: 'pkg' },
+      project: {
+        id: 'pkg/test',
+        name: 'test',
+        path: home,
+        kind: 'pkg',
+      },
       provider: 'codex',
       model: 'test',
       reasoningEffort: 'high',

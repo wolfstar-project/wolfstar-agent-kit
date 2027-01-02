@@ -169,7 +169,10 @@ export const candidateRoutine = {
   maximumChangedFiles: DEFAULT_MAXIMUM_CHANGED_FILES,
   findingsLabel: 'found',
   issueFingerprint: (fingerprint) => fingerprint,
-  issueWork: { prompt: () => '', verifyChanges: () => ok(undefined) },
+  issueWork: {
+    prompt: () => '',
+    verifyChanges: () => ok(undefined),
+  },
 } satisfies Omit<RoutineDefinition, 'scanPrompt'>
 
 export function candidateScanPrompt(input: RoutineScanInput, turn: string, extra = ''): string {

@@ -18,7 +18,10 @@ export const ciReview: RoutineDefinition = {
           required: [...candidateRoutine.schema.properties.candidates.items.required, 'urgency'],
           properties: {
             ...candidateRoutine.schema.properties.candidates.items.properties,
-            urgency: { type: 'string', enum: ['urgent', 'maintenance'] },
+            urgency: {
+              type: 'string',
+              enum: ['urgent', 'maintenance'],
+            },
           },
         },
       },

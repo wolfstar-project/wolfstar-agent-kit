@@ -85,25 +85,50 @@ export function sessionTimeline(session: DesktopSession | undefined): SessionTim
   ].sort((left, right) => left.at.localeCompare(right.at))
   const appendTool = (tool: SessionTool) => {
     const previous = entries.at(-1)
-    if (previous?.kind === 'activity') previous.tools.push(tool)
-    else entries.push({ kind: 'activity', id: tool.id, tools: [tool] })
+    if (previous?.kind === 'activity') {
+      previous.tools.push(tool)
+    } else {
+      entries.push({
+        kind: 'activity',
+        id: tool.id,
+        tools: [tool],
+      })
+    }
   }
   for (const entry of input) {
     if (entry.kind === 'user') {
-      entries.push({ kind: 'message', id: entry.message.id, role: 'You', text: entry.message.text, at: entry.at })
+      entries.push({
+        kind: 'message',
+        id: entry.message.id,
+        role: 'You',
+        text: entry.message.text,
+        at: entry.at,
+      })
       continue
     }
     const { event, seq, turnId } = entry.record
     const id = `${turnId}:${seq}`
     if (event._tag === 'Message' || event._tag === 'Progress') {
-      entries.push({ kind: 'message', id, role: 'Agent', text: event.text, at: entry.at })
+      entries.push({
+        kind: 'message',
+        id,
+        role: 'Agent',
+        text: event.text,
+        at: entry.at,
+      })
       continue
     }
     if (event._tag === 'CommandStarted' || event._tag === 'CommandCompleted') {
       const key = `${turnId}:${event.command}`
       const queue = pending.get(key) ?? []
       if (event._tag === 'CommandStarted') {
-        const tool: SessionTool = { id, kind: 'command', label: event.command, detail: '', status: 'running' }
+        const tool: SessionTool = {
+          id,
+          kind: 'command',
+          label: event.command,
+          detail: '',
+          status: 'running',
+        }
         queue.push(tool)
         pending.set(key, queue)
         appendTool(tool)
@@ -118,12 +143,20 @@ export function sessionTimeline(session: DesktopSession | undefined): SessionTim
                 : ('failed' as const),
           detail: event.output || `Exit ${event.exitCode ?? 'unavailable'}`,
         }
-        if (tool) Object.assign(tool, result)
-        else appendTool({ id, kind: 'command', label: event.command, ...result })
+        if (tool) {
+          Object.assign(tool, result)
+        } else {
+          appendTool({
+            id,
+            kind: 'command',
+            label: event.command,
+            ...result,
+          })
+        }
       }
       continue
     }
-    if (event._tag === 'FileChanged')
+    if (event._tag === 'FileChanged') {
       appendTool({
         id,
         kind: 'files',
@@ -131,12 +164,34 @@ export function sessionTimeline(session: DesktopSession | undefined): SessionTim
         detail: event.changes.map((change) => `${change.kind}: ${change.path}`).join('\n'),
         status: 'finished',
       })
-    if (event._tag === 'Reasoning')
-      appendTool({ id, kind: 'reasoning', label: 'Reasoning', detail: event.text, status: 'finished' })
-    if (event._tag === 'WebSearch')
-      appendTool({ id, kind: 'search', label: 'Web search', detail: '', status: 'finished' })
-    if (event._tag === 'Failed')
-      appendTool({ id, kind: 'failure', label: 'Agent stopped', detail: event.reason, status: 'failed' })
+    }
+    if (event._tag === 'Reasoning') {
+      appendTool({
+        id,
+        kind: 'reasoning',
+        label: 'Reasoning',
+        detail: event.text,
+        status: 'finished',
+      })
+    }
+    if (event._tag === 'WebSearch') {
+      appendTool({
+        id,
+        kind: 'search',
+        label: 'Web search',
+        detail: '',
+        status: 'finished',
+      })
+    }
+    if (event._tag === 'Failed') {
+      appendTool({
+        id,
+        kind: 'failure',
+        label: 'Agent stopped',
+        detail: event.reason,
+        status: 'failed',
+      })
+    }
   }
   if (!sessionRunning(session)) {
     for (const queue of pending.values()) {

@@ -37,7 +37,12 @@ describe('runner recovery GitHub reads', () => {
             head: { sha: 'head-b' },
             base: { ref: 'main', sha: 'stale-base' },
           },
-          { number: 26, user: { login: 'other' }, head: { sha: 'head-c' }, base: { ref: 'stack', sha: 'stale-stack' } },
+          {
+            number: 26,
+            user: { login: 'other' },
+            head: { sha: 'head-c' },
+            base: { ref: 'stack', sha: 'stale-stack' },
+          },
         ]
       },
       rest: {
@@ -45,7 +50,11 @@ describe('runner recovery GitHub reads', () => {
         repos: {
           getBranch: async ({ branch }: { branch: string }) => {
             branches.push(branch)
-            return { data: { commit: { sha: `live-${branch}` } } }
+            return {
+              data: {
+                commit: { sha: `live-${branch}` },
+              },
+            }
           },
         },
       },
@@ -54,9 +63,24 @@ describe('runner recovery GitHub reads', () => {
       await source(client).getOpenPullRequestCheckSources(repositoryMapping(), new AbortController().signal),
     ).toEqual(
       ok([
-        { number: 24, headSha: 'head-a', baseSha: 'live-main', baseRef: 'main' },
-        { number: 25, headSha: 'head-b', baseSha: 'live-main', baseRef: 'main' },
-        { number: 26, headSha: 'head-c', baseSha: 'live-stack', baseRef: 'stack' },
+        {
+          number: 24,
+          headSha: 'head-a',
+          baseSha: 'live-main',
+          baseRef: 'main',
+        },
+        {
+          number: 25,
+          headSha: 'head-b',
+          baseSha: 'live-main',
+          baseRef: 'main',
+        },
+        {
+          number: 26,
+          headSha: 'head-c',
+          baseSha: 'live-stack',
+          baseRef: 'stack',
+        },
       ]),
     )
     expect(branches).toEqual(['main', 'stack'])
@@ -90,10 +114,20 @@ describe('runner recovery GitHub reads', () => {
           actions: {
             listWorkflowRunsForRepo: listWorkflows,
             getJobForWorkflowRun: async () => ({
-              data: { steps: [{ conclusion: kind === 'StepFailed' ? 'failure' : null }] },
+              data: {
+                steps: [
+                  {
+                    conclusion: kind === 'StepFailed' ? 'failure' : null,
+                  },
+                ],
+              },
             }),
           },
-          repos: { listCommits: async () => ({ data: [{ sha: 'docs-head' }, { sha: 'ancestor' }] }) },
+          repos: {
+            listCommits: async () => ({
+              data: [{ sha: 'docs-head' }, { sha: 'ancestor' }],
+            }),
+          },
         },
       } as unknown as Octokit
       const github = source(client)
@@ -102,7 +136,15 @@ describe('runner recovery GitHub reads', () => {
       ).toEqual({ _tag: 'Available', checks: [] })
       expect(
         await github.getCommitChecks(repositoryMapping(), 'docs-head', 'base', new AbortController().signal),
-      ).toMatchObject({ _tag: 'Available', checks: [{ conclusion: 'failure', failure: { _tag: kind } }] })
+      ).toMatchObject({
+        _tag: 'Available',
+        checks: [
+          {
+            conclusion: 'failure',
+            failure: { _tag: kind },
+          },
+        ],
+      })
       expect(refs).toEqual(['docs-head', 'docs-head', 'ancestor'])
     },
   )

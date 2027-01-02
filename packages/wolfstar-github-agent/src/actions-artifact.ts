@@ -73,7 +73,13 @@ export function readArtifactText(archive: Buffer, budget: number): ArtifactText 
     }
     const text = bytes.toString('utf8')
     files.push(
-      text.length > budget ? { path, text: text.slice(-budget), truncated: true } : { path, text, truncated: false },
+      text.length > budget
+        ? {
+            path,
+            text: text.slice(-budget),
+            truncated: true,
+          }
+        : { path, text, truncated: false },
     )
   }
   return { _tag: 'Read', files }

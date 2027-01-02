@@ -50,7 +50,12 @@ describe('baseline repair worktree', () => {
       pullRequestNumber: 24,
       revisionId: 'revision-1',
       updatedAt: '2026-08-13T01:00:00.000Z',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       repositoryMapping: mapping,
       pullRequest: pullRequestItem({ baseSha }),
     }
@@ -60,7 +65,10 @@ describe('baseline repair worktree', () => {
       root,
       tokens: {
         getToken: () =>
-          Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }),
+          Promise.resolve({
+            _tag: 'Ok',
+            value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+          }),
         invalidate: () => undefined,
       },
     })

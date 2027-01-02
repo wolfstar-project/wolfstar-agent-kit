@@ -12,16 +12,23 @@ import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 const stores: Array<ReturnType<typeof openJournalStore>> = []
 afterEach(() => stores.splice(0).forEach((store) => store.close()))
 const at = '2026-09-30T00:00:00.000Z'
-const check = (overrides: Partial<GitHubCheck> = {}): GitHubCheck => ({
-  id: 1,
-  name: 'test',
-  source: { _tag: 'CheckRun', appId: 15368 },
-  status: 'completed',
-  conclusion: 'success',
-  failure: { _tag: 'NotAsked' },
-  ...overrides,
-})
-const healthy = (): GitHubChecksSnapshot => ({ _tag: 'Available', checks: [check()] })
+function check(overrides: Partial<GitHubCheck> = {}): GitHubCheck {
+  return {
+    id: 1,
+    name: 'test',
+    source: { _tag: 'CheckRun', appId: 15368 },
+    status: 'completed',
+    conclusion: 'success',
+    failure: { _tag: 'NotAsked' },
+    ...overrides,
+  }
+}
+function healthy(): GitHubChecksSnapshot {
+  return {
+    _tag: 'Available',
+    checks: [check()],
+  }
+}
 
 function setup() {
   const repository = repositoryMapping()
@@ -105,7 +112,15 @@ function setup() {
       defaultSha = 'moved-default'
     },
     run: (signal = new AbortController().signal) =>
-      resolveRecoveredRunnerIncidents({ repository, github, store, now: () => new Date(at) }, signal),
+      resolveRecoveredRunnerIncidents(
+        {
+          repository,
+          github,
+          store,
+          now: () => new Date(at),
+        },
+        signal,
+      ),
   }
 }
 
@@ -121,7 +136,12 @@ describe('runner Incident recovery', () => {
     const probe = setup()
     const failed: GitHubChecksSnapshot = {
       _tag: 'Available',
-      checks: [check({ conclusion: 'failure', failure: { _tag: 'StepFailed' } })],
+      checks: [
+        check({
+          conclusion: 'failure',
+          failure: { _tag: 'StepFailed' },
+        }),
+      ],
     }
     probe.setHead(failed)
     probe.setBase(failed)
@@ -137,25 +157,49 @@ describe('runner Incident recovery', () => {
       const snapshots: GitHubChecksSnapshot[] = [
         { _tag: 'Unavailable', reason: 'GitHub unavailable.' },
         { _tag: 'Available', checks: [] },
-        { _tag: 'Available', checks: [check({ status: 'in_progress', conclusion: null })] },
-        { _tag: 'Available', checks: [check({ status: 'queued', conclusion: null })] },
         {
           _tag: 'Available',
-          checks: [check({ conclusion: 'failure', failure: { _tag: 'RunnerLost', incompleteSteps: 3 } })],
+          checks: [check({ status: 'in_progress', conclusion: null })],
         },
         {
           _tag: 'Available',
-          checks: [check({ conclusion: 'failure', failure: { _tag: 'Unknown', reason: 'No steps.' } })],
+          checks: [check({ status: 'queued', conclusion: null })],
         },
-        { _tag: 'Available', checks: [check({ conclusion: 'failure' })] },
-        { _tag: 'Available', checks: [check({ conclusion: 'skipped' }), check({ conclusion: 'neutral' })] },
+        {
+          _tag: 'Available',
+          checks: [
+            check({
+              conclusion: 'failure',
+              failure: { _tag: 'RunnerLost', incompleteSteps: 3 },
+            }),
+          ],
+        },
+        {
+          _tag: 'Available',
+          checks: [
+            check({
+              conclusion: 'failure',
+              failure: { _tag: 'Unknown', reason: 'No steps.' },
+            }),
+          ],
+        },
+        {
+          _tag: 'Available',
+          checks: [check({ conclusion: 'failure' })],
+        },
+        {
+          _tag: 'Available',
+          checks: [check({ conclusion: 'skipped' }), check({ conclusion: 'neutral' })],
+        },
       ]
       const probe = setup()
       for (const snapshot of snapshots) {
         if (source === 'head') probe.setHead(snapshot)
         else if (source === 'base') probe.setBase(snapshot)
         else probe.setDefault(snapshot)
-        expect(await probe.run()).toMatchObject({ _tag: snapshot._tag === 'Unavailable' ? 'Err' : 'Ok' })
+        expect(await probe.run()).toMatchObject({
+          _tag: snapshot._tag === 'Unavailable' ? 'Err' : 'Ok',
+        })
         expect(probe.store.listIncidents()).toHaveLength(1)
       }
     },
@@ -174,7 +218,12 @@ describe('runner Incident recovery', () => {
     )
     probe.setChecks('stack-base', {
       _tag: 'Available',
-      checks: [check({ conclusion: 'failure', failure: { _tag: 'RunnerLost', incompleteSteps: 1 } })],
+      checks: [
+        check({
+          conclusion: 'failure',
+          failure: { _tag: 'RunnerLost', incompleteSteps: 1 },
+        }),
+      ],
     })
     expect(await probe.run()).toEqual(ok(0))
     expect(probe.reads).toContain('base:stack-base')
@@ -236,7 +285,12 @@ describe('runner Incident recovery', () => {
     const recoverRunnerIncidents = (repository: typeof probe.repository, signal: AbortSignal) => {
       calls++
       return resolveRecoveredRunnerIncidents(
-        { repository, github: probe.github, store: probe.store, now: () => new Date(at) },
+        {
+          repository,
+          github: probe.github,
+          store: probe.store,
+          now: () => new Date(at),
+        },
         signal,
       )
     }
@@ -297,7 +351,7 @@ describe('runner Incident recovery', () => {
 
   it('recovers an old warning beneath more than 50 unrelated Incidents', async () => {
     const probe = setup()
-    for (let index = 0; index < 60; index++)
+    for (let index = 0; index < 60; index++) {
       probe.store.recordIncident({
         scope: { _tag: 'Service' },
         kind: 'unknown',
@@ -307,6 +361,7 @@ describe('runner Incident recovery', () => {
         recovery: { _tag: 'ActionRequired' },
         at: '2026-09-30T00:01:00.000Z',
       })
+    }
     expect(probe.store.listIncidents()).toContainEqual(expect.objectContaining({ kind: 'runner_lost' }))
     expect(await probe.run()).toEqual(ok(1))
     expect(probe.store.listRunnerLostIncidents(probe.repository.github)).toEqual([])

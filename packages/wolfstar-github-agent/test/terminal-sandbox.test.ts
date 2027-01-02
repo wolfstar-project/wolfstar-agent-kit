@@ -54,7 +54,11 @@ it.skipIf(!codexAvailable).each(['project.with.dots', 'project. "review" \\ path
           if (message.id === 1) {
             child.stdin.write(`${JSON.stringify({ method: 'notifications/initialized' })}\n`)
             child.stdin.write(
-              `${JSON.stringify({ id: 2, method: 'config/read', params: { cwd, includeLayers: true } })}\n`,
+              `${JSON.stringify({
+                id: 2,
+                method: 'config/read',
+                params: { cwd, includeLayers: true },
+              })}\n`,
             )
           }
           if (message.id === 2) {
@@ -64,7 +68,13 @@ it.skipIf(!codexAvailable).each(['project.with.dots', 'project. "review" \\ path
           }
         })
         child.stdin.write(
-          `${JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'terminal-trust-test', version: '1.0.0' } } })}\n`,
+          `${JSON.stringify({
+            id: 1,
+            method: 'initialize',
+            params: {
+              clientInfo: { name: 'terminal-trust-test', version: '1.0.0' },
+            },
+          })}\n`,
         )
       })
       expect(result.config.projects).toEqual({
@@ -93,7 +103,11 @@ it('installs and runs a provider update inside isolated package manager state', 
     await writeFile(host, '#!/bin/sh\necho host-provider\n', { mode: 0o755 })
     await writeFile(
       join(fixture, 'package.json'),
-      JSON.stringify({ name: 'terminal-provider-update-fixture', version: '1.0.0', bin: { codex: 'cli.js' } }),
+      JSON.stringify({
+        name: 'terminal-provider-update-fixture',
+        version: '1.0.0',
+        bin: { codex: 'cli.js' },
+      }),
     )
     await writeFile(join(fixture, 'cli.js'), '#!/usr/bin/env node\nconsole.log("updated-provider")\n', { mode: 0o755 })
     const environment = {
@@ -202,7 +216,10 @@ it('gives provider tools writable package manager state without changing host la
       cwd: project,
       executable: process.execPath,
       argv: [probe],
-      environment: { ...process.env, PNPM_HOME: join(home, '.local/share/pnpm') },
+      environment: {
+        ...process.env,
+        PNPM_HOME: join(home, '.local/share/pnpm'),
+      },
       home,
     })
     const result = await execute(sandbox.executable, sandbox.argv, { env: sandbox.environment })
@@ -227,7 +244,13 @@ it.each(['.cache', '.cache/wolfstar-terminal'])(
       if (link !== '.cache') await mkdir(join(home, '.cache'))
       await symlink(target, join(home, link))
       await expect(
-        prepareTerminalSandbox({ cwd: project, executable: '/usr/bin/true', argv: [], environment: process.env, home }),
+        prepareTerminalSandbox({
+          cwd: project,
+          executable: '/usr/bin/true',
+          argv: [],
+          environment: process.env,
+          home,
+        }),
       ).rejects.toThrow('ordinary host directories')
     } finally {
       await rm(root, { recursive: true, force: true })
@@ -345,8 +368,9 @@ console.log(JSON.stringify({ key: existsSync(home + '/.ssh/control-key'), socket
         else process.env.SSH_AUTH_SOCK = previousSocket
       }
     } finally {
-      if (server.listening)
+      if (server.listening) {
         await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+      }
       await rm(root, { recursive: true, force: true })
     }
   },

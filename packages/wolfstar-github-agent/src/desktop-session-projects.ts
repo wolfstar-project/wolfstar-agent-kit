@@ -49,7 +49,12 @@ async function inspectProject(home: string, id: string): Promise<ProjectResult> 
     }
     throw error
   })
-  return top === path ? { _tag: 'Ok', project: { id, name, path, kind } } : { _tag: 'Err', reason: checkoutReason }
+  return top === path
+    ? {
+        _tag: 'Ok',
+        project: { id, name, path, kind },
+      }
+    : { _tag: 'Err', reason: checkoutReason }
 }
 /** Only immediate, ordinary Git control checkouts may start sessions. */
 export async function resolveDesktopSessionProject(home: string, id: string): Promise<DesktopSessionProject> {

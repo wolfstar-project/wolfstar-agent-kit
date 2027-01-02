@@ -14,7 +14,12 @@ usePageTitle('Kit')
 const colorMode = useColorMode()
 
 const kitStats = [
-  { title: 'Pull requests changed', value: 162, trend: 12, trendSuffix: '%' },
+  {
+    title: 'Pull requests changed',
+    value: 162,
+    trend: 12,
+    trendSuffix: '%',
+  },
   {
     title: 'Repair commits',
     value: 233,
@@ -119,29 +124,76 @@ function measure(): void {
     return {
       name,
       hex: toHex(rgb),
-      ratios: [{ against: name === '--ui-bg-inverted' ? 'text-inverted' : 'text', ratio: contrast(rgb, foreground) }],
+      ratios: [
+        {
+          against: name === '--ui-bg-inverted' ? 'text-inverted' : 'text',
+          ratio: contrast(rgb, foreground),
+        },
+      ],
     }
   })
   texts.value = textTokens.map((name) => {
     const rgb = token(name)
-    if (name === '--ui-text-inverted')
-      return { name, hex: toHex(rgb), ratios: [{ against: 'primary', ratio: contrast(rgb, token('--ui-primary')) }] }
-    return { name, hex: toHex(rgb), ratios: steps.map(([against, step]) => ({ against, ratio: contrast(rgb, step) })) }
+    if (name === '--ui-text-inverted') {
+      return {
+        name,
+        hex: toHex(rgb),
+        ratios: [
+          {
+            against: 'primary',
+            ratio: contrast(rgb, token('--ui-primary')),
+          },
+        ],
+      }
+    }
+    return {
+      name,
+      hex: toHex(rgb),
+      ratios: steps.map(([against, step]) => ({
+        against,
+        ratio: contrast(rgb, step),
+      })),
+    }
   })
   borders.value = borderTokens.map((name) => {
     const rgb = token(name)
-    return { name, hex: toHex(rgb), ratios: [{ against: 'elevated', ratio: contrast(rgb, bgElevated) }] }
-  })
-  semantics.value = semanticTokens.map((name) => {
-    const rgb = token(name)
-    if (name === '--ui-primary')
-      return { name, hex: toHex(rgb), ratios: [{ against: 'text-inverted', ratio: contrast(rgb, textInverted) }] }
     return {
       name,
       hex: toHex(rgb),
       ratios: [
-        { against: 'bg', ratio: contrast(rgb, bg) },
-        { against: 'elevated', ratio: contrast(rgb, bgElevated) },
+        {
+          against: 'elevated',
+          ratio: contrast(rgb, bgElevated),
+        },
+      ],
+    }
+  })
+  semantics.value = semanticTokens.map((name) => {
+    const rgb = token(name)
+    if (name === '--ui-primary') {
+      return {
+        name,
+        hex: toHex(rgb),
+        ratios: [
+          {
+            against: 'text-inverted',
+            ratio: contrast(rgb, textInverted),
+          },
+        ],
+      }
+    }
+    return {
+      name,
+      hex: toHex(rgb),
+      ratios: [
+        {
+          against: 'bg',
+          ratio: contrast(rgb, bg),
+        },
+        {
+          against: 'elevated',
+          ratio: contrast(rgb, bgElevated),
+        },
       ],
     }
   })
@@ -152,9 +204,18 @@ function measure(): void {
       name: `.${className}`,
       hex: toHex(rgb),
       ratios: [
-        { against: 'tint on elevated', ratio: contrast(rgb, tint(base, 0.1, bgElevated)) },
-        { against: 'tint on bg', ratio: contrast(rgb, tint(base, 0.1, bg)) },
-        { against: 'bg', ratio: contrast(rgb, bg) },
+        {
+          against: 'tint on elevated',
+          ratio: contrast(rgb, tint(base, 0.1, bgElevated)),
+        },
+        {
+          against: 'tint on bg',
+          ratio: contrast(rgb, tint(base, 0.1, bg)),
+        },
+        {
+          against: 'bg',
+          ratio: contrast(rgb, bg),
+        },
       ],
     }
   })

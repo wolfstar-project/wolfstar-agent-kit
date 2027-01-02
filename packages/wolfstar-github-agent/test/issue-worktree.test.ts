@@ -62,7 +62,10 @@ function fixture(): Fixture {
       root,
       tokens: {
         getToken: () =>
-          Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }),
+          Promise.resolve({
+            _tag: 'Ok',
+            value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+          }),
         invalidate: () => undefined,
       },
     }),
@@ -73,7 +76,12 @@ function fixture(): Fixture {
       issueNumber: 12,
       revisionId: 'revision-1',
       updatedAt: '2026-08-13T01:00:00.000Z',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       repositoryMapping: mapping,
       issue: issueItem(),
     },
@@ -221,7 +229,10 @@ describe('issue worktree', () => {
     )
 
     expect(committed).toEqual(
-      expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ baseSha, changedFiles: 1 }) }),
+      expect.objectContaining({
+        _tag: 'Ok',
+        value: expect.objectContaining({ baseSha, changedFiles: 1 }),
+      }),
     )
     if (committed._tag === 'Err') throw new Error(committed.error)
     expect(git(prepared.value.path, 'show', '--no-patch', '--format=%P')).toBe(baseSha)
@@ -335,7 +346,12 @@ describe('issue worktree diagram input', () => {
 
     const verified = await manager.verify(task, prepared.value, new AbortController().signal)
 
-    expect(verified).toEqual({ _tag: 'Ok', value: expect.objectContaining({ changedPaths: ['file.ts'] }) })
+    expect(verified).toEqual({
+      _tag: 'Ok',
+      value: expect.objectContaining({
+        changedPaths: ['file.ts'],
+      }),
+    })
     expect(readFileSync(join(prepared.value.path, '.pr-lens', 'graph.json'), 'utf8')).toBe('{}')
   })
 
@@ -353,7 +369,12 @@ describe('issue worktree diagram input', () => {
 
     const verified = await manager.verify(task, prepared.value, new AbortController().signal)
 
-    expect(verified).toEqual({ _tag: 'Ok', value: expect.objectContaining({ changedPaths: ['file.ts'] }) })
+    expect(verified).toEqual({
+      _tag: 'Ok',
+      value: expect.objectContaining({
+        changedPaths: ['file.ts'],
+      }),
+    })
     expect(readFileSync(join(prepared.value.path, '.pr-lens', 'graph.json'), 'utf8')).toBe('{}')
   })
 })

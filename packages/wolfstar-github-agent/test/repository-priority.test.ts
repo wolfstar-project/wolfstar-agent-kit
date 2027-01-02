@@ -83,29 +83,6 @@ it('claims newer priority issues before older background issues', () => {
   expect(store.claimNextIssueTriageTask('second', later, 60_000)?.repository).toBe('wolfstar-project/example')
 })
 
-it('gives Review the next claim before older Issue work and Issue triage', () => {
-  const store = setup(true)
-  readyIssues(store, priority, earlier, [101])
-  store.recordObservation({
-    externalId: 'next-issue',
-    observedAt: earlier,
-    source: 'poll',
-    subject: issueItem({ repository: priority, number: 102, author: 'wolfstar-project' }),
-  })
-  store.recordObservation({
-    externalId: 'review',
-    observedAt: later,
-    source: 'poll',
-    subject: pullRequestItem({ repository: priority, mergeState: 'clean' }),
-  })
-
-  expect(store.claimNextIssueWorkTask('implementation', later, 60_000)).toBeNull()
-  expect(store.claimNextIssueTriageTask('triage', later, 60_000)).toBeNull()
-  expect(store.claimNextAdversarialReviewTask('review', later, 60_000)?.pullRequestNumber).toBe(24)
-  expect(store.claimNextIssueWorkTask('implementation', later, 60_000)?.issueNumber).toBe(101)
-  expect(store.claimNextIssueTriageTask('triage', later, 60_000)?.issueNumber).toBe(102)
-})
-
 it('gives Conflict resolution the next claim before older Issue work', () => {
   const store = setup(true)
   readyIssues(store, priority, earlier, [101])
@@ -120,7 +97,7 @@ it('gives Conflict resolution the next claim before older Issue work', () => {
   expect(store.claimNextConflictTask('conflict', later, 60_000)?.pullRequestNumber).toBe(24)
 })
 
-it('lets issue triage and implementation proceed after thirty minutes despite new reviews', () => {
+it('lets issue triage and implementation proceed after thirty minutes despite new conflicts', () => {
   const store = setup(true)
   readyIssues(store, priority, earlier, [101])
   store.recordObservation({
@@ -131,32 +108,32 @@ it('lets issue triage and implementation proceed after thirty minutes despite ne
   })
   const afterWait = '2026-09-08T00:31:00.000Z'
   store.recordObservation({
-    externalId: 'review',
+    externalId: 'conflict',
     observedAt: afterWait,
     source: 'poll',
-    subject: pullRequestItem({ repository: priority, mergeState: 'clean' }),
+    subject: pullRequestItem({ repository: priority, headRepository: priority }),
   })
 
-  expect(store.claimNextAdversarialReviewTask('review', afterWait, 60_000)).toBeNull()
+  expect(store.claimNextConflictTask('conflict', afterWait, 60_000)).toBeNull()
   expect(store.claimNextIssueTriageTask('triage', afterWait, 60_000)?.issueNumber).toBe(102)
-  expect(store.claimNextAdversarialReviewTask('review', afterWait, 60_000)).toBeNull()
+  expect(store.claimNextConflictTask('conflict', afterWait, 60_000)).toBeNull()
   expect(store.claimNextIssueWorkTask('implementation', afterWait, 60_000)?.issueNumber).toBe(101)
-  expect(store.claimNextAdversarialReviewTask('review', afterWait, 60_000)?.pullRequestNumber).toBe(24)
+  expect(store.claimNextConflictTask('conflict', afterWait, 60_000)?.pullRequestNumber).toBe(24)
 })
 
-it('keeps a new Batch queued until Review takes its claim', () => {
+it('keeps a new Batch queued until Conflict resolution takes its claim', () => {
   const store = setup(true)
   readyIssues(store, priority, earlier)
   store.planBatches(earlier)
   store.recordObservation({
-    externalId: 'review',
+    externalId: 'conflict',
     observedAt: later,
     source: 'poll',
-    subject: pullRequestItem({ repository: priority, mergeState: 'clean' }),
+    subject: pullRequestItem({ repository: priority, headRepository: priority }),
   })
 
   expect(store.claimNextBatch('batch', later, 60_000)).toBeNull()
-  expect(store.claimNextAdversarialReviewTask('review', later, 60_000)?.pullRequestNumber).toBe(24)
+  expect(store.claimNextConflictTask('conflict', later, 60_000)?.pullRequestNumber).toBe(24)
   expect(store.claimNextBatch('batch', later, 60_000)?.repository).toBe(priority)
 })
 
@@ -166,63 +143,72 @@ it('preserves overdue Issue age when planning a new Batch', () => {
   const afterWait = '2026-09-08T00:31:00.000Z'
   store.planBatches(afterWait)
   store.recordObservation({
-    externalId: 'review',
+    externalId: 'conflict',
     observedAt: afterWait,
     source: 'poll',
-    subject: pullRequestItem({ repository: priority, mergeState: 'clean' }),
+    subject: pullRequestItem({ repository: priority, headRepository: priority }),
   })
 
   expect(store.claimNextBatch('batch', afterWait, 60_000)?.repository).toBe(priority)
-  expect(store.claimNextAdversarialReviewTask('review', afterWait, 60_000)?.pullRequestNumber).toBe(24)
+  expect(store.claimNextConflictTask('conflict', afterWait, 60_000)?.pullRequestNumber).toBe(24)
 })
 
-it('does not hold Issue work behind a Review that lacks Approval', () => {
+it('does not hold Issue work behind a Conflict that lacks Approval', () => {
   const store = setup(true)
   readyIssues(store, priority, earlier, [101])
   store.recordObservation({
-    externalId: 'unapproved-review',
+    externalId: 'unapproved-conflict',
     observedAt: later,
     source: 'poll',
-    subject: pullRequestItem({ repository: priority, mergeState: 'clean', author: 'outside-contributor' }),
+    subject: pullRequestItem({
+      repository: priority,
+      headRepository: 'outside-contributor/priority',
+      author: 'outside-contributor',
+    }),
   })
 
-  expect(store.claimNextAdversarialReviewTask('review', later, 60_000)).toBeNull()
+  expect(store.claimNextConflictTask('conflict', later, 60_000)).toBeNull()
   expect(store.claimNextIssueWorkTask('implementation', later, 60_000)?.issueNumber).toBe(101)
 })
 
-it('lets an older Batch claim a permit while fresh reviews wait', () => {
+it('lets an older Batch claim a permit while fresh conflicts wait', () => {
   const store = setup(true)
   readyIssues(store, priority, earlier)
   store.planBatches(earlier)
   const afterWait = '2026-09-08T00:31:00.000Z'
   store.recordObservation({
-    externalId: 'review',
+    externalId: 'conflict',
     observedAt: afterWait,
     source: 'poll',
-    subject: pullRequestItem({ repository: priority, mergeState: 'clean' }),
+    subject: pullRequestItem({ repository: priority, headRepository: priority }),
   })
 
-  expect(store.claimNextAdversarialReviewTask('review', afterWait, 60_000)).toBeNull()
+  expect(store.claimNextConflictTask('conflict', afterWait, 60_000)).toBeNull()
   expect(store.claimNextBatch('batch', afterWait, 60_000)?.repository).toBe(priority)
-  expect(store.claimNextAdversarialReviewTask('review', afterWait, 60_000)?.pullRequestNumber).toBe(24)
+  expect(store.claimNextConflictTask('conflict', afterWait, 60_000)?.pullRequestNumber).toBe(24)
 })
 
-it('keeps ordinary Review outside the repository priority override for Routines', () => {
+it('keeps ordinary Conflict resolution outside the repository priority override for Routines', () => {
   const store = setup(true)
   store.recordObservation({
-    externalId: 'review',
+    externalId: 'conflict',
     observedAt: later,
     source: 'poll',
-    subject: pullRequestItem({ mergeState: 'clean' }),
+    subject: pullRequestItem(),
   })
 
   expect(store.hasPriorityAgentTask(later)).toBe(false)
-  expect(store.claimNextAdversarialReviewTask('review', later, 60_000)?.pullRequestNumber).toBe(24)
+  expect(store.claimNextConflictTask('conflict', later, 60_000)?.pullRequestNumber).toBe(24)
 })
 
 it('gives priority issues the next permit before background conflict work', () => {
   const store = setup()
-  store.recordObservation({ externalId: 'background', observedAt: earlier, source: 'poll', subject: pullRequestItem() })
+  store.recordObservation({
+    externalId: 'background',
+    observedAt: earlier,
+    source: 'poll',
+    subject: pullRequestItem(),
+  })
   store.recordObservation({
     externalId: 'priority',
     observedAt: later,
@@ -270,7 +256,12 @@ it('gives queued priority batches the next permit before background work across 
   readyIssues(store, 'wolfstar-project/example', earlier, [101])
   readyIssues(store, priority, later)
   store.planBatches(later)
-  store.recordObservation({ externalId: 'conflict', observedAt: later, source: 'poll', subject: pullRequestItem() })
+  store.recordObservation({
+    externalId: 'conflict',
+    observedAt: later,
+    source: 'poll',
+    subject: pullRequestItem(),
+  })
   store.recordObservation({
     externalId: 'triage',
     observedAt: later,
@@ -293,13 +284,16 @@ it.each(['paused', 'capped', 'writes disabled'] as const)(
     const store = setup(true)
     readyIssues(store, priority, earlier)
     store.planBatches(earlier)
-    if (blocked === 'paused') store.setRepositoryPaused(priority, true)
-    else if (blocked === 'writes disabled') store.setRepositoryWritesEnabled(priority, false)
-    else
+    if (blocked === 'paused') {
+      store.setRepositoryPaused(priority, true)
+    } else if (blocked === 'writes disabled') {
+      store.setRepositoryWritesEnabled(priority, false)
+    } else {
       store.syncRepositories(
         [repositoryMapping(), repositoryMapping({ github: priority, priority: 100, maxOpenPullRequests: 0 })],
         later,
       )
+    }
     store.recordObservation({
       externalId: 'triage',
       observedAt: later,
@@ -339,7 +333,13 @@ it('lets an active batch start its next unit when higher priority work arrives',
     workerId: 'batch',
     fence: batch.state.fence,
     at: earlier,
-    units: [{ issueNumbers: [101, 102], dependsOn: null, rationale: 'One fix covers both issues.' }],
+    units: [
+      {
+        issueNumbers: [101, 102],
+        dependsOn: null,
+        rationale: 'One fix covers both issues.',
+      },
+    ],
   })
   if (plan._tag === 'Err' || plan.value[0] === undefined) throw new Error('Expected a batch unit.')
   store.recordObservation({
@@ -350,8 +350,12 @@ it('lets an active batch start its next unit when higher priority work arrives',
   })
 
   expect(
-    store.claimBatchUnitTask({ unitId: plan.value[0].id, workerId: 'batch', now: later, leaseMilliseconds: 60_000 })
-      ?.issueNumber,
+    store.claimBatchUnitTask({
+      unitId: plan.value[0].id,
+      workerId: 'batch',
+      now: later,
+      leaseMilliseconds: 60_000,
+    })?.issueNumber,
   ).toBe(101)
   expect(store.claimNextIssueTriageTask('triage', later, 60_000)?.repository).toBe(priority)
 })
@@ -407,16 +411,16 @@ it('uses a free permit for a priority batch while a background batch keeps runni
   expect(errors).toEqual([])
 })
 
-it('leaves permits for reviews when the global pull request limit already holds every batch', async () => {
+it('leaves permits for conflicts when the global pull request limit already holds every batch', async () => {
   const store = setup(true, 1)
   readyIssues(store, 'wolfstar-project/example', earlier)
   readyIssues(store, priority, earlier)
   store.planBatches(earlier)
   store.recordObservation({
-    externalId: 'open-review',
+    externalId: 'open-conflict',
     observedAt: later,
     source: 'poll',
-    subject: pullRequestItem({ controllerOwned: true, mergeState: 'clean' }),
+    subject: pullRequestItem({ controllerOwned: true, mergeState: 'conflicting' }),
   })
   const permits = createAgentPermitPool(2)
   const started: string[] = []
@@ -444,7 +448,7 @@ it('leaves permits for reviews when the global pull request limit already holds 
   expect(started).toEqual([])
   const permit = permits.tryAcquire()
   expect(permit).not.toBeNull()
-  expect(store.claimNextAdversarialReviewTask('review', later, 60_000)?.pullRequestNumber).toBe(24)
+  expect(store.claimNextConflictTask('conflict', later, 60_000)?.pullRequestNumber).toBe(24)
   permit?.release()
   await Promise.all(schedulers.map((scheduler) => scheduler.stop()))
 })
@@ -456,12 +460,14 @@ it.each(['capped', 'writes disabled'] as const)(
     readyIssues(store, 'wolfstar-project/example', earlier)
     readyIssues(store, priority, earlier)
     store.planBatches(earlier)
-    if (blocked === 'capped')
+    if (blocked === 'capped') {
       store.syncRepositories(
         [repositoryMapping(), repositoryMapping({ github: priority, priority: 100, maxOpenPullRequests: 0 })],
         later,
       )
-    else store.setRepositoryWritesEnabled(priority, false)
+    } else {
+      store.setRepositoryWritesEnabled(priority, false)
+    }
 
     expect(store.claimNextBatch('batch', later, 60_000)?.repository).toBe('wolfstar-project/example')
   },
@@ -480,7 +486,9 @@ it('suspends idle batches at the pull request limit and resumes their remaining 
   const schedulers = ['first', 'second'].map((workerId) => {
     const worker = createBatchWorker({
       canClaimIssueWork: () => store.countOpenPullRequests() < 1,
-      github: { getIssueTriageSnapshot: () => Promise.reject(new Error('Single units need no combined issue.')) },
+      github: {
+        getIssueTriageSnapshot: () => Promise.reject(new Error('Single units need no combined issue.')),
+      },
       issueWork: {
         run: async (task, signal) => {
           started.push(`${task.repository}#${task.issueNumber}`)
@@ -494,14 +502,19 @@ it('suspends idle batches at the pull request limit and resumes their remaining 
         },
       },
       leaseMilliseconds: 60_000,
-      logger: { info: () => undefined, error: (error) => errors.push(error) },
+      logger: {
+        info: () => undefined,
+        error: (error) => errors.push(error),
+      },
       now: () => new Date(later),
       runtime: {} as never,
       store,
       unitConcurrency: 1,
       validateMapping: async (mapping) => ok(mapping),
       workerId,
-      workspaces: { prepareBatch: () => Promise.reject(new Error('The existing plan needs no workspace.')) },
+      workspaces: {
+        prepareBatch: () => Promise.reject(new Error('The existing plan needs no workspace.')),
+      },
     })
     return createBatchScheduler({
       canClaim: () => true,
@@ -538,10 +551,10 @@ it('suspends idle batches at the pull request limit and resumes their remaining 
   try {
     await vi.waitFor(() => expect(started).toHaveLength(2))
     store.recordObservation({
-      externalId: 'open-review',
+      externalId: 'open-conflict',
       observedAt: later,
       source: 'poll',
-      subject: pullRequestItem({ controllerOwned: true, mergeState: 'clean' }),
+      subject: pullRequestItem({ controllerOwned: true, mergeState: 'conflicting' }),
     })
     releases.forEach((release) => release())
     await vi.waitFor(() => expect(store.listBatches().map((batch) => batch.state._tag)).toEqual(['Queued', 'Queued']))
@@ -552,12 +565,12 @@ it('suspends idle batches at the pull request limit and resumes their remaining 
       ['ActionRequired', 'Waiting'],
       ['ActionRequired', 'Waiting'],
     ])
-    const reviewed: number[] = []
-    const review = createWorkerTaskScheduler({
-      claim: store.claimNextAdversarialReviewTask,
+    const resolved: number[] = []
+    const conflict = createWorkerTaskScheduler({
+      claim: store.claimNextConflictTask,
       complete: () => true,
       fail: () => 'Rejected',
-      heartbeat: store.heartbeatWorkerTask,
+      heartbeat: store.heartbeatTask,
       intervalMilliseconds: 5_000,
       leaseMilliseconds: 60_000,
       now: () => new Date(later),
@@ -565,17 +578,17 @@ it('suspends idle batches at the pull request limit and resumes their remaining 
       permits,
       worker: {
         run: async (task) => {
-          reviewed.push(task.pullRequestNumber)
-          return ok({ evidence: 'Reviewed.' })
+          resolved.push(task.pullRequestNumber)
+          return ok({ evidence: 'Resolved.' })
         },
       },
-      workerId: 'review',
+      workerId: 'conflict',
     })
-    await review.runNow()
-    expect(reviewed).toEqual([24])
-    await review.stop()
+    await conflict.runNow()
+    expect(resolved).toEqual([24])
+    await conflict.stop()
     store.recordObservation({
-      externalId: 'closed-review',
+      externalId: 'closed-conflict',
       observedAt: later,
       source: 'poll',
       subject: pullRequestItem({ controllerOwned: true, mergeState: 'clean', state: 'closed' }),
@@ -593,16 +606,36 @@ it('suspends idle batches at the pull request limit and resumes their remaining 
 })
 
 it.each([
-  { triggers: ['routine'] as const, now: later, canClaim: true, expected: ['sentry-checkin'] },
-  { triggers: ['github', 'routine'] as const, now: later, canClaim: true, expected: [] },
-  { triggers: ['github', 'routine'] as const, now: '2026-09-08T00:29:59.999Z', canClaim: true, expected: [] },
+  {
+    triggers: ['routine'] as const,
+    now: later,
+    canClaim: true,
+    expected: ['sentry-checkin'],
+  },
+  {
+    triggers: ['github', 'routine'] as const,
+    now: later,
+    canClaim: true,
+    expected: [],
+  },
+  {
+    triggers: ['github', 'routine'] as const,
+    now: '2026-09-08T00:29:59.999Z',
+    canClaim: true,
+    expected: [],
+  },
   {
     triggers: ['github', 'routine'] as const,
     now: '2026-09-08T00:30:00.000Z',
     canClaim: true,
     expected: ['sentry-checkin'],
   },
-  { triggers: ['github', 'routine'] as const, now: '2026-09-08T00:30:00.000Z', canClaim: false, expected: [] },
+  {
+    triggers: ['github', 'routine'] as const,
+    now: '2026-09-08T00:30:00.000Z',
+    canClaim: false,
+    expected: [],
+  },
 ])(
   'runs waiting routines despite priority work after thirty minutes: $triggers at $now, claims $canClaim',
   async ({ triggers, now, canClaim, expected }) => {
@@ -616,11 +649,24 @@ it.each([
     const [routine] = store.syncRoutines({
       repository: 'wolfstar-project/example',
       specSha: 'spec',
-      entries: [{ name: 'sentry-checkin', crons: ['0 0 * * *'], timeZone: 'UTC', mode: 'report', enabled: true }],
+      entries: [
+        {
+          name: 'sentry-checkin',
+          crons: ['0 0 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
       at: earlier,
     })
     if (routine === undefined) throw new Error('Expected a Routine.')
-    store.openRoutineRun({ routineId: routine.id, scheduledFor: earlier, specSha: 'spec', at: earlier })
+    store.openRoutineRun({
+      routineId: routine.id,
+      scheduledFor: earlier,
+      specSha: 'spec',
+      at: earlier,
+    })
     const started: string[] = []
     const scheduler = createWorkerTaskScheduler({
       canClaim: () => canClaimRoutineRun(canClaim, triggers, store, now),
@@ -650,11 +696,41 @@ it.each([
 )
 
 it.each([
-  { enabled: true, repositoryEnabled: true, retired: false, openedAt: earlier, expected: true },
-  { enabled: true, repositoryEnabled: true, retired: false, openedAt: later, expected: false },
-  { enabled: false, repositoryEnabled: true, retired: false, openedAt: earlier, expected: false },
-  { enabled: true, repositoryEnabled: false, retired: false, openedAt: earlier, expected: false },
-  { enabled: true, repositoryEnabled: true, retired: true, openedAt: earlier, expected: false },
+  {
+    enabled: true,
+    repositoryEnabled: true,
+    retired: false,
+    openedAt: earlier,
+    expected: true,
+  },
+  {
+    enabled: true,
+    repositoryEnabled: true,
+    retired: false,
+    openedAt: later,
+    expected: false,
+  },
+  {
+    enabled: false,
+    repositoryEnabled: true,
+    retired: false,
+    openedAt: earlier,
+    expected: false,
+  },
+  {
+    enabled: true,
+    repositoryEnabled: false,
+    retired: false,
+    openedAt: earlier,
+    expected: false,
+  },
+  {
+    enabled: true,
+    repositoryEnabled: true,
+    retired: true,
+    openedAt: earlier,
+    expected: false,
+  },
 ])(
   'reserves only eligible Routine runs after thirty minutes in the queue: $enabled, $repositoryEnabled, $retired, $openedAt',
   ({ enabled, repositoryEnabled, retired, openedAt, expected }) => {
@@ -663,11 +739,24 @@ it.each([
     const [routine] = store.syncRoutines({
       repository: 'wolfstar-project/example',
       specSha: 'spec',
-      entries: [{ name: 'daily-checkin', crons: ['0 0 * * *'], timeZone: 'UTC', mode: 'report', enabled }],
+      entries: [
+        {
+          name: 'daily-checkin',
+          crons: ['0 0 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled,
+        },
+      ],
       at: earlier,
     })
     if (routine === undefined) throw new Error('Expected a Routine.')
-    store.openRoutineRun({ routineId: routine.id, scheduledFor: earlier, specSha: 'spec', at: openedAt })
+    store.openRoutineRun({
+      routineId: routine.id,
+      scheduledFor: earlier,
+      specSha: 'spec',
+      at: openedAt,
+    })
     if (retired)
       store.retireRoutines({ repository: 'wolfstar-project/example', reason: 'Definition removed.', at: later })
 
@@ -675,22 +764,35 @@ it.each([
   },
 )
 
-it('hands the next free permit to an overdue Routine before Review, then allows Review alongside it', async () => {
+it('hands the next free permit to an overdue Routine before Issue triage, then allows Issue triage alongside it', async () => {
   const store = setup(true)
   const now = '2026-09-08T00:30:00.000Z'
   const [routine] = store.syncRoutines({
     repository: 'wolfstar-project/example',
     specSha: 'spec',
-    entries: [{ name: 'daily-checkin', crons: ['0 0 * * *'], timeZone: 'UTC', mode: 'report', enabled: true }],
+    entries: [
+      {
+        name: 'daily-checkin',
+        crons: ['0 0 * * *'],
+        timeZone: 'UTC',
+        mode: 'report',
+        enabled: true,
+      },
+    ],
     at: earlier,
   })
   if (routine === undefined) throw new Error('Expected a Routine.')
-  store.openRoutineRun({ routineId: routine.id, scheduledFor: earlier, specSha: 'spec', at: earlier })
+  store.openRoutineRun({
+    routineId: routine.id,
+    scheduledFor: earlier,
+    specSha: 'spec',
+    at: earlier,
+  })
   store.recordObservation({
-    externalId: 'review',
+    externalId: 'triage',
     observedAt: now,
     source: 'poll',
-    subject: pullRequestItem({ repository: priority, mergeState: 'clean' }),
+    subject: issueItem({ repository: priority, author: 'wolfstar-project' }),
   })
   const pools = createRoutinePermitPools(createAgentPermitPool(2), () => store.hasOverdueRoutineRun(now))
   const started: string[] = []
@@ -719,8 +821,8 @@ it('hands the next free permit to an overdue Routine before Review, then allows 
     },
     workerId: 'routine',
   })
-  const reviewScheduler = createWorkerTaskScheduler({
-    claim: store.claimNextAdversarialReviewTask,
+  const triageScheduler = createWorkerTaskScheduler({
+    claim: store.claimNextIssueTriageTask,
     complete: store.completeWorkerTask,
     fail: store.failWorkerTask,
     heartbeat: store.heartbeatWorkerTask,
@@ -733,27 +835,29 @@ it('hands the next free permit to an overdue Routine before Review, then allows 
     permits: pools.items,
     worker: {
       run: async () => {
-        started.push('review')
-        return ok({ evidence: 'Reviewed.' })
+        started.push('triage')
+        return ok({
+          evidence: JSON.stringify({ _tag: 'NEEDS_INFO' }),
+        })
       },
     },
-    workerId: 'review',
+    workerId: 'triage',
   })
-  // The competing Review timer gets the first chance, like the real Service.
-  await reviewScheduler.runNow()
+  // The competing triage timer gets the first chance, like the real Service.
+  await triageScheduler.runNow()
   expect(started).toEqual([])
   const running = routineScheduler.runNow()
   try {
     await vi.waitFor(() => expect(started).toContain('routine'))
     expect(store.listRoutineRuns(routine.id)[0]?.state._tag).toBe('Running')
-    await reviewScheduler.runNow()
-    expect(started).toEqual(['routine', 'review'])
+    await triageScheduler.runNow()
+    expect(started).toEqual(['routine', 'triage'])
     releaseRoutine()
     await running
     expect(store.listRoutineRuns(routine.id)[0]?.state._tag).toBe('Completed')
   } finally {
     releaseRoutine()
-    await Promise.all([routineScheduler.stop(), reviewScheduler.stop(), running])
+    await Promise.all([routineScheduler.stop(), triageScheduler.stop(), running])
   }
 })
 
@@ -768,16 +872,31 @@ it('recovers expired issue-work leases before deciding whether a batch can resum
     workerId: 'expired',
     fence: batch.state.fence,
     at: earlier,
-    units: [{ issueNumbers: [101, 102], dependsOn: null, rationale: 'Shared fix.' }],
+    units: [
+      {
+        issueNumbers: [101, 102],
+        dependsOn: null,
+        rationale: 'Shared fix.',
+      },
+    ],
   })
   if (plan._tag === 'Err' || plan.value[0] === undefined) throw new Error('Expected a Batch unit.')
-  store.claimBatchUnitTask({ unitId: plan.value[0].id, workerId: 'expired', now: earlier, leaseMilliseconds: 30_000 })
+  store.claimBatchUnitTask({
+    unitId: plan.value[0].id,
+    workerId: 'expired',
+    now: earlier,
+    leaseMilliseconds: 30_000,
+  })
 
   const resumed = store.claimNextBatch('resumed', later, 60_000)
   expect(resumed?.id).toBe(batch.id)
   expect(
-    store.claimBatchUnitTask({ unitId: plan.value[0].id, workerId: 'resumed', now: later, leaseMilliseconds: 60_000 })
-      ?.issueNumber,
+    store.claimBatchUnitTask({
+      unitId: plan.value[0].id,
+      workerId: 'resumed',
+      now: later,
+      leaseMilliseconds: 60_000,
+    })?.issueNumber,
   ).toBe(101)
 })
 
@@ -793,8 +912,16 @@ it('ignores combined issues from settled units when a suspended batch asks for p
     fence: batch.state.fence,
     at: earlier,
     units: [
-      { issueNumbers: [101, 102], dependsOn: null, rationale: 'Shared fix.' },
-      { issueNumbers: [103], dependsOn: null, rationale: 'Independent.' },
+      {
+        issueNumbers: [101, 102],
+        dependsOn: null,
+        rationale: 'Shared fix.',
+      },
+      {
+        issueNumbers: [103],
+        dependsOn: null,
+        rationale: 'Independent.',
+      },
     ],
   })
   if (plan._tag === 'Err' || plan.value[0] === undefined) throw new Error('Expected a Batch unit.')
@@ -822,9 +949,19 @@ it('ignores combined issues from settled units when a suspended batch asks for p
     externalId: 'closed-unit',
     observedAt: later,
     source: 'poll',
-    subject: issueItem({ repository: priority, number: 103, author: 'wolfstar-project', state: 'closed' }),
+    subject: issueItem({
+      repository: priority,
+      number: 103,
+      author: 'wolfstar-project',
+      state: 'closed',
+    }),
   })
-  store.suspendBatch({ batchId: batch.id, workerId: 'batch', fence: batch.state.fence, at: later })
+  store.suspendBatch({
+    batchId: batch.id,
+    workerId: 'batch',
+    fence: batch.state.fence,
+    at: later,
+  })
   store.recordObservation({
     externalId: 'background',
     observedAt: later,

@@ -11,7 +11,11 @@ const viewport = { from: now - 6 * 3_600_000, to: now + 2 * 3_600_000 }
 function history(): TimelineHistory {
   return {
     generatedAt: new Date(now).toISOString(),
-    deliveries: { start: new Date(now).toISOString(), bucketSeconds: 60, counts: [] },
+    deliveries: {
+      start: new Date(now).toISOString(),
+      bucketSeconds: 60,
+      counts: [],
+    },
     tasks: [],
     routineRuns: [],
     upcoming: [],
@@ -52,7 +56,12 @@ describe('timeline viewport history', () => {
       },
     )
     await loader.load(windows === 1 ? viewport : { from: now - 31 * day, to: now })
-    const sections = timelineSections({ snapshot: dashboardSnapshot(), history: result, now, ...viewport })
+    const sections = timelineSections({
+      snapshot: dashboardSnapshot(),
+      history: result,
+      now,
+      ...viewport,
+    })
     const spans = sections
       .flatMap((section) => [...section.rows, ...section.folded])
       .flatMap((row) => (row._tag === 'Item' && row.item.title === 'Rerun issue triage' ? row.marks : []))
@@ -100,7 +109,12 @@ describe('timeline viewport history', () => {
     loader.invalidate(panned)
     await loader.load(panned)
     expect(requests.some((window) => window.from <= ended && window.to > ended)).toBe(true)
-    const sections = timelineSections({ snapshot: dashboardSnapshot(), history: result, now, ...panned })
+    const sections = timelineSections({
+      snapshot: dashboardSnapshot(),
+      history: result,
+      now,
+      ...panned,
+    })
     expect(
       sections
         .flatMap((section) => [...section.rows, ...section.folded])

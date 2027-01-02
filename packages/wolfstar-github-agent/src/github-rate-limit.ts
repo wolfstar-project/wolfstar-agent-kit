@@ -57,8 +57,12 @@ export function parseRateLimit(error: unknown): GitHubRateLimit | null {
   if (!(error instanceof RequestError) || (error.status !== 403 && error.status !== 429)) return null
   const headers = error.response?.headers ?? {}
   const reset = Number(headers['x-ratelimit-reset'])
-  if (headers['x-ratelimit-remaining'] === '0' && Number.isFinite(reset) && reset > 0)
-    return { _tag: 'Primary', resetAt: new Date(reset * 1000) }
+  if (headers['x-ratelimit-remaining'] === '0' && Number.isFinite(reset) && reset > 0) {
+    return {
+      _tag: 'Primary',
+      resetAt: new Date(reset * 1000),
+    }
+  }
   const retryAfter = Number(headers['retry-after'])
   if (
     headers['retry-after'] !== undefined ||
@@ -140,7 +144,12 @@ export function createGitHubRateLimitGate(options: { now: () => Date }): GitHubR
         const hold = current().find((candidate) => quotaKey(candidate.quota) === quotaKey(quotaFor(repository)))
         return hold === undefined
           ? source.getToken(repository, access, signal)
-          : Promise.resolve(err({ repository, message: holdMessage(hold) }))
+          : Promise.resolve(
+              err({
+                repository,
+                message: holdMessage(hold),
+              }),
+            )
       },
       invalidate: (repository, access) => source.invalidate(repository, access),
       rateLimited(repository, limit) {
@@ -154,6 +163,10 @@ export function createGitHubRateLimitGate(options: { now: () => Date }): GitHubR
     }),
     active: () => current().map(holdMessage),
     read: () =>
-      current().map((hold) => ({ quota: { ...hold.quota }, kind: hold.kind, retryAt: hold.until.toISOString() })),
+      current().map((hold) => ({
+        quota: { ...hold.quota },
+        kind: hold.kind,
+        retryAt: hold.until.toISOString(),
+      })),
   }
 }

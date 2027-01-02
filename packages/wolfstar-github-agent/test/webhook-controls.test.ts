@@ -6,19 +6,25 @@ import { COMMENT_DELIVERY_PROOF_DAYS } from '../src/webhook-controls.ts'
 
 describe('repository checkbox coverage', () => {
   it('does not offer a checkbox on any repository without comment deliveries', () => {
-    const controls = createWebhookControls({ ready: () => true })
+    const controls = createWebhookControls({
+      ready: () => true,
+    })
     expect(controls.available('nuxt/scripts')).toBe(false)
     expect(controls.available('wolfstar-project/example')).toBe(false)
   })
 
   it('requires the running listener even after a verified delivery', () => {
-    const controls = createWebhookControls({ ready: () => false })
+    const controls = createWebhookControls({
+      ready: () => false,
+    })
     controls.observe('wolfstar-project/example', 'issue_comment')
     expect(controls.available('wolfstar-project/example')).toBe(false)
   })
 
   it('requires a comment event, not a check or push delivery', () => {
-    const controls = createWebhookControls({ ready: () => true })
+    const controls = createWebhookControls({
+      ready: () => true,
+    })
     controls.observe('nuxt/scripts', 'check_run')
     expect(controls.available('nuxt/scripts')).toBe(false)
     controls.observe('nuxt/scripts', 'issue_comment')
@@ -28,14 +34,20 @@ describe('repository checkbox coverage', () => {
 
   it.each([true, false])('enables controls only after a verified comment delivery: signed=%s', async (signed) => {
     const secret = 'test-webhook-secret'
-    const controls = createWebhookControls({ ready: () => true })
+    const controls = createWebhookControls({
+      ready: () => true,
+    })
     const app = createWebhookApp({
       secret,
       allowedOwners: ['nuxt'],
-      logger: { info: () => undefined },
+      logger: {
+        info: () => undefined,
+      },
       onHint: controls.observe,
     })
-    const body = JSON.stringify({ repository: { full_name: 'nuxt/scripts' } })
+    const body = JSON.stringify({
+      repository: { full_name: 'nuxt/scripts' },
+    })
     const response = await app.fetch(
       new Request('http://localhost/webhook', {
         method: 'POST',
@@ -62,12 +74,17 @@ describe('repository checkbox coverage across a restart', () => {
     const app = createWebhookApp({
       secret,
       allowedOwners: ['wolfstar-project'],
-      logger: { info: () => undefined },
+      logger: {
+        info: () => undefined,
+      },
       onHint: () => undefined,
       now: () => at,
       recordDelivery: (delivery) => store.recordDelivery(delivery),
     })
-    const body = JSON.stringify({ action: 'edited', repository: { full_name: 'wolfstar-project/example' } })
+    const body = JSON.stringify({
+      action: 'edited',
+      repository: { full_name: 'wolfstar-project/example' },
+    })
     const response = await app.fetch(
       new Request('http://localhost/webhook', {
         method: 'POST',

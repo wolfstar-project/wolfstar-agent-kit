@@ -29,8 +29,18 @@ function clientFor(
   ingress?: 'public',
   declareBodySize = false,
 ) {
-  const handoffs = createHandoffController({ store, repositories: [repository, other], now: () => at })
-  const app = createAgentApp({ store, handoffs, allowedOrigin: origin, dashboardPassword: password, now: () => at })
+  const handoffs = createHandoffController({
+    store,
+    repositories: [repository, other],
+    now: () => at,
+  })
+  const app = createAgentApp({
+    store,
+    handoffs,
+    allowedOrigin: origin,
+    dashboardPassword: password,
+    now: () => at,
+  })
   const client = createControlClient({
     baseUrl: origin,
     authentication: { _tag: 'Basic', password: passwordOverride },
@@ -50,7 +60,13 @@ function clientFor(
 it('keeps addressed Handoffs after restart and gives a retry the same receipt', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'repo-handoffs-'))
   const path = join(directory, 'journal.sqlite')
-  const root = { repository, agent: 'agent-a', message: 'Code is still running.', requestId: 'message-a', item: issue }
+  const root = {
+    repository,
+    agent: 'agent-a',
+    message: 'Code is still running.',
+    requestId: 'message-a',
+    item: issue,
+  }
   let store = openJournalStore(path, false)
   try {
     const first = await clientFor(store).client.postHandoff(root)
@@ -80,9 +96,14 @@ it('keeps addressed Handoffs after restart and gives a retry the same receipt', 
     })
     await expect(client.handoffs({ repository, after: first.value.id })).resolves.toMatchObject({
       _tag: 'Ok',
-      value: { handoffs: [{ message: reply.message }] },
+      value: {
+        handoffs: [{ message: reply.message }],
+      },
     })
-    await expect(client.handoffs({ repository: other })).resolves.toMatchObject({ _tag: 'Ok', value: { handoffs: [] } })
+    await expect(client.handoffs({ repository: other })).resolves.toMatchObject({
+      _tag: 'Ok',
+      value: { handoffs: [] },
+    })
   } finally {
     store.close()
     rmSync(directory, { recursive: true, force: true })
@@ -101,7 +122,10 @@ it.each([false, true])(
           requestId: 'size',
           message: 'x'.repeat(13_000),
         }),
-      ).resolves.toMatchObject({ _tag: 'Err', error: { status: 413 } })
+      ).resolves.toMatchObject({
+        _tag: 'Err',
+        error: { status: 413 },
+      })
     } finally {
       store.close()
     }
@@ -142,9 +166,19 @@ it('returns a new Handoff to an Agent waiting with a cursor', async () => {
     await setImmediate()
     expect(finished).toBe(false)
     await expect(
-      client.postHandoff({ repository, agent: 'second-agent', requestId: 'is-ready', message: 'Ready to review.' }),
+      client.postHandoff({
+        repository,
+        agent: 'second-agent',
+        requestId: 'is-ready',
+        message: 'Ready to review.',
+      }),
     ).resolves.toMatchObject({ _tag: 'Ok' })
-    await expect(waiting).resolves.toMatchObject({ _tag: 'Ok', value: { handoffs: [{ message: 'Ready to review.' }] } })
+    await expect(waiting).resolves.toMatchObject({
+      _tag: 'Ok',
+      value: {
+        handoffs: [{ message: 'Ready to review.' }],
+      },
+    })
   } finally {
     store.close()
   }
@@ -192,15 +226,29 @@ it.each([
         kind: 'issue_work',
         revisionId: 'revision',
         updatedAt: at.toISOString(),
-        state: { _tag: 'Running', workerId: 'worker', fence, leaseExpiresAt: '2026-11-25T04:46:00Z' },
+        state: {
+          _tag: 'Running',
+          workerId: 'worker',
+          fence,
+          leaseExpiresAt: '2026-11-25T04:46:00Z',
+        },
         progress: { percent: 0, label: 'Starting' },
       })
-      const wrapped = withRepositoryHandoffs(provider, { handoffs, readTask, now: () => at, log: logger })
+      const wrapped = withRepositoryHandoffs(provider, {
+        handoffs,
+        readTask,
+        now: () => at,
+        log: logger,
+      })
       const run = await runParsedAgentTurn(
         {
           now: () => at,
           runtime: agentRuntime(CODEX_AGENT_PROFILE, wrapped),
-          store: { getWorkerSession: () => null, saveWorkerSession: () => undefined, ...agentTurnLedger },
+          store: {
+            getWorkerSession: () => null,
+            saveWorkerSession: () => undefined,
+            ...agentTurnLedger,
+          },
           parse: (response) =>
             response === '{"outcome":"implemented"}' ? ok('implemented') : err('The Agent result was rejected.'),
         },
@@ -209,7 +257,13 @@ it.each([
           role: 'issue_work',
           number: 42,
           taskId,
-          schema: { type: 'object', properties: { outcome: { type: 'string' } }, required: ['outcome'] },
+          schema: {
+            type: 'object',
+            properties: {
+              outcome: { type: 'string' },
+            },
+            required: ['outcome'],
+          },
           prompt: 'Implement the change.',
           workspace: '/tmp/fixture',
         },
@@ -222,7 +276,14 @@ it.each([
       expect(records).toMatchObject({
         _tag: 'Ok',
         value: {
-          handoffs: shouldPost ? [{ message: 'Integration tests passed.', sender: { _tag: 'Task', taskId } }] : [],
+          handoffs: shouldPost
+            ? [
+                {
+                  message: 'Integration tests passed.',
+                  sender: { _tag: 'Task', taskId },
+                },
+              ]
+            : [],
         },
       })
     } finally {

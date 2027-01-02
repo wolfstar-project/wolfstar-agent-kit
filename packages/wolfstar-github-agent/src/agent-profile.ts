@@ -315,7 +315,12 @@ export function parseAgentSelection(value: unknown): Result<AgentSelection, stri
       `Select one reasoning effort: ${REASONING_EFFORTS.slice(0, -1).join(', ')}, or ${REASONING_EFFORTS.at(-1)}.`,
     )
 
-  return ok({ _tag: 'Pinned', provider, model, reasoningEffort })
+  return ok({
+    _tag: 'Pinned',
+    provider,
+    model,
+    reasoningEffort,
+  })
 }
 
 /** A pinned Reasoning effort wins, then the configured override, then the provider default. */
@@ -345,7 +350,10 @@ export function resolveAgentProfile(
   repositoryReasoningEfforts: RoleReasoningEfforts = {},
 ): AgentProfile {
   const base = agentProfile(selection.provider)
-  const configured = { ...roleReasoningEfforts[selection.provider], ...repositoryReasoningEfforts[selection.provider] }
+  const configured = {
+    ...roleReasoningEfforts[selection.provider],
+    ...repositoryReasoningEfforts[selection.provider],
+  }
   const roles = Object.fromEntries(
     AGENT_ROLES.map((role) => [role, roleWithSelection(base.roles[role], selection, configured[role])]),
   ) as Record<AgentRole, RoleProfile>

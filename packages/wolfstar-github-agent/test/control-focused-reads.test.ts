@@ -16,7 +16,10 @@ function fixture() {
   const store = openJournalStore(':memory:', true)
   store.syncRepositories([repositoryMapping()], at)
   store.setRepositoryWritesEnabled('wolfstar-project/example', true)
-  store.recordPollObservation({ observedAt: at, subject: pullRequestItem() })
+  store.recordPollObservation({
+    observedAt: at,
+    subject: pullRequestItem(),
+  })
   const task = store.claimNextConflictTask('test-agent', at, 60_000)!
   const activityLog = createAgentActivityLog()
   const getDashboardSnapshot = vi.fn(() => {
@@ -41,7 +44,14 @@ function fixture() {
     },
   })
   if (created._tag === 'Err') throw new Error(created.error.message)
-  return { store, task, activityLog, app, requests, client: created.value }
+  return {
+    store,
+    task,
+    activityLog,
+    app,
+    requests,
+    client: created.value,
+  }
 }
 
 describe('focused Control reads', () => {
@@ -51,11 +61,17 @@ describe('focused Control reads', () => {
     activityLog.record(task.id, activity)
     activityLog.record('another-task', { ...activity, text: 'Other Task activity.' })
     try {
-      expect(await client.activity(task.id)).toEqual({ _tag: 'Ok', value: [activity] })
+      expect(await client.activity(task.id)).toEqual({
+        _tag: 'Ok',
+        value: [activity],
+      })
       expect(requests).toEqual([`${origin}/api/tasks/activity?task=${task.id}`])
       expect(
-        (await app.request(`${origin}/api/tasks/activity?task=${task.id}`, { headers: { host: 'agent.example.test' } }))
-          .status,
+        (
+          await app.request(`${origin}/api/tasks/activity?task=${task.id}`, {
+            headers: { host: 'agent.example.test' },
+          })
+        ).status,
       ).toBe(401)
     } finally {
       store.close()
@@ -64,10 +80,23 @@ describe('focused Control reads', () => {
 
   it('explains Completed activity even after it leaves the Dashboard history', async () => {
     const { store, task, client } = fixture()
-    store.completeTask({ taskId: task.id, workerId: 'test-agent', fence: task.state.fence, at, evidence: 'Finished.' })
-    store.recordPollObservation({ observedAt: at, subject: pullRequestItem({ state: 'closed', mergedAt: at }) })
-    for (let number = 100; number < 205; number++)
-      store.recordPollObservation({ observedAt: '2026-10-13T00:01:00.000Z', subject: pullRequestItem({ number }) })
+    store.completeTask({
+      taskId: task.id,
+      workerId: 'test-agent',
+      fence: task.state.fence,
+      at,
+      evidence: 'Finished.',
+    })
+    store.recordPollObservation({
+      observedAt: at,
+      subject: pullRequestItem({ state: 'closed', mergedAt: at }),
+    })
+    for (let number = 100; number < 205; number++) {
+      store.recordPollObservation({
+        observedAt: '2026-10-13T00:01:00.000Z',
+        subject: pullRequestItem({ number }),
+      })
+    }
     try {
       expect(store.getDashboardSnapshot(at).tasks.some((candidate) => candidate.id === task.id)).toBe(false)
       expect(await client.activity(task.id)).toMatchObject({
@@ -93,7 +122,10 @@ describe('focused Control reads', () => {
     try {
       expect(await client.tasks()).toMatchObject({
         _tag: 'Ok',
-        value: { tasks: [expect.objectContaining({ id: task.id })], completionTasks: [] },
+        value: {
+          tasks: [expect.objectContaining({ id: task.id })],
+          completionTasks: [],
+        },
       })
       expect(await client.incidents()).toEqual({ _tag: 'Ok', value: [] })
       expect(requests).toEqual([`${origin}/api/tasks`, `${origin}/api/incidents`])
@@ -102,20 +134,26 @@ describe('focused Control reads', () => {
     }
   })
 
-  it('reads a Review Task from the worker Task store', async () => {
+  it('reads an Issue triage Task from the worker Task store', async () => {
     const { store, client, activityLog } = fixture()
-    store.recordPollObservation({ observedAt: at, subject: pullRequestItem({ number: 25, mergeState: 'clean' }) })
-    const task = store.claimNextAdversarialReviewTask('reviewer', at, 60_000)!
-    const activity = { _tag: 'Reasoning' as const, at, text: 'Reviewing the diff.' }
+    store.recordPollObservation({
+      observedAt: at,
+      subject: issueItem({ number: 25, author: 'wolfstar-project' }),
+    })
+    const task = store.claimNextIssueTriageTask('triage', at, 60_000)!
+    const activity = { _tag: 'Reasoning' as const, at, text: 'Triaging the issue.' }
     activityLog.record(task.id, activity)
     try {
-      expect(await client.activity(task.id)).toEqual({ _tag: 'Ok', value: [activity] })
+      expect(await client.activity(task.id)).toEqual({
+        _tag: 'Ok',
+        value: [activity],
+      })
       store.completeWorkerTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
         at,
-        evidence: 'review-result',
+        evidence: JSON.stringify({ _tag: 'NEEDS_INFO' }),
       })
       expect(await client.activity(task.id)).toMatchObject({
         _tag: 'Err',
@@ -128,8 +166,12 @@ describe('focused Control reads', () => {
 
   it('serves a tracked diff beyond the Dashboard Item limit', async () => {
     const { store } = fixture()
-    for (let number = 100; number < 205; number++)
-      store.recordPollObservation({ observedAt: '2026-10-13T00:01:00.000Z', subject: issueItem({ number }) })
+    for (let number = 100; number < 205; number++) {
+      store.recordPollObservation({
+        observedAt: '2026-10-13T00:01:00.000Z',
+        subject: issueItem({ number }),
+      })
+    }
     const pull = pullRequestItem()
     const result = { _tag: 'Err' as const, error: 'Changed' as const }
     const list = vi.fn(async () => result)
@@ -138,7 +180,10 @@ describe('focused Control reads', () => {
       dashboardPassword: password,
       now: () => new Date(at),
       store,
-      pullRequestDiff: { list, file: async () => result },
+      pullRequestDiff: {
+        list,
+        file: async () => result,
+      },
     })
     try {
       const response = await app.request(
@@ -147,7 +192,12 @@ describe('focused Control reads', () => {
       )
       expect(await response.json()).toEqual(result)
       expect(list).toHaveBeenCalledWith(
-        { repository: pull.repository, number: pull.number, base: pull.baseSha, head: pull.headSha },
+        {
+          repository: pull.repository,
+          number: pull.number,
+          base: pull.baseSha,
+          head: pull.headSha,
+        },
         expect.any(AbortSignal),
       )
     } finally {
