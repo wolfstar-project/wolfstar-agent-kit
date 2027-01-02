@@ -105,7 +105,6 @@ overrides:
 allowBuilds:
   esbuild: false
   node-pty: true
-  pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/36af809a0224acbe139feb133b6ecfab736975ff: set this to true or false
   vue-demi: true
   workerd: true
 
