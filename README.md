@@ -28,7 +28,7 @@ Maintained by [Wolfstar Project](https://github.com/wolfstar-project). Contact: 
 
 ## How I use it
 
-My main checkout stays clean, I never work in it. Every task gets its own worktree with [worktrunk](https://github.com/max-sixty/worktrunk). The agent works in there and it can't commit or push until [`check`](./bin/check) passes, so lint, typecheck and tests. Then the [`pr` Skill](./wolfstar-agent-kit/skills/pr/SKILL.md) opens the pull request. The [hooks](./wolfstar-agent-kit/hooks) block the command if any of that gets skipped, which is good, because I skip things when I'm tired.
+My main checkout stays clean, I never work in it. Every task gets its own worktree with [worktrunk](https://github.com/max-sixty/worktrunk). The agent works in there and it can't push until [`check`](./bin/check) passes lint and typecheck, through a git [`pre-push` hook](./agent-context/git-hooks/pre-push). CI runs the tests. Then the [`pr` Skill](./wolfstar-agent-kit/skills/pr/SKILL.md) opens the pull request. The [hooks](./wolfstar-agent-kit/hooks) block the command if any of that gets skipped, which is good, because I skip things when I'm tired.
 
 The other part runs on its own. [The service](./packages/wolfstar-github-agent/README.md) checks configured repositories for issues and pull requests that have been waiting. It reads each issue and validates it against the code before deciding whether it is ready to implement or needs more information or a spec. Once ready, and approved when required, the agent implements the fix, verifies it, and opens a pull request. Pull requests go through a [read-only review](./wolfstar-agent-kit/skills/adversarial-review/SKILL.md). If the reviewer finds something real, a second agent does the fix, then the whole thing gets reviewed again.
 
@@ -110,6 +110,7 @@ The personal kit does not bundle this Skill in its marketplace package. Run `pnp
 | [`overserve`](./wolfstar-agent-kit/skills/overserve/SKILL.md)                                                   | Run active-user over-serve sweeps and value audits for a product                                               |
 | [`wolfstar-github-agent`](./wolfstar-agent-kit/skills/wolfstar-github-agent/SKILL.md)                           | Drive or diagnose the local GitHub service                                                                     |
 | [`i-dont-know-just-keep-working`](./wolfstar-agent-kit/skills/i-dont-know-just-keep-working/SKILL.md)           | Find related gaps, bugs, and improvements, then rank next steps by impact, effort, and confidence              |
+| [`implement-change`](./wolfstar-agent-kit/skills/implement-change/SKILL.md)                                     | Implement a change: reuse what exists, place it in the architecture, verify it                                 |
 | [`improve-ts-pkg-architecture`](./wolfstar-agent-kit/skills/improve-ts-pkg-architecture/SKILL.md)               | Find architecture improvements in a TypeScript package                                                         |
 | [`issue-triage`](./wolfstar-agent-kit/skills/issue-triage/SKILL.md)                                             | Rank open issues by impact and difficulty                                                                      |
 | [`nuxt-frontend-design`](./wolfstar-agent-kit/skills/nuxt-frontend-design/SKILL.md)                             | Build and polish Nuxt UI v4+ pages and design systems                                                          |
@@ -158,7 +159,7 @@ Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
 | PreToolUse (Bash)         | [`pr-skill-only.sh`](./wolfstar-agent-kit/hooks/pr-skill-only.sh)             | Require the `pr` Skill to open a pull request or edit its description                 |
 | PreToolUse (Bash)         | [`cf-d1-routing.sh`](./wolfstar-agent-kit/hooks/cf-d1-routing.sh)             | Send remote D1 queries to `cf`, which keeps its login when the wrangler login expires |
 | PreToolUse (Bash)         | [`merged-branch-guard.sh`](./wolfstar-agent-kit/hooks/merged-branch-guard.sh) | Block commits on an already merged branch                                             |
-| PreToolUse (Bash)         | [`pre-commit-push.sh`](./wolfstar-agent-kit/hooks/pre-commit-push.sh)         | Run `check` before a commit, push, or pull request                                    |
+| PreToolUse (Bash)         | [`pre-commit-push.sh`](./wolfstar-agent-kit/hooks/pre-commit-push.sh)         | Add the commit format before a commit                                                 |
 | PostToolUse (Write, Edit) | [`oxlint.sh`](./wolfstar-agent-kit/hooks/oxlint.sh)                           | Autofix lint and format the file that changed                                         |
 | PostToolUse (Bash)        | [`command-not-found.sh`](./wolfstar-agent-kit/hooks/command-not-found.sh)     | Recover from a missing shell command                                                  |
 
@@ -229,7 +230,7 @@ pnpm install
 check                 # Parallel lint, typecheck, and test
 pnpm lint:fix         # Oxlint autofix + Oxfmt
 pnpm check:context    # Check the shared agent context for drift
-pnpm release patch    # Bump the version, tag it, push it
+pnpm release patch    # From a release branch: bump the version, open a pull request
 ```
 
 ## License

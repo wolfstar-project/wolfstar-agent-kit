@@ -116,7 +116,7 @@ fi
 FAKE_SSH
 cat >> "$test_root/bin/ssh" <<'FAKE_SSH'
 # Context sync also verifies the commit hook and the installed opencode files.
-if [[ "$*" == *sha256sum* && ( "$*" == *commit-msg.next* || "$*" == *wolfstar-hooks.ts.next* ) ]]; then
+if [[ "$*" == *sha256sum* && ( "$*" == *commit-msg.next* || "$*" == *pre-push.next* || "$*" == *wolfstar-hooks.ts.next* ) ]]; then
   for token in $*; do
     if [[ "$token" == *.next* ]]; then
       remote_path=${token//\'/}

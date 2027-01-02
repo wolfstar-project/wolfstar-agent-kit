@@ -10,8 +10,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const windows = process.platform === 'win32'
 const pwsh = process.env.WOLFSTAR_PWSH ?? 'pwsh'
-const available =
-  spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.Major']).status === 0
+// The absolute binary path, so a case that narrows PATH still starts PowerShell, installed by mise or not.
+const probe = spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-Command', '[Environment]::ProcessPath'], {
+  encoding: 'utf8',
+})
+const available = probe.status === 0
+const binary = available ? probe.stdout.trim() : pwsh
 // CI must run these, so a missing pwsh there is a failure rather than a skip.
 if (!available && process.env.CI) throw new Error(`PowerShell 7 is required in CI: ${pwsh}`)
 
@@ -54,7 +58,7 @@ function integrate(path: string, branch: string, file: string) {
 }
 
 function run(args: string[], env: Record<string, string> = {}) {
-  const result = spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-File', sweep, ...args], {
+  const result = spawnSync(binary, ['-NoProfile', '-NonInteractive', '-File', sweep, ...args], {
     encoding: 'utf8',
     env: { ...process.env, WORKTREE_SWEEP_WT: shim, ...env },
   })

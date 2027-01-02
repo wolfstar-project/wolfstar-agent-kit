@@ -58,6 +58,13 @@ else
   cmp -s "$SOURCE_HOOK" "$COMMIT_HOOK" || bad "The commit-msg hook differs. Run pnpm sync:context."
   [ -x "$COMMIT_HOOK" ] || bad "The commit-msg hook is not executable. Run pnpm sync:context."
 fi
+PUSH_HOOK="$TARGET_HOME/.config/git/hooks/pre-push"
+if [ ! -f "$PUSH_HOOK" ]; then
+  bad "The pre-push hook is not installed. Run pnpm sync:context."
+else
+  cmp -s "$REPO_ROOT/agent-context/git-hooks/pre-push" "$PUSH_HOOK" || bad "The pre-push hook differs. Run pnpm sync:context."
+  [ -x "$PUSH_HOOK" ] || bad "The pre-push hook is not executable. Run pnpm sync:context."
+fi
 [ "$(HOME="$TARGET_HOME" git config --global --get core.hooksPath)" = "$TARGET_HOME/.config/git/hooks" ] \
   || bad "core.hooksPath does not point at the installed hooks. Run pnpm sync:context."
 

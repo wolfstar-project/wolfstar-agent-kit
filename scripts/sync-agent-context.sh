@@ -10,6 +10,7 @@ template_claude="$repo_root/agent-context/CLAUDE.md"
 template_codex="$repo_root/agent-context/AGENTS.md"
 template_gemini="$repo_root/agent-context/GEMINI.md"
 commit_hook="$repo_root/agent-context/git-hooks/commit-msg"
+push_hook="$repo_root/agent-context/git-hooks/pre-push"
 plugin_hooks_dir="$repo_root/wolfstar-agent-kit/hooks"
 plugin_manifest="$repo_root/wolfstar-agent-kit/.claude-plugin/plugin.json"
 opencode_plugin="$repo_root/wolfstar-agent-kit/plugins/opencode/wolfstar-hooks.ts"
@@ -101,6 +102,7 @@ require_sources() {
   [ -f "$template_codex" ] || fail "Codex template is missing: $template_codex"
   [ -f "$template_gemini" ] || fail "Gemini template is missing: $template_gemini"
   [ -f "$commit_hook" ] || fail "The commit-msg hook is missing: $commit_hook"
+  [ -f "$push_hook" ] || fail "The pre-push hook is missing: $push_hook"
   [ -f "$github_wrapper" ] || fail "The public GitHub CLI is missing: $github_wrapper"
   [ -f "$tools_sync" ] || fail "The Agent tool sync is missing: $tools_sync"
   [ -f "$codex_hooks_source" ] || fail "The Codex hook file is missing: $codex_hooks_source"
@@ -174,6 +176,7 @@ sync_local() {
   local_staging=''
   mkdir -p "$target_home/.config/git/hooks"
   install -m 755 "$commit_hook" "$target_home/.config/git/hooks/commit-msg"
+  install -m 755 "$push_hook" "$target_home/.config/git/hooks/pre-push"
   # A repository with its own hook manager sets core.hooksPath locally, and that
   # local value wins. This only reaches repositories that set none.
   # HOME decides which global config git writes. The check script points
@@ -331,6 +334,10 @@ sync_hogwild() {
   if ! scp "$commit_hook" "$hogwild_host:$hogwild_home/.config/git/hooks/commit-msg.$stage_token"; then
     fail 'Hogwild did not receive the commit-msg hook.'
   fi
+  record_staged "$hogwild_home/.config/git/hooks/pre-push.$stage_token"
+  if ! scp "$push_hook" "$hogwild_host:$hogwild_home/.config/git/hooks/pre-push.$stage_token"; then
+    fail 'Hogwild did not receive the pre-push hook.'
+  fi
   if ! ssh -o BatchMode=yes "$hogwild_host" "[ ! -e '$hogwild_home/.codex/hooks.json' ] || jq -e --arg marker '$agent_context_codex_hooks_marker' '(.description // \"\") | startswith(\$marker)' '$hogwild_home/.codex/hooks.json' >/dev/null"; then
     fail "Hogwild $hogwild_home/.codex/hooks.json holds hooks this sync does not manage. Move them into wolfstar-agent-kit/hooks/codex.json, then delete the file."
   fi
@@ -365,10 +372,13 @@ sync_hogwild() {
     "sha256sum '$hogwild_home/.codex/AGENTS.md.$stage_token'" | cut -d' ' -f1)
   remote_hook_hash=$(ssh -o BatchMode=yes "$hogwild_host" \
     "sha256sum '$hogwild_home/.config/git/hooks/commit-msg.$stage_token'" | cut -d' ' -f1)
+  remote_push_hook_hash=$(ssh -o BatchMode=yes "$hogwild_host" \
+    "sha256sum '$hogwild_home/.config/git/hooks/pre-push.$stage_token'" | cut -d' ' -f1)
   remote_codex_hooks_hash=$(ssh -o BatchMode=yes "$hogwild_host" \
     "sha256sum '$hogwild_home/.codex/hooks.json.$stage_token'" | cut -d' ' -f1)
   if [ "$claude_hash" != "$remote_claude_hash" ] || [ "$codex_hash" != "$remote_codex_hash" ] \
-    || [ "$hook_hash" != "$remote_hook_hash" ] || [ "$codex_hooks_hash" != "$remote_codex_hooks_hash" ]; then
+    || [ "$hook_hash" != "$remote_hook_hash" ] \
+    || [ "$(sha256sum "$push_hook" | cut -d' ' -f1)" != "$remote_push_hook_hash" ] || [ "$codex_hooks_hash" != "$remote_codex_hooks_hash" ]; then
     fail 'Hogwild received different Agent instructions.'
   fi
   if [ "$opencode_hashes" != "$remote_opencode_hashes" ]; then
@@ -376,7 +386,7 @@ sync_hogwild() {
   fi
 
   ssh -o BatchMode=yes "$hogwild_host" \
-    "chmod 644 '$hogwild_home/.claude/CLAUDE.md.$stage_token' '$hogwild_home/.codex/AGENTS.md.$stage_token' && mv '$hogwild_home/.claude/CLAUDE.md.$stage_token' '$hogwild_home/.claude/CLAUDE.md' && mv '$hogwild_home/.codex/AGENTS.md.$stage_token' '$hogwild_home/.codex/AGENTS.md' && chmod 644 '$hogwild_home/.codex/hooks.json.$stage_token' && mv '$hogwild_home/.codex/hooks.json.$stage_token' '$hogwild_home/.codex/hooks.json' && chmod 755 '$hogwild_home/.config/git/hooks/commit-msg.$stage_token' && mv '$hogwild_home/.config/git/hooks/commit-msg.$stage_token' '$hogwild_home/.config/git/hooks/commit-msg'$activation && git config --global core.hooksPath '$hogwild_home/.config/git/hooks'"
+    "chmod 644 '$hogwild_home/.claude/CLAUDE.md.$stage_token' '$hogwild_home/.codex/AGENTS.md.$stage_token' && mv '$hogwild_home/.claude/CLAUDE.md.$stage_token' '$hogwild_home/.claude/CLAUDE.md' && mv '$hogwild_home/.codex/AGENTS.md.$stage_token' '$hogwild_home/.codex/AGENTS.md' && chmod 644 '$hogwild_home/.codex/hooks.json.$stage_token' && mv '$hogwild_home/.codex/hooks.json.$stage_token' '$hogwild_home/.codex/hooks.json' && chmod 755 '$hogwild_home/.config/git/hooks/commit-msg.$stage_token' && mv '$hogwild_home/.config/git/hooks/commit-msg.$stage_token' '$hogwild_home/.config/git/hooks/commit-msg' && chmod 755 '$hogwild_home/.config/git/hooks/pre-push.$stage_token' && mv '$hogwild_home/.config/git/hooks/pre-push.$stage_token' '$hogwild_home/.config/git/hooks/pre-push'$activation && git config --global core.hooksPath '$hogwild_home/.config/git/hooks'"
   # Activation moved every staged file to its final name, so there is nothing
   # left for the EXIT trap to reclaim.
   staged_remote=''

@@ -215,6 +215,7 @@ export WOLFSTAR_AGENT_CONTEXT_TEST_CALLS="$calls"
 export WOLFSTAR_AGENT_CONTEXT_TEST_CLAUDE_HASH="$claude_hash"
 export WOLFSTAR_AGENT_CONTEXT_TEST_CODEX_HASH="$codex_hash"
 export WOLFSTAR_AGENT_CONTEXT_TEST_HOOK_HASH="$hook_hash"
+export WOLFSTAR_AGENT_CONTEXT_TEST_PUSH_HOOK_HASH="$(/usr/bin/sha256sum "$repo_root/agent-context/git-hooks/pre-push" | cut -d' ' -f1)"
 # Hogwild gets the Codex hook file rendered for its own home.
 agent_context_render_codex_hooks "$repo_root/wolfstar-agent-kit/hooks/codex.json" /home/wolfstar/.local/share/wolfstar-agent-kit/hooks "$test_root/hogwild-hooks.json"
 export WOLFSTAR_AGENT_CONTEXT_TEST_CODEX_HOOKS_HASH="$(/usr/bin/sha256sum "$test_root/hogwild-hooks.json" | cut -d' ' -f1)"
@@ -231,6 +232,7 @@ if [[ "$1" != '-n' && ( "$*" == *"tar -C"* || "$*" == *"/memory'"* ) ]]; then ca
 if [[ "$*" == *CLAUDE.md.next*sha256sum* || "$*" == *sha256sum*CLAUDE.md.next* ]]; then printf '%s  CLAUDE.md.next\n' "$WOLFSTAR_AGENT_CONTEXT_TEST_CLAUDE_HASH"; fi
 if [[ "$*" == *AGENTS.md.next*sha256sum* || "$*" == *sha256sum*AGENTS.md.next* ]]; then printf '%s  AGENTS.md.next\n' "$WOLFSTAR_AGENT_CONTEXT_TEST_CODEX_HASH"; fi
 if [[ "$*" == *commit-msg.next*sha256sum* || "$*" == *sha256sum*commit-msg.next* ]]; then printf '%s  commit-msg.next\n' "$WOLFSTAR_AGENT_CONTEXT_TEST_HOOK_HASH"; fi
+if [[ "$*" == *sha256sum*pre-push.next* ]]; then printf '%s  pre-push.next\n' "$WOLFSTAR_AGENT_CONTEXT_TEST_PUSH_HOOK_HASH"; fi
 if [[ "$*" == *sha256sum*hooks.json.next* ]]; then printf '%s  hooks.json.next\n' "${WOLFSTAR_AGENT_CONTEXT_TEST_CODEX_HOOKS_HASH:-different}"; fi
 if [[ "$*" == *sha256sum*SITES.md.next* ]]; then printf '%s  SITES.md.next\n' "${WOLFSTAR_AGENT_CONTEXT_TEST_SITES_HASH:-different}"; fi
 # The opencode files are verified in one batched sha256sum, so answer per path.
@@ -271,6 +273,7 @@ grep -E 'hogwild:/home/wolfstar/.config/git/hooks/commit-msg.next\.[0-9.]+' "$ca
 grep -E 'hogwild:/home/wolfstar/sites/SITES.md.next\.[0-9.]+' "$calls" >/dev/null
 grep -E "mv '/home/wolfstar/sites/SITES.md.next\.[0-9.]+' '/home/wolfstar/sites/SITES.md'" "$calls" >/dev/null
 grep -E "mv '/home/wolfstar/.config/git/hooks/commit-msg.next\.[0-9.]+' '/home/wolfstar/.config/git/hooks/commit-msg'" "$calls" >/dev/null
+grep -E "mv '/home/wolfstar/.config/git/hooks/pre-push.next\.[0-9.]+' '/home/wolfstar/.config/git/hooks/pre-push'" "$calls" >/dev/null
 grep -F "core.hooksPath '/home/wolfstar/.config/git/hooks'" "$calls" >/dev/null
 grep -E 'hogwild:/home/wolfstar/.codex/hooks.json.next\.[0-9.]+' "$calls" >/dev/null
 grep -E "mv '/home/wolfstar/.codex/hooks.json.next\.[0-9.]+' '/home/wolfstar/.codex/hooks.json'" "$calls" >/dev/null
